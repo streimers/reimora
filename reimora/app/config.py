@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 SESSION_DAYS = 90            # gleitend (KONZEPT: Zugangsschutz, Sören 20.12.)
 LOGIN_MAX_FAILS = 5          # je IP und Minute
@@ -83,6 +83,10 @@ def _bool_option(name: str, default: bool) -> bool:
     if isinstance(v, str):
         return v.strip().lower() in ("1", "true", "ja", "yes", "on")
     return bool(v)
+
+
+def mcp_token() -> str:
+    return str(_option("mcp_token", "") or "")
 
 
 def google_aktiv() -> bool:

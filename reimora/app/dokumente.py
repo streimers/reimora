@@ -137,3 +137,53 @@ def ausblenden(conn, did, grund, wer="App"):
         log_aenderung(conn, "dokument", did, wer, "ausgeblendet", grund)
         suche.reindex_dokument(conn, did)     # Datei bleibt im Ordner
     return dict(holen(conn, did))
+
+
+def einblenden(conn, did, wer="App"):
+    r = holen(conn, did)
+    if r["ausgeblendet"]:
+        with tx(conn):
+            conn.execute("UPDATE dokument SET ausgeblendet=0 WHERE id=?", (did,))
+            log_aenderung(conn, "dokument", did, wer, "eingeblendet")
+            suche.reindex_dokument(conn, did)
+    return dict(holen(conn, did))
+
+
+def loeschen(conn, did, grund, wer="App"):
+    if not (grund or "").strip():
+        raise Fehler("Löschen braucht einen Grund")
+    r = holen(conn, did)
+    datei = pfad(r)
+    geteilt = conn.execute("SELECT 1 FROM dokument WHERE sha256=? AND id<>? LIMIT 1", (r["sha256"], did)).fetchone()
+    datei_entfernt = False
+    temp = None
+    if not geteilt and datei.is_file():
+        fd, name = tempfile.mkstemp(prefix=".delete-", dir=datei.parent)
+        os.close(fd)
+        os.unlink(name)
+        temp = Path(name)
+        os.replace(datei, temp)
+        datei_entfernt = True
+    try:
+        with tx(conn):
+            eintraege = [x["eintrag_id"] for x in conn.execute(
+                "SELECT eintrag_id FROM eintrag_anhang WHERE dokument_id=?", (did,))]
+            for eid in eintraege:
+                log_aenderung(conn, "eintrag", eid, wer, "Dokument gelöscht", grund, {"dokument_id": did})
+            conn.execute("DELETE FROM eintrag_anhang WHERE dokument_id=?", (did,))
+            zahlungen = [x["id"] for x in conn.execute(
+                "SELECT id FROM zahlung WHERE beleg_dokument_id=?", (did,))]
+            for zid in zahlungen:
+                conn.execute("UPDATE zahlung SET beleg_dokument_id=NULL WHERE id=?", (zid,))
+                log_aenderung(conn, "zahlung", zid, wer, "Beleg gelöscht", grund, {"beleg_dokument_id": did})
+            conn.execute("DELETE FROM dokument_fakt WHERE dokument_id=?", (did,))
+            log_aenderung(conn, "dokument", did, wer, "gelöscht", grund, dict(r))
+            conn.execute("DELETE FROM dokument WHERE id=?", (did,))
+            suche.reindex_dokument(conn, did)
+    except BaseException:
+        if temp and temp.exists():
+            os.replace(temp, datei)
+        raise
+    if temp:
+        temp.unlink(missing_ok=True)
+    return {"ok": True, "id": did, "datei_entfernt": datei_entfernt}

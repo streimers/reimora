@@ -205,7 +205,7 @@ async function viewEingang() {
         h("details", {}, h("summary", {}, "Neuer Vorgang daraus"), h("div", { class: "grid" }, fld("Titel", nt, "voll"), fld("Kategorie", nk), h("div", { class: "voll" }, h("button", { onclick: () => los("neuer-vorgang", { titel: nt.value, kategorie: nk.value }) }, "Vorgang anlegen")))),
         h("p", { class: "muted" }, "Oder einfach liegen lassen."), emsg);
     };
-    box.replaceChildren(h("h2", {}, "Eingang"), h("p", { class: "muted" }, "Puffer für Unsortiertes: Foto oder Datei hochladen, später einordnen."),
+    box.replaceChildren(h("h2", {}, "Eingang"), h("p", { class: "muted" }, "Puffer für Unsortiertes: Foto oder Datei hochladen, später einordnen. Ein Eingang-Dokument wird erst nach dem Ablegen gespiegelt."),
       h("div", { class: "grid" }, dateiFeld("Foto aufnehmen", kamera), dateiFeld("Dateien/Fotos wählen", datei),
         h("div", { class: "voll" }, h("button", { onclick: () => hoch([...kamera.files, ...datei.files]) }, "In den Eingang hochladen"))), msg,
       ...(liste.length ? liste.map(karteFuer) : [h("p", { class: "muted pad" }, "Der Eingang ist leer.")]));

@@ -74,7 +74,7 @@ def webhook_senden(lauf: str, zeit: str, meldung: str) -> str:
 
 
 def lauf_melden(lauf: str, ok: bool, meldung: str) -> dict:
-    zeit = config.jetzt().isoformat(timespec="seconds")
+    zeit = config.jetzt().isoformat(timespec="microseconds")
     eintrag = {"zeit": zeit, "tag": config.heute().isoformat(), "ok": ok, "meldung": meldung}
     if not ok:
         eintrag["webhook"] = webhook_senden(lauf, zeit, meldung)

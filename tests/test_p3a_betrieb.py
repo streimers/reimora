@@ -40,7 +40,7 @@ def test_dump_konsistent_integrity_und_aufbewahrung(data_dir, conn):
     d = sqlite3.connect(p)
     assert d.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert d.execute("SELECT bezeichnung FROM objekt").fetchone()[0] == "Wohnung im WAL"
-    assert d.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert d.execute("PRAGMA user_version").fetchone()[0] == 4
     d.close()
     for tag in range(2, 21):
         betrieb.dump_erstellen(tag=date(2026, 12, tag))
@@ -200,6 +200,17 @@ def test_eingang_gleicher_inhalt_wie_upload_vermerkt_nur_drive_id(data_dir, conn
 
 
 # ---------------------------------------------------------------- Status, Webhook, Scheduler
+
+def test_lauf_melden_unterscheidet_schnelle_wiederholungen(data_dir, conn, monkeypatch):
+    momente = iter([_tz(2026, 12, 21, 3, 0).replace(microsecond=1),
+                    _tz(2026, 12, 21, 3, 0).replace(microsecond=2)])
+    monkeypatch.setattr(config, "jetzt", lambda: next(momente))
+    monkeypatch.setattr(config, "heute", lambda: date(2026, 12, 21))
+    a = betrieb.lauf_melden("dump", True, "eins")
+    b = betrieb.lauf_melden("dump", True, "zwei")
+    assert a["zeit"] != b["zeit"]
+
+
 class Hook(BaseHTTPRequestHandler):
     empfangen = []
 
@@ -254,6 +265,7 @@ def test_schalter_aus_uebersprungen(data_dir, conn, opt):
 
 def test_scheduler_zeiten_nachholen_und_ein_lauf_pro_tag(data_dir, conn, opt, monkeypatch):
     opt(google_aktiv="false")
+    monkeypatch.setattr(config, "heute", lambda: date(2026, 12, 21))
     gelaufen = []
     monkeypatch.setattr(betrieb, "ausfuehren", lambda lauf, manuell=False: (gelaufen.append(lauf), betrieb.lauf_melden(lauf, True, "ok"))[1])
     assert betrieb.tick(_tz(2026, 12, 21, 2, 59)) == []                           # vor 03:00 nichts
@@ -286,7 +298,7 @@ def test_oauth_url_pkce_code_token_refresh_abmelden(data_dir, monkeypatch):
     _client_secret()
     url = google.auth_url()
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-    assert q["redirect_uri"] == ["http://localhost:1"] and q["scope"] == [google.SCOPE]
+    assert q["redirect_uri"] == ["http://localhost:8765/"] and q["scope"] == [google.SCOPE]
     assert q["code_challenge_method"] == ["S256"] and q["access_type"] == ["offline"] and q["client_id"] == ["cid"]
     pend = json.loads((config.geheim_dir() / "google_pending.json").read_text())
     import base64, hashlib
@@ -298,9 +310,9 @@ def test_oauth_url_pkce_code_token_refresh_abmelden(data_dir, monkeypatch):
         return 200, json.dumps({"access_token": f"AT{len(calls)}", "refresh_token": "RT", "expires_in": 3600, "scope": google.SCOPE}).encode(), {}
     monkeypatch.setattr(google, "_http", fake)
     with pytest.raises(Fehler, match="state"):
-        google.code_einloesen("http://localhost:1/?state=falsch&code=4/0abc")
+        google.code_einloesen("http://localhost:8765/?state=falsch&code=4/0abc")
     assert not (config.geheim_dir() / "google_token.json").exists()
-    st = google.code_einloesen(f"http://localhost:1/?state={pend['state']}&code=4/0abc&scope=x")
+    st = google.code_einloesen(f"http://localhost:8765/?state={pend['state']}&code=4/0abc&scope=x")
     assert st["verbunden"] is True
     assert calls[0]["code"] == ["4/0abc"] and calls[0]["code_verifier"] == [pend["code_verifier"]] and calls[0]["grant_type"] == ["authorization_code"]
     tok = config.geheim_dir() / "google_token.json"
@@ -397,7 +409,7 @@ def test_api_hermes_admin(c):
 def test_migration_003_von_user_version_2_ohne_datenverlust(data_dir):
     c = db.connect()
     sql = db._migrations()
-    assert [n for n, _ in sql] == [1, 2, 3]
+    assert [n for n, _ in sql] == [1, 2, 3, 4]
     for n, s in sql[:2]:
         c.execute("BEGIN IMMEDIATE")
         for stmt in db._split(s):
@@ -406,7 +418,7 @@ def test_migration_003_von_user_version_2_ohne_datenverlust(data_dir):
         c.execute("COMMIT")
     c.execute("INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel) VALUES ('a.pdf','a.pdf','s',1,'application/pdf','Alt')")
     c.execute("INSERT INTO eingang(dateiname,anzeigename,sha256,groesse,mime,herkunft) VALUES ('e.pdf','e.pdf','s2',1,'application/pdf','Upload')")
-    assert db.migrate(c) == 3 and db.migrate(c) == 3
+    assert db.migrate(c) == 4 and db.migrate(c) == 4
     d = c.execute("SELECT * FROM dokument").fetchone()
     assert d["titel"] == "Alt" and d["art"] is None and d["text_stand"] is None
     assert c.execute("SELECT drive_datei_id FROM eingang").fetchone()[0] is None

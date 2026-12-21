@@ -1,5 +1,5 @@
 name: Reimora
-version: "0.3.0"
+version: "0.3.1"
 slug: reimora
 description: Mietwohnungsverwaltung (Buchungen, Mietverhältnis, Dokumente) — nur LAN/Tailscale
 url: https://github.com/streimers/reimora
@@ -17,12 +17,14 @@ map:
     read_only: false
 options:
   access_password: ""
+  mcp_token: ""
   google_aktiv: false
   spiegel_aktiv: true
   dump_aktiv: true
   ha_webhook_url: ""
 schema:
   access_password: password
+  mcp_token: password
   google_aktiv: bool
   spiegel_aktiv: bool
   dump_aktiv: bool

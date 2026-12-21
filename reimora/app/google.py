@@ -1,4 +1,4 @@
-"""Google-Zugang für Reimora: OAuth (PKCE, Redirect http://localhost:1, Code einfügen) + Drive v3 per urllib.
+"""Google-Zugang für Reimora: OAuth (PKCE, Redirect http://localhost:8765/, Code einfügen) + Drive v3 per urllib.
 
 Keine google-Bibliotheken. Alles Geheime liegt in /share/reimora/.geheim (700), nie in DB, Spiegel oder Dump:
   client_secret.json   OAuth-Client (einmalig vom Betreiber abgelegt)
@@ -20,7 +20,7 @@ from . import config
 from .core import Fehler
 
 SCOPE = "https://www.googleapis.com/auth/drive"
-REDIRECT = "http://localhost:1"
+REDIRECT = "http://localhost:8765/"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 DRIVE = "https://www.googleapis.com/drive/v3"

@@ -28,7 +28,7 @@ PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 def test_health_ohne_login_nur_status(client):
     r = client.get("/api/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.3.0"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.3.1"}
 
 
 def test_api_braucht_login(client):
@@ -190,6 +190,40 @@ def test_ausgeblendetes_dokument_nicht_abrufbar(login):
     assert login.get(f"/api/dokumente/{d['id']}/download").status_code == 404
     assert login.get(f"/api/dokumente/{d['id']}").status_code == 404
     assert login.get(f"/api/dokumente/{d['id']}/download?ausgeblendet=true").content == PDF
+
+
+def test_dokument_ausgeblendete_anzeigen_und_einblenden(login):
+    d = login.post("/api/dokumente", files={"datei": ("a.pdf", io.BytesIO(PDF), "application/pdf")}).json()
+    login.post(f"/api/dokumente/{d['id']}/ausblenden", json={"grund": "Test"})
+    versteckt = login.get("/api/dokumente?ausgeblendet=true").json()
+    assert any(x["id"] == d["id"] for x in versteckt)
+    assert login.get(f"/api/dokumente/{d['id']}?ausgeblendet=true").status_code == 200
+    assert login.post(f"/api/dokumente/{d['id']}/einblenden", json={}).status_code == 200
+    assert any(x["id"] == d["id"] for x in login.get("/api/dokumente").json())
+
+
+def test_dokument_echt_loeschen_mit_grund_entfernt_fakten_anhaenge_und_datei(login, data_dir):
+    d = login.post("/api/dokumente", files={"datei": ("test.pdf", io.BytesIO(PDF), "application/pdf")}).json()
+    v = login.post("/api/vorgaenge", json={"titel": "Anhangtest"}).json()
+    login.post(f"/api/vorgaenge/{v['id']}/eintraege", json={"text": "Anhang", "dokument_ids": [d["id"]]})
+    from app import db
+    c = db.connect()
+    c.execute("INSERT INTO dokument_fakt(dokument_id,art,feld,wert,beleg_seite,beleg_zitat,quelle) "
+              "VALUES (?,?,?,?,?,?,?)", (d["id"], "Rechnung", "betrag", "9,90 €", 1, "9,90", "vorschlag"))
+    c.close()
+    assert login.request("DELETE", f"/api/dokumente/{d['id']}", json={}).status_code == 422
+    r = login.request("DELETE", f"/api/dokumente/{d['id']}", json={"grund": "Fehltest"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert not (data_dir / "Dokumente" / d["dateipfad"]).exists()
+    assert login.get(f"/api/dokumente/{d['id']}").status_code == 404
+    assert login.get(f"/api/vorgaenge/{v['id']}").json()["eintraege"][0]["anhaenge"] == []
+    c = db.connect()
+    try:
+        assert c.execute("SELECT COUNT(*) FROM dokument_fakt WHERE dokument_id=?", (d["id"],)).fetchone()[0] == 0
+        a = c.execute("SELECT aktion, grund FROM aenderung WHERE tabelle='dokument' AND datensatz_id=? ORDER BY id DESC LIMIT 1", (d["id"],)).fetchone()
+    finally:
+        c.close()
+    assert tuple(a) == ("gelöscht", "Fehltest")
 
 
 def test_import_kaputte_xlsx(login):

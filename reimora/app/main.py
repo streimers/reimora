@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, fakten, google, hermes, importer, suche, vorgaenge, eingang, stammdaten, erfassung
+from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, fakten, google, hermes, importer, suche, vorgaenge, eingang, stammdaten, erfassung, mcp
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -460,8 +460,8 @@ def export_download(name: str):
 
 # --- Dokumente
 @api.get("/dokumente")
-def dokumente_liste(kategorie: str | None = None, conn=Depends(get_conn)):
-    return dokumente.liste(conn, kategorie)
+def dokumente_liste(kategorie: str | None = None, ausgeblendet: bool = False, conn=Depends(get_conn)):
+    return dokumente.liste(conn, kategorie, ausgeblendet)
 
 
 @api.get("/dokumente/kategorien")
@@ -501,6 +501,16 @@ def dokument_download(did: int, ausgeblendet: bool = False, inline: bool = False
 @api.post("/dokumente/{did}/ausblenden")
 def dokument_ausblenden(did: int, body: dict = Body(...), conn=Depends(get_conn)):
     return dokumente.ausblenden(conn, did, body.get("grund"))
+
+
+@api.post("/dokumente/{did}/einblenden")
+def dokument_einblenden(did: int, conn=Depends(get_conn)):
+    return dokumente.einblenden(conn, did)
+
+
+@api.delete("/dokumente/{did}")
+def dokument_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return dokumente.loeschen(conn, did, body.get("grund"))
 
 
 @api.post("/dokumente/{did}/art")
@@ -687,6 +697,7 @@ def eingang_neuer_vorgang(eid: int, body: dict = Body(default={}), conn=Depends(
     return eingang.neuer_vorgang(conn, eid, body)
 
 
+app.include_router(mcp.router)
 app.include_router(api)
 
 # PWA zuletzt (greift nur, wenn kein /api-Pfad passt)

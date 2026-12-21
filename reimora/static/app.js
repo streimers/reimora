@@ -207,7 +207,9 @@ async function viewBuchung(id) {
 async function viewDokumente() {
   const box = h("div"); rahmen("dokumente", box);
   try {
-    const [liste, kats] = await Promise.all([api("/dokumente"), api("/dokumente/kategorien")]);
+    const verstecktAnzeigen = hashQuery().get("ausgeblendet") === "1";
+    const filter = verstecktAnzeigen ? "?ausgeblendet=true" : "";
+    const [liste, kats] = await Promise.all([api("/dokumente" + filter), api("/dokumente/kategorien")]);
     const msg = h("div");
     const datei = h("input", { type: "file", name: "datei", accept: ".pdf,.jpg,.jpeg,.png,.webp,.xlsx", required: true });
     const titel = h("input", { name: "titel", placeholder: "Titel (optional)" });
@@ -220,13 +222,29 @@ async function viewDokumente() {
       catch (err) { meldung(msg, err.message); } } },
       h("label", { class: "voll" }, "Datei (PDF, JPG, PNG, WebP, xlsx; max. 25 MB)", datei), h("label", {}, "Titel", titel), h("label", {}, "Kategorie", kat), h("label", {}, "Datum", datum),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Hochladen")), msg);
-    box.replaceChildren(h("h2", {}, "Dokumente"), h("details", {}, h("summary", {}, "Hochladen"), form),
-      h("div", { class: "liste" }, liste.length ? liste.map((d) => h("div", { class: "item" },
-        h("div", { class: "t" }, d.titel), h("div", { class: "s" }, [h("span", { class: "tag" }, d.kategorie), [d.datum, d.dateiname].filter(Boolean).join(" · ")]),
-        h("div", { class: "b" }, h("a", { class: "btn sek", href: `/api/dokumente/${d.id}/download` }, "öffnen"), " ", h("a", { class: "btn sek", href: "#/dokument/" + d.id }, "Fakten"), " ",
-          h("button", { class: "sek", onclick: async () => { const g = prompt("Ausblenden — Grund:"); if (!g) return;
-            try { await api(`/dokumente/${d.id}/ausblenden`, { json: { grund: g } }); viewDokumente(); } catch (e) { meldung(msg, e.message); } } }, "ausblenden"))))
-        : h("p", { class: "muted pad" }, "Noch keine Dokumente.")));
+    const zeile = (d) => {
+      const hidden = !!d.ausgeblendet;
+      const apiQuery = hidden ? "?ausgeblendet=true" : "";
+      const hashQueryHidden = hidden ? "?ausgeblendet=1" : "";
+      const umschalten = hidden ? h("button", { class: "sek", onclick: async () => {
+        try { await api(`/dokumente/${d.id}/einblenden`, { method: "POST" }); viewDokumente(); } catch (e) { meldung(msg, e.message); }
+      } }, "einblenden") : h("button", { class: "sek", onclick: async () => {
+        const grund = (prompt("Ausblenden — Grund:") || "").trim(); if (!grund) return;
+        try { await api(`/dokumente/${d.id}/ausblenden`, { json: { grund } }); viewDokumente(); } catch (e) { meldung(msg, e.message); }
+      } }, "ausblenden");
+      return h("div", { class: "item" + (hidden ? " aus" : "") },
+        h("div", { class: "t" }, d.titel), h("div", { class: "s" }, [h("span", { class: "tag" }, d.kategorie), hidden ? h("span", { class: "tag rot" }, "ausgeblendet") : null, [d.datum, d.dateiname].filter(Boolean).join(" · ")]),
+        h("div", { class: "b" }, h("a", { class: "btn sek", href: `/api/dokumente/${d.id}/download${apiQuery}` }, "öffnen"), " ", h("a", { class: "btn sek", href: `#/dokument/${d.id}${hashQueryHidden}` }, "Fakten"), " ",
+          umschalten, " ", h("button", { class: "gefahr", onclick: async () => {
+            if (!confirm("Dokument und Fakten dauerhaft löschen? Die Datei wird entfernt, wenn sie nicht anderweitig verwendet wird.")) return;
+            const grund = (prompt("Löschen — Grund:") || "").trim(); if (!grund) return;
+            try { await api(`/dokumente/${d.id}`, { method: "DELETE", json: { grund } }); viewDokumente(); } catch (e) { meldung(msg, e.message); }
+          } }, "echt löschen")));
+    };
+    box.replaceChildren(h("h2", {}, "Dokumente"),
+      h("label", { class: "row" }, h("input", { type: "checkbox", checked: verstecktAnzeigen, onchange: (e) => { location.hash = "#/dokumente" + (e.target.checked ? "?ausgeblendet=1" : ""); } }), " ausgeblendete anzeigen"),
+      h("details", {}, h("summary", {}, "Hochladen"), form), msg,
+      h("div", { class: "liste" }, liste.length ? liste.map(zeile) : h("p", { class: "muted pad" }, "Noch keine Dokumente.")));
   } catch (e) { if (e.message !== "Anmeldung erforderlich") meldung(box, e.message); }
 }
 
