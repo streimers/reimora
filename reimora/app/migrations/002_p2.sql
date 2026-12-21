@@ -36,9 +36,11 @@ INSERT INTO mietverhaeltnis_person(mietverhaeltnis_id, rolle, kontakt_id, name)
   SELECT m.id, 'Mieter', m.mieter_kontakt_id, k.name
   FROM mietverhaeltnis m JOIN kontakt k ON k.id = m.mieter_kontakt_id;
 
--- Steuerjahr = Zuflussjahr (§ 11 EStG). Bestand: Blattjahr bei bezahlt=ja (Golden-Zahlen bleiben gleich).
+-- Steuerjahr = Zuflussjahr (§ 11 EStG). Bestand: Jahr von datum_zahlung, sonst Blattjahr (bezahlt=ja).
 ALTER TABLE zahlung ADD COLUMN steuerjahr INTEGER;
-UPDATE zahlung SET steuerjahr = jahr WHERE bezahlt = 'ja';
+UPDATE zahlung SET steuerjahr = CAST(SUBSTR(datum_zahlung, 1, 4) AS INTEGER)
+  WHERE bezahlt = 'ja' AND datum_zahlung IS NOT NULL;
+UPDATE zahlung SET steuerjahr = jahr WHERE bezahlt = 'ja' AND steuerjahr IS NULL;
 
 -- Eingang: Puffer für Unsortiertes (Upload aus der PWA, Dateien im Ordner, Import-Dateien)
 CREATE TABLE eingang (

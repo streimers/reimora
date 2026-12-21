@@ -8,7 +8,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from . import suche
+from . import core, suche
 from .db import log_aenderung, tx
 from .money import parse_cent
 
@@ -152,6 +152,7 @@ def _normalisieren(blatt, zeile, d):
         "steuerart": steuerart, "datum_rechnung": daten["datum_rechnung"], "rechnungsnr": _text(d["rechnungsnr"]),
         "faellig": daten["faellig"], "bezahlt": bz, "datum_zahlung": daten["datum_zahlung"],
         "quelle": _text(d["quelle"]), "notiz": _text(d["kommentar"]), "import_ident": ident,
+        "steuerjahr": (core.steuerjahr_aus(bz, daten["datum_zahlung"]) or (blatt if bz == "ja" else None)),
     }
     if hinweise:
         roh["_hinweise"] = hinweise
