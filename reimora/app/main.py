@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche
+from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -441,6 +441,51 @@ def dokument_download(did: int, ausgeblendet: bool = False, conn=Depends(get_con
 @api.post("/dokumente/{did}/ausblenden")
 def dokument_ausblenden(did: int, body: dict = Body(...), conn=Depends(get_conn)):
     return dokumente.ausblenden(conn, did, body.get("grund"))
+
+
+# --- Vorgänge (Tickets)
+@api.get("/vorgaenge")
+def vorgaenge_liste(status: str | None = None, kategorie: str | None = None, kontakt_id: int | None = None,
+                    tag: str | None = None, q: str | None = None, offen: bool | None = None,
+                    conn=Depends(get_conn)):
+    return vorgaenge.liste(conn, status, kategorie, kontakt_id, tag, q, offen)
+
+
+@api.get("/vorgaenge/optionen")
+def vorgaenge_optionen(conn=Depends(get_conn)):
+    return {"status": list(vorgaenge.STATUS), "kategorien": list(vorgaenge.KATEGORIEN),
+            "arten": list(vorgaenge.ARTEN), "richtungen": list(vorgaenge.RICHTUNGEN),
+            "tags": vorgaenge.tags_alle(conn)}
+
+
+@api.get("/vorgaenge/fristen")
+def vorgaenge_fristen(stand: str | None = None, conn=Depends(get_conn)):
+    return vorgaenge.fristen(conn, date.fromisoformat(stand) if stand else None)
+
+
+@api.post("/vorgaenge")
+def vorgang_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return vorgaenge.anlegen(conn, body)
+
+
+@api.get("/vorgaenge/{vid}")
+def vorgang_detail(vid: int, conn=Depends(get_conn)):
+    return vorgaenge.detail(conn, vid)
+
+
+@api.put("/vorgaenge/{vid}")
+def vorgang_aendern(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return vorgaenge.aendern(conn, vid, body)
+
+
+@api.post("/vorgaenge/{vid}/eintraege")
+def eintrag_neu(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return vorgaenge.eintrag_anlegen(conn, vid, body)
+
+
+@api.put("/eintraege/{eid}")
+def eintrag_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return vorgaenge.eintrag_aendern(conn, eid, body)
 
 
 app.include_router(api)
