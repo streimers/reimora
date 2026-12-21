@@ -124,3 +124,38 @@ def test_neue_endpunkte_brauchen_login(data_dir):
                      ("post", "/api/eingang"), ("post", "/api/vorgaenge"), ("get", "/api/eingang/1/download"),
                      ("post", "/api/vorgaenge/1/anhang")):
             assert getattr(cl, m)(u).status_code == 401, u
+
+
+def test_erneuter_upload_nach_erledigt_ueberschreibt_nichts(c):
+    from app import config
+    a = up(c, "/api/eingang", "scan.pdf", PDF + b"9").json()
+    r = c.post(f"/api/eingang/{a['id']}/dokument", json={"titel": "T"})
+    assert r.status_code == 200
+    alt = [x for x in c.get("/api/eingang?erledigt=true").json() if x["id"] == a["id"]][0]
+    assert alt["status"] == "erledigt" and alt["ziel"] == f"dokument:{r.json()['dokument']['id']}"
+    b = up(c, "/api/eingang", "scan.pdf", PDF + b"9")
+    assert b.status_code == 200 and b.json()["duplikat"] is False and b.json()["id"] != a["id"]
+    assert b.json()["dateiname"] != a["dateiname"] and (config.eingang_dir() / b.json()["dateiname"]).is_file()
+    assert [x for x in c.get("/api/eingang?erledigt=true").json() if x["id"] == a["id"]][0] == alt   # unverändert
+    assert [x["id"] for x in c.get("/api/eingang").json()] == [b.json()["id"]]
+
+
+def test_beleg_nur_unverknuepft_oder_identisch(c):
+    def zahl(n):
+        return c.post("/api/ausgaben", json={"verwendung": n, "betrag": "10", "kategorie": "Reparatur", "steuerart": "Sofort",
+                                             "datum_rechnung": "2026-12-05"}).json()["id"]
+    z1, z2 = zahl("a"), zahl("b")
+    r = up(c, f"/api/zahlungen/{z1}/beleg", "b.pdf", PDF + b"B")
+    assert r.status_code == 200
+    n_dok = len(c.get("/api/dokumente").json())
+    # dieselbe Datei an anderer Buchung → abgelehnt, nichts verändert
+    r2 = up(c, f"/api/zahlungen/{z2}/beleg", "b2.pdf", PDF + b"B")
+    assert r2.status_code == 422
+    assert c.get(f"/api/zahlungen/{z2}").json()["beleg_dokument_id"] is None
+    assert len(c.get("/api/dokumente").json()) == n_dok
+    # identische Zuordnung (gleiche Buchung, gleiche Datei) ist ok und idempotent
+    assert up(c, f"/api/zahlungen/{z1}/beleg", "b.pdf", PDF + b"B").status_code == 200
+    # Ausgabe mit fremdem beleg_dokument_id wird abgelehnt
+    assert c.post("/api/ausgaben", json={"verwendung": "c", "betrag": "1", "kategorie": "Reparatur", "steuerart": "Sofort",
+                                         "datum_rechnung": "2026-12-05", "beleg_dokument_id": r.json()["id"]}).status_code == 422
+    assert not [x for x in c.get("/api/zahlungen?jahr=2026").json() if x["verwendung"] == "c"]       # keine halbe Buchung

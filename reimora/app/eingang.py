@@ -73,6 +73,10 @@ def hochladen(conn, fileobj, dateiname, wer="App") -> dict:
             os.unlink(tmp)
             return {**dict(vorhanden), "duplikat": True}
         ziel_name = f"{sha[:12]}-{name}"
+        n_alt = 1       # Name schon vergeben (z. B. erledigter Satz derselben Datei) → eigener Name, nie überschreiben
+        while conn.execute("SELECT 1 FROM eingang WHERE dateiname=?", (ziel_name,)).fetchone() or (d / ziel_name).exists():
+            n_alt += 1
+            ziel_name = f"{sha[:12]}-{n_alt}-{name}"
         os.replace(tmp, d / ziel_name)
         os.chmod(d / ziel_name, 0o640)
     except BaseException:
@@ -80,7 +84,7 @@ def hochladen(conn, fileobj, dateiname, wer="App") -> dict:
             os.unlink(tmp)
         raise
     with tx(conn):
-        cur = conn.execute("INSERT OR REPLACE INTO eingang(dateiname,anzeigename,sha256,groesse,mime,herkunft) "
+        cur = conn.execute("INSERT INTO eingang(dateiname,anzeigename,sha256,groesse,mime,herkunft) "
                            "VALUES (?,?,?,?,?,'Upload')", (ziel_name, name, sha, n, dokumente.ERLAUBT[ext]))
         log_aenderung(conn, "eingang", cur.lastrowid, wer, "hochgeladen", name)
     return {**dict(conn.execute("SELECT * FROM eingang WHERE id=?", (cur.lastrowid,)).fetchone()), "duplikat": False}

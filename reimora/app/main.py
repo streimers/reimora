@@ -279,11 +279,7 @@ def ausgabe_neu(body: dict = Body(...), conn=Depends(get_conn)):
 
 @api.post("/zahlungen/{zid}/beleg")
 def zahlung_beleg(zid: int, datei: UploadFile = File(...), conn=Depends(get_conn)):
-    core.zahlung_holen(conn, zid)
-    name = datei.filename or "beleg"
-    dok = dokumente.speichern(conn, datei.file, name, None, "Beleg", None, "zahlung", zid)
-    erfassung.beleg_setzen(conn, zid, dok["id"])
-    return dok
+    return erfassung.beleg_hochladen(conn, zid, datei.file, datei.filename or "beleg")
 
 
 @api.post("/mietverhaeltnisse/{mid}/anpassungen")

@@ -1,7 +1,7 @@
 """Erfassung in der App: Mieteingang (Datum, Betrag, optional „von“/Notiz — Rest automatisch) und Ausgabe."""
 from datetime import date
 
-from . import core, stammdaten, suche, vorgaenge
+from . import core, dokumente, stammdaten, suche, vorgaenge
 from .core import Fehler, _iso
 from .db import log_aenderung, tx
 
@@ -46,6 +46,12 @@ def ausgabe(conn, d: dict, wer="App", heute: date | None = None) -> dict:
         raise Fehler("kategorie fehlt")
     if not (felder.get("datum_rechnung") or felder.get("datum_zahlung")):
         raise Fehler("datum_rechnung oder datum_zahlung fehlt")
+    if d.get("beleg_dokument_id"):          # vor dem Buchen prüfen, damit bei Fehler keine Buchung entsteht
+        bd = conn.execute("SELECT zuordnung_typ FROM dokument WHERE id=?", (int(d["beleg_dokument_id"]),)).fetchone()
+        if not bd:
+            raise Fehler("Dokument nicht gefunden")
+        if bd["zuordnung_typ"] or conn.execute("SELECT 1 FROM zahlung WHERE beleg_dokument_id=?", (int(d["beleg_dokument_id"]),)).fetchone():
+            raise Fehler("Dokument ist bereits zugeordnet")
     z = core.zahlung_anlegen(conn, felder, wer=wer, heute=heute)
     if d.get("beleg_dokument_id"):
         beleg_setzen(conn, z["id"], int(d["beleg_dokument_id"]), wer)
@@ -53,10 +59,24 @@ def ausgabe(conn, d: dict, wer="App", heute: date | None = None) -> dict:
     return z
 
 
+def beleg_hochladen(conn, zid, fileobj, dateiname, wer="App") -> dict:
+    """Datei speichern und als Beleg verknüpfen. Zuordnung steckt schon im Dokument-INSERT (eine Transaktion);
+    ein Duplikat, das anderswo hängt, wird vor jeder Änderung abgelehnt."""
+    core.zahlung_holen(conn, zid)
+    dok = dokumente.speichern(conn, fileobj, dateiname, None, "Beleg", None, "zahlung", zid, wer)
+    beleg_setzen(conn, zid, dok["id"], wer)
+    return dok
+
+
 def beleg_setzen(conn, zid, dokument_id, wer="App"):
     core.zahlung_holen(conn, zid)
-    if not conn.execute("SELECT 1 FROM dokument WHERE id=?", (dokument_id,)).fetchone():
+    d = conn.execute("SELECT zuordnung_typ, zuordnung_id FROM dokument WHERE id=?", (dokument_id,)).fetchone()
+    if not d:
         raise Fehler("Dokument nicht gefunden")
+    if d["zuordnung_typ"] and (d["zuordnung_typ"], d["zuordnung_id"]) != ("zahlung", zid):
+        raise Fehler("Dokument ist bereits einem anderen Datensatz zugeordnet")
+    if conn.execute("SELECT 1 FROM zahlung WHERE beleg_dokument_id=? AND id<>?", (dokument_id, zid)).fetchone():
+        raise Fehler("Dokument ist bereits Beleg einer anderen Buchung")
     with tx(conn):
         conn.execute("UPDATE zahlung SET beleg_dokument_id=? WHERE id=?", (dokument_id, zid))
         conn.execute("UPDATE dokument SET zuordnung_typ='zahlung', zuordnung_id=? WHERE id=? AND zuordnung_typ IS NULL",
