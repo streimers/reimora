@@ -14,6 +14,7 @@ KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Er
               "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten",
               "Darlehensrückfluss", "Reparatur", "Versicherung", "Sonstiges")
 ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ")
+WARN_TAG = 15      # Rückstandswarnung ab Monatsmitte (Sören 21.12.)
 
 
 class Fehler(ValueError):
@@ -85,6 +86,8 @@ def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: dat
                         conn.execute("INSERT INTO sollstellung(mietverhaeltnis_id,periode,art,soll_cent,faellig) VALUES (?,?,?,?,?)",
                                      (mv_id, per, art, cent, _faellig(per, mv["faellig_tag"])))
                         res["neu"] += 1
+                elif row["manuell"]:
+                    continue                      # von Hand geändert (Minderung o. Ä.): nie überschreiben
                 elif row["soll_cent"] != cent or row["ausgeblendet"]:
                     ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?",
                                        (row["id"],)).fetchone()[0]
@@ -118,6 +121,10 @@ def _soll_ist(conn, mv_id, heute: date):
         d["status"] = ("bezahlt" if d["rest_cent"] == 0 else "überzahlt" if d["rest_cent"] < 0
                        else "teilbezahlt" if r["ist_cent"] > 0 else "offen")
         d["ueberfaellig"] = d["rest_cent"] > 0 and r["faellig"] < heute.isoformat()
+        # Warnung erst ab Monatsmitte: Zeilen des laufenden Monats zählen ab dem 15., ältere sofort
+        d["mahnreif"] = d["rest_cent"] > 0 and (r["faellig"][:7] < heute.strftime("%Y-%m")
+                                                or (r["faellig"][:7] == heute.strftime("%Y-%m") and heute.day >= WARN_TAG
+                                                    and r["faellig"] <= heute.isoformat()))
         out.append(d)
     return out
 
@@ -139,6 +146,7 @@ def abgleich(conn, mv_id: int, heute: date | None = None):
         "soll_faellig_cent": sum(z["soll_cent"] for z in faellig),
         "ist_cent": sum(z["ist_cent"] for z in zeilen),
         "rueckstand_cent": rueckstand, "ueberzahlt_cent": ueberzahlt,
+        "warnung_cent": sum(z["rest_cent"] for z in zeilen if z["mahnreif"]),
         "unzugeordnet_cent": unzugeordnet,
         "naechste_erwartete": ({"periode": naechste["periode"], "art": naechste["art"],
                                 "rest_cent": naechste["rest_cent"], "faellig": naechste["faellig"]} if naechste else None),

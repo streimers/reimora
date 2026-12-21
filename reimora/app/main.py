@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge, eingang
+from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge, eingang, stammdaten, erfassung
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -204,7 +204,7 @@ def kontakt_aendern(kid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 # --- Mietverhältnis / Sollstellungen / Abgleich
 def _mv_werte(body):
-    w = _pick(body, ("objekt_id", "mieter_kontakt_id", "beginn", "ende", "kaution_anlage", "notiz"))
+    w = _pick(body, ("objekt_id", "kaution_anlage", "notiz"))
     w["beginn"] = core._iso(body.get("beginn"), "beginn", pflicht=True)
     w["ende"] = core._iso(body.get("ende"), "ende")
     for f in ("grundmiete", "stellplatz", "kueche", "nebenkosten_vz", "kaution"):
@@ -216,21 +216,74 @@ def _mv_werte(body):
 
 @api.get("/mietverhaeltnisse")
 def mietverhaeltnisse(conn=Depends(get_conn)):
-    return [dict(r) for r in conn.execute(
-        "SELECT m.*, k.name AS mieter, o.bezeichnung AS objekt FROM mietverhaeltnis m "
-        "JOIN kontakt k ON k.id=m.mieter_kontakt_id JOIN objekt o ON o.id=m.objekt_id ORDER BY m.id")]
+    return stammdaten.liste(conn)
+
+
+@api.get("/mietverhaeltnisse/{mid}")
+def mv_detail(mid: int, conn=Depends(get_conn)):
+    return stammdaten.detail(conn, mid)
 
 
 @api.post("/mietverhaeltnisse")
 def mv_neu(body: dict = Body(...), conn=Depends(get_conn)):
-    w = _mv_werte(body)
-    if not w.get("objekt_id") or not w.get("mieter_kontakt_id"):
-        raise core.Fehler("objekt_id und mieter_kontakt_id sind Pflicht")
-    with db.tx(conn):
-        mid = _insert(conn, "mietverhaeltnis", w)
-        db.log_aenderung(conn, "mietverhaeltnis", mid, "App", "angelegt")
-    soll = core.sollstellungen_erzeugen(conn, mid)
-    return {**_get(conn, "mietverhaeltnis", mid), "sollstellungen": soll}
+    """mieter: [{kontakt_id}], mitbewohner: [{name, verhaeltnis, …}]; Altform mieter_kontakt_id wird akzeptiert."""
+    mieter = body.get("mieter") or ([{"kontakt_id": body["mieter_kontakt_id"]}] if body.get("mieter_kontakt_id") else [])
+    return stammdaten.anlegen(conn, _mv_werte(body), mieter, body.get("mitbewohner") or [])
+
+
+@api.put("/mietverhaeltnisse/{mid}")
+def mv_aendern(mid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return stammdaten.aendern(conn, mid, body)
+
+
+@api.post("/mietverhaeltnisse/{mid}/personen")
+def mv_person_neu(mid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return stammdaten.person_neu(conn, mid, body.get("rolle") or "Mitbewohner", body)
+
+
+@api.put("/mietverhaeltnisse/{mid}/personen/{pid}")
+def mv_person_aendern(mid: int, pid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return stammdaten.person_aendern(conn, mid, pid, body)
+
+
+@api.delete("/mietverhaeltnisse/{mid}/personen/{pid}")
+def mv_person_weg(mid: int, pid: int, grund: str = "", conn=Depends(get_conn)):
+    return stammdaten.person_entfernen(conn, mid, pid, grund)
+
+
+@api.put("/sollstellungen/{sid}")
+def soll_aendern(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return stammdaten.soll_aendern(conn, sid, body.get("grund"), body.get("betrag"), body.get("prozent"))
+
+
+@api.get("/einstellungen/faelligkeitstag")
+def faelligkeit_lesen(conn=Depends(get_conn)):
+    return {"faelligkeitstag": stammdaten.faelligkeitstag(conn)}
+
+
+@api.put("/einstellungen/faelligkeitstag")
+def faelligkeit_setzen(body: dict = Body(...), conn=Depends(get_conn)):
+    return {"faelligkeitstag": stammdaten.faelligkeitstag_setzen(conn, body.get("faelligkeitstag"))}
+
+
+# --- Erfassung
+@api.post("/mieteingaenge")
+def mieteingang_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return erfassung.mieteingang(conn, body)
+
+
+@api.post("/ausgaben")
+def ausgabe_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return erfassung.ausgabe(conn, body)
+
+
+@api.post("/zahlungen/{zid}/beleg")
+def zahlung_beleg(zid: int, datei: UploadFile = File(...), conn=Depends(get_conn)):
+    core.zahlung_holen(conn, zid)
+    name = datei.filename or "beleg"
+    dok = dokumente.speichern(conn, datei.file, name, None, "Beleg", None, "zahlung", zid)
+    erfassung.beleg_setzen(conn, zid, dok["id"])
+    return dok
 
 
 @api.post("/mietverhaeltnisse/{mid}/anpassungen")
@@ -333,14 +386,15 @@ def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
         heute = date.today().year
         jahr = heute if heute in jahre else (jahre[-1] if jahre else heute)
     mv = []
-    for r in conn.execute("SELECT m.id, k.name AS mieter, o.bezeichnung AS objekt FROM mietverhaeltnis m "
-                          "JOIN kontakt k ON k.id=m.mieter_kontakt_id JOIN objekt o ON o.id=m.objekt_id"):
+    for r in conn.execute("SELECT m.id, o.bezeichnung AS objekt FROM mietverhaeltnis m JOIN objekt o ON o.id=m.objekt_id"):
         a = core.abgleich(conn, r["id"])
-        mv.append({"id": r["id"], "mieter": r["mieter"], "objekt": r["objekt"],
+        mv.append({"id": r["id"], "mieter": stammdaten.detail(conn, r["id"])["mieter"], "objekt": r["objekt"],
+                   "warnung_cent": a["warnung_cent"], "warnung": fmt_cent(a["warnung_cent"]),
                    "rueckstand_cent": a["rueckstand_cent"], "rueckstand": fmt_cent(a["rueckstand_cent"]),
                    "naechste_erwartete": a["naechste_erwartete"]})
     return {"jahr": jahr, "jahre": jahre, "werte": auswertung.jahreswerte(conn, jahr), "mietverhaeltnisse": mv,
-            "dokumente": conn.execute("SELECT COUNT(*) FROM dokument WHERE ausgeblendet=0").fetchone()[0]}
+            "dokumente": conn.execute("SELECT COUNT(*) FROM dokument WHERE ausgeblendet=0").fetchone()[0],
+            "vorgaenge": vorgaenge.fristen(conn)}
 
 
 @api.get("/suche")

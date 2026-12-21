@@ -56,3 +56,6 @@ CREATE TABLE eingang (
   erstellt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
   UNIQUE (dateiname)
 );
+
+-- Soll-Zeile von Hand geändert: automatische Anpassung (Mieterhöhung/Nachziehen) lässt sie in Ruhe
+ALTER TABLE sollstellung ADD COLUMN manuell INTEGER NOT NULL DEFAULT 0;

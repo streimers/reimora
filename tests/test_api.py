@@ -181,7 +181,7 @@ def test_stammdaten_und_mietverhaeltnis(login):
     a = login.get(f"/api/mietverhaeltnisse/{r.json()['id']}/abgleich?stand=2026-11-30").json()
     assert a["rueckstand_cent"] == 0 and a["ist_cent"] == 150500
     u = login.get("/api/uebersicht").json()
-    assert u["mietverhaeltnisse"][0]["mieter"] == "Max Mieter"
+    assert u["mietverhaeltnisse"][0]["mieter"] == "Max"
 
 
 def test_ausgeblendetes_dokument_nicht_abrufbar(login):
