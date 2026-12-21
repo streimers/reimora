@@ -201,7 +201,7 @@ async function viewEingang() {
     box.replaceChildren(h("h2", {}, "Eingang"), h("p", { class: "muted" }, "Puffer für Unsortiertes: Foto oder Datei hochladen, später einordnen."),
       h("div", { class: "grid" }, fld("Foto aufnehmen", kamera), fld("Dateien/Fotos wählen", datei),
         h("div", { class: "voll" }, h("button", { onclick: () => hoch([...kamera.files, ...datei.files]) }, "In den Eingang hochladen"))), msg,
-      liste.length ? liste.map(karteFuer) : h("p", { class: "muted pad" }, "Der Eingang ist leer."));
+      ...(liste.length ? liste.map(karteFuer) : [h("p", { class: "muted pad" }, "Der Eingang ist leer.")]));
   });
 }
 
