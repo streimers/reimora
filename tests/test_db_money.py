@@ -70,3 +70,18 @@ def test_neue_migration_nur_vorwaerts(data_dir, monkeypatch, tmp_path):
     assert d.migrate(c) == 2
     assert c.execute("PRAGMA user_version").fetchone()[0] == 2
     c.close()
+
+
+def test_verbindung_threaduebergreifend_nutzbar(data_dir):
+    """FastAPI öffnet/schließt die Request-Verbindung in unterschiedlichen Worker-Threads (Live-Fund P2-Smoke)."""
+    import threading
+    c = db.connect()
+    db.migrate(c)
+    fehler = []
+    def arbeit():
+        try:
+            c.execute("SELECT 1").fetchone(); c.close()
+        except Exception as e:  # noqa
+            fehler.append(e)
+    t = threading.Thread(target=arbeit); t.start(); t.join()
+    assert not fehler

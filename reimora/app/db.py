@@ -11,7 +11,8 @@ HERE = Path(__file__).parent
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = Path(path or config.db_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, isolation_level=None, timeout=10)  # manuelle Transaktionen
+    conn = sqlite3.connect(path, isolation_level=None, timeout=10,
+                           check_same_thread=False)  # FastAPI-Dependency läuft je Request in wechselnden Worker-Threads (nie parallel)  # manuelle Transaktionen
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
