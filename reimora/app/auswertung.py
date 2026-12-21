@@ -45,6 +45,12 @@ def jahreswerte(conn, jahr: int) -> dict:
         "kredit_355_cent": s(alle, quelle=Q355),
         "kredit_100_cent": s(alle, quelle=Q100) - ruecklauf(alle),   # Excel: … − D34 (Restauszahlung zählt zurück)
     }
+    # Leitwert (Sören 21.12.): AfA hängt an den Anschaffungskosten, nicht am Zahlungsstand → inkl. offener Raten;
+    # „davon bezahlt“ ist die Zahlungsstand-Sicht (= bisherige Sollzahl 434.063,80).
+    w["afa_wohnung_leitwert_cent"] = w["afa_wohnung_kumuliert_inkl_offen_cent"]
+    w["afa_wohnung_davon_bezahlt_cent"] = w["afa_wohnung_kumuliert_cent"]
+    w["afa_kueche_leitwert_cent"] = w["afa_kueche_kumuliert_inkl_offen_cent"]
+    w["afa_kueche_davon_bezahlt_cent"] = w["afa_kueche_kumuliert_cent"]
     w["kredit_gesamt_cent"] = w["kredit_355_cent"] + w["kredit_100_cent"]
     summe = int(get_setting(conn, "kredit_summe_cent", config.KREDIT_SUMME_CENT))
     w["kredit_rest_cent"] = summe - w["kredit_gesamt_cent"]
