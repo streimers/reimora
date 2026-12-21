@@ -54,6 +54,10 @@ form.grid label.kontakt select { border:2px solid var(--blau); }
 form.grid label.check { flex-direction:row; align-items:center; color:var(--text); font-size:14px; }
 .eintrag .t { white-space:pre-wrap; }
 .anhaenge { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+.datei-feld { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.datei-feld input[type=file] { flex:1; min-width:0; }
+button.datei-leeren { padding:6px 10px; }
+button.datei-leeren[hidden] { display:none; }
 .foto img { max-width:140px; max-height:140px; border-radius:8px; border:1px solid var(--rand); display:block; }
 .card.eing { margin:10px 0; padding:0; } .card.eing > .item, .card.eing > p, .card.eing > details, .card.eing > div, .card.eing > a { margin:0 12px; }
 .card.eing > a.foto { padding:6px 0; display:block; } .card.eing > .item { margin:0; padding:10px 12px; } .card.eing details { padding:6px 0; border-top:1px solid var(--rand); }

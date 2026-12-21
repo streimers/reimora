@@ -1,5 +1,5 @@
 // Minimaler Service-Worker: nur die App-Hülle (Shell) wird gecacht — keine Daten, keine /api-Antworten.
-const SHELL = "reimora-shell-v2";
+const SHELL = "reimora-shell-v3";
 const FILES = ["/", "/style.css", "/app.js", "/p2.js", "/manifest.webmanifest", "/icon.svg", "/icon-180.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES))));
 self.addEventListener("activate", (e) =>

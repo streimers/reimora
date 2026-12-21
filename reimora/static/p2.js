@@ -3,6 +3,13 @@
 const lokalHeute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fmtD = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s)) ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : (s || "");
 const fld = (label, el, cls) => h("label", { class: cls || "" }, label, el);
+// Dateiauswahl mit Knopf zum Leeren (sonst bleibt die Auswahl bis zum Tabwechsel stehen)
+const dateiFeld = (label, el, cls) => {
+  const sync = () => { knopf.hidden = !(el.files && el.files.length); };
+  const knopf = h("button", { type: "button", class: "sek datei-leeren", title: "Auswahl leeren", onclick: () => { el.value = ""; sync(); } }, "✕");
+  el.addEventListener("change", sync); sync();
+  return fld(label, h("div", { class: "datei-feld" }, el, knopf), cls);
+};
 const opts = (arr, cur, leer) => [leer !== undefined ? h("option", { value: "" }, leer) : null,
   ...arr.map((x) => (Array.isArray(x) ? h("option", { value: x[0], selected: String(x[0]) === String(cur) }, x[1]) : h("option", { value: x, selected: x === cur }, x)))];
 const guard = (box, fn) => fn().catch((e) => { if (e.message !== "Anmeldung erforderlich") meldung(box, e.message); });
@@ -95,7 +102,7 @@ async function viewVorgang(id) {
         viewVorgang(id);
       } catch (err) { meldung(emsg, err.message); }
     } }, fld("Art", art), fld("Richtung", richt), fld("Datum", datum), fld("Text", text, "voll"),
-      fld("Foto aufnehmen (Kamera)", kamera), fld("Dateien/Fotos wählen", dateien),
+      dateiFeld("Foto aufnehmen (Kamera)", kamera), dateiFeld("Dateien/Fotos wählen", dateien),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Eintrag speichern")), emsg);
     box.replaceChildren(h("a", { href: "#/vorgaenge" }, "← Vorgänge"),
       h("h2", {}, [h("span", { class: "muted" }, v.nummer + " "), v.titel]),
@@ -159,7 +166,7 @@ async function viewErfassen() {
       } catch (err) { meldung(ergebnis, err.message); }
     } }, fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
       fld("Kategorie", kat), fld("Steuerart (vorbelegt, bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"),
-      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Vorgang (optional)", vg, "voll"), fld("Beleg (PDF/Foto, optional)", beleg, "voll"),
+      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Vorgang (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
     box.replaceChildren(h("h2", {}, "Mieteingang"), mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter „Mehr“ Objekt, Kontakt und Mietverhältnis anlegen."),
       h("h2", {}, "Ausgabe"), aform, ergebnis);
@@ -199,7 +206,7 @@ async function viewEingang() {
         h("p", { class: "muted" }, "Oder einfach liegen lassen."), emsg);
     };
     box.replaceChildren(h("h2", {}, "Eingang"), h("p", { class: "muted" }, "Puffer für Unsortiertes: Foto oder Datei hochladen, später einordnen."),
-      h("div", { class: "grid" }, fld("Foto aufnehmen", kamera), fld("Dateien/Fotos wählen", datei),
+      h("div", { class: "grid" }, dateiFeld("Foto aufnehmen", kamera), dateiFeld("Dateien/Fotos wählen", datei),
         h("div", { class: "voll" }, h("button", { onclick: () => hoch([...kamera.files, ...datei.files]) }, "In den Eingang hochladen"))), msg,
       ...(liste.length ? liste.map(karteFuer) : [h("p", { class: "muted pad" }, "Der Eingang ist leer.")]));
   });
