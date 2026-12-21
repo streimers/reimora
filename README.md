@@ -10,6 +10,11 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.3.0 (P3a-1):** Fakten aus PDF-Textebene (nur per Knopf, über die Hermes-API, Belegstelle Pflicht, Bestätigung durch den Nutzer),
+nächtlicher SQLite-Dump (03:00), Einweg-Spiegel nach Google Drive, Drive-Eingang (03:20), roter Betriebshinweis + optionaler
+HA-Webhook. Details/Abweichungen: `docs/NOTES-P3a-1.md`. Geheimnisse (Google-Token, Hermes-Zugang) liegen nur in
+`/share/reimora/.geheim/` (nicht in DB/Repo/Spiegel/Dump). Optionen: `google_aktiv`, `spiegel_aktiv`, `dump_aktiv`, `ha_webhook_url`.
+
 P1 (Kern) gebaut: Login, Objekt/Kontakte/Mietverhältnis (API), Buchungen mit Sollstellungen, Abgleich, Storno/Ausblenden,
 Dokumente, Suche, Excel-Import/-Export, PWA. Details und Abweichungen: `docs/NOTES-P1.md`.
 

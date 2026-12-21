@@ -1,4 +1,5 @@
 """FastAPI-App: /api/… (JSON) + PWA als statische Dateien unter /."""
+import asyncio
 import logging
 import os
 import re
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge, eingang, stammdaten, erfassung
+from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, fakten, google, hermes, importer, suche, vorgaenge, eingang, stammdaten, erfassung
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -37,7 +38,14 @@ async def lifespan(app):
         log.info("Reimora %s gestartet, Schema v%s, Daten in %s", config.VERSION, v, config.data_dir())
     finally:
         c.close()
-    yield
+    task = None
+    if os.environ.get("REIMORA_SCHEDULER", "1") != "0":
+        task = asyncio.create_task(betrieb.scheduler())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
 
 
 app = FastAPI(title="Reimora", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -493,6 +501,90 @@ def dokument_download(did: int, ausgeblendet: bool = False, inline: bool = False
 @api.post("/dokumente/{did}/ausblenden")
 def dokument_ausblenden(did: int, body: dict = Body(...), conn=Depends(get_conn)):
     return dokumente.ausblenden(conn, did, body.get("grund"))
+
+
+@api.post("/dokumente/{did}/art")
+def dokument_art(did: int, body: dict = Body(...)):
+    c = db.connect()
+    try:
+        return fakten.art_setzen(c, did, body.get("art"))
+    finally:
+        c.close()
+
+
+# --- Fakten (nur per Knopf; Vorschlag → bestätigen)
+@api.get("/fakten/katalog")
+def fakten_katalog():
+    return fakten.katalog_liste()
+
+
+@api.get("/dokumente/{did}/fakten")
+def fakten_liste(did: int, conn=Depends(get_conn)):
+    return fakten.liste(conn, did)
+
+
+@api.post("/dokumente/{did}/fakten/auslesen", status_code=202)
+def fakten_auslesen(did: int):
+    return fakten.starten(did)
+
+
+@api.post("/dokumente/{did}/fakten/{fid}/bestaetigen")
+def fakt_bestaetigen(did: int, fid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
+    return fakten.bestaetigen(conn, did, fid, body.get("wert"))
+
+
+@api.post("/dokumente/{did}/fakten/{fid}/verwerfen")
+def fakt_verwerfen(did: int, fid: int, conn=Depends(get_conn)):
+    return fakten.verwerfen(conn, did, fid)
+
+
+# --- Betrieb / Admin
+@api.get("/betrieb/status")
+def betrieb_status():
+    return betrieb.betrieb_status()
+
+
+@api.post("/betrieb/lauf", status_code=202)
+def betrieb_lauf(body: dict = Body(...)):
+    return betrieb.manuell_starten(str(body.get("lauf", "")))
+
+
+@api.get("/admin/google")
+def admin_google():
+    return google.status()
+
+
+@api.post("/admin/google/url")
+def admin_google_url():
+    if not config.google_aktiv():
+        raise core.Fehler("Add-on-Option google_aktiv ist aus")
+    return {"url": google.auth_url()}
+
+
+@api.post("/admin/google/code")
+def admin_google_code(body: dict = Body(...)):
+    return google.code_einloesen(str(body.get("code", "")))
+
+
+@api.post("/admin/google/abmelden")
+def admin_google_abmelden():
+    return google.abmelden()
+
+
+@api.get("/admin/hermes")
+def admin_hermes():
+    return hermes.status()
+
+
+@api.put("/admin/hermes")
+def admin_hermes_setzen(body: dict = Body(...)):
+    hermes.speichern(body.get("url"), body.get("token"), body.get("ca_pem"))
+    return hermes.status()
+
+
+@api.post("/admin/hermes/pruefen")
+def admin_hermes_pruefen():
+    return hermes.pruefen()
 
 
 # --- Vorgänge (Tickets)

@@ -21,8 +21,9 @@ def reindex_dokument(conn, did):
     r = conn.execute("SELECT * FROM dokument WHERE id=?", (did,)).fetchone()
     if not r or r["ausgeblendet"]:
         return
+    from . import fakten            # Volltext (PDF-Textebene) lokal in den Index, kein Modell
     conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('dokument',?,?,?)",
-                 (str(did), r["titel"], f'{r["kategorie"]} {r["dateiname"]}'))
+                 (str(did), r["titel"], f'{r["kategorie"]} {r["dateiname"]} {fakten.fts_text(r)}'.strip()))
 
 
 def rebuild(conn):

@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 SESSION_DAYS = 90            # gleitend (KONZEPT: Zugangsschutz, Sören 20.12.)
 LOGIN_MAX_FAILS = 5          # je IP und Minute
@@ -38,9 +38,21 @@ def exporte_dir() -> Path:
     return data_dir() / "Exporte"
 
 
+def backup_dir() -> Path:
+    return data_dir() / "Backup"
+
+
+def geheim_dir() -> Path:
+    """Token, Client-Secret, Hermes-Zugang, Lauf-Status: nie in DB, Spiegel, Dump oder Repo."""
+    return data_dir() / ".geheim"
+
+
 def ensure_dirs() -> None:
-    for p in (db_path().parent, dokumente_dir(), eingang_dir(), fotos_dir(), exporte_dir()):
+    for p in (db_path().parent, dokumente_dir(), eingang_dir(), fotos_dir(), exporte_dir(), backup_dir()):
         p.mkdir(parents=True, exist_ok=True)
+    g = geheim_dir()
+    g.mkdir(parents=True, exist_ok=True)
+    os.chmod(g, 0o700)
 
 
 def access_password() -> str:
@@ -52,6 +64,41 @@ def access_password() -> str:
         return str(json.loads(OPTIONS_JSON.read_text()).get("access_password", "") or "")
     except (OSError, ValueError):
         return ""
+
+
+def _option(name: str, default):
+    """Env-Override (Tests: REIMORA_OPT_<NAME>) vor /data/options.json."""
+    env = os.environ.get("REIMORA_OPT_" + name.upper())
+    if env is not None:
+        return env
+    try:
+        v = json.loads(OPTIONS_JSON.read_text()).get(name, default)
+    except (OSError, ValueError):
+        return default
+    return default if v is None else v
+
+
+def _bool_option(name: str, default: bool) -> bool:
+    v = _option(name, default)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "ja", "yes", "on")
+    return bool(v)
+
+
+def google_aktiv() -> bool:
+    return _bool_option("google_aktiv", False)
+
+
+def spiegel_aktiv() -> bool:
+    return _bool_option("spiegel_aktiv", True)
+
+
+def dump_aktiv() -> bool:
+    return _bool_option("dump_aktiv", True)
+
+
+def ha_webhook_url() -> str:
+    return str(_option("ha_webhook_url", "") or "").strip()
 
 
 # Datumslogik immer in Europe/Berlin (Red Team 21.12.: „heute“ darf nicht an der Container-Zeitzone hängen)

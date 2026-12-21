@@ -232,7 +232,7 @@ async function viewMehr() {
     const mform = mvForm(kontakte, objekte, msg);
     const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, style: "width:80px" });
     box.replaceChildren(h("h2", {}, "Mehr"),
-      h("div", { class: "row" }, h("a", { class: "btn sek", href: "#/dokumente" }, "Dokumente"), h("a", { class: "btn sek", href: "#/buchungen" }, "Alle Buchungen / Excel")), msg,
+      h("div", { class: "row" }, h("a", { class: "btn sek", href: "#/dokumente" }, "Dokumente"), h("a", { class: "btn sek", href: "#/buchungen" }, "Alle Buchungen / Excel"), h("a", { class: "btn sek", href: "#/admin" }, "Admin / Betrieb")), msg,
       h("h2", {}, "Mietverhältnisse"),
       mvs.length ? h("div", { class: "liste" }, mvs.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id }, h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`),
         h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""} · ${m.personen.length} Personen`)))) : h("p", { class: "muted" }, "Noch keins."),

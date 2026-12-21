@@ -89,12 +89,16 @@ def speichern(conn, fileobj, dateiname, titel=None, kategorie="Sonstiges", datum
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+    text_stand = None
+    if ext == ".pdf":              # nur Textebene prüfen (kein Modell, kein OCR); Fehler dürfen den Upload nie kippen
+        from . import fakten
+        text_stand = fakten.text_stand_ermitteln(endgueltig)[0]
     with tx(conn):
         cur = conn.execute(
-            "INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,datum,zuordnung_typ,zuordnung_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,datum,zuordnung_typ,zuordnung_id,text_stand) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (rel, name, sha, groesse, ERLAUBT[ext], (titel or Path(name).stem).strip(), kategorie, datum,
-             zuordnung_typ, zuordnung_id))
+             zuordnung_typ, zuordnung_id, text_stand))
         log_aenderung(conn, "dokument", cur.lastrowid, wer, "hochgeladen", name)
         suche.reindex_dokument(conn, cur.lastrowid)
     return {**dict(conn.execute("SELECT * FROM dokument WHERE id=?", (cur.lastrowid,)).fetchone()), "duplikat": False}

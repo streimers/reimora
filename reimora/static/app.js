@@ -51,6 +51,7 @@ function rahmen(aktiv, inhalt) {
     h("form", { onsubmit: (e) => { e.preventDefault(); location.hash = "#/suche?q=" + encodeURIComponent(q.value); } }, q));
   const nav = h("nav", {}, TABS.map(([id, t]) => h("a", { href: "#/" + id, class: id === aktiv ? "aktiv" : "" }, t)));
   $app.replaceChildren(kopf, h("main", {}, inhalt), nav);
+  if (typeof betriebBanner === "function") betriebBanner();      // roter Hinweis bei fehlgeschlagenem Dump/Spiegel/Eingang (p3.js)
 }
 
 function hashQuery() { return new URLSearchParams((location.hash.split("?")[1] || "")); }
@@ -222,7 +223,7 @@ async function viewDokumente() {
     box.replaceChildren(h("h2", {}, "Dokumente"), h("details", {}, h("summary", {}, "Hochladen"), form),
       h("div", { class: "liste" }, liste.length ? liste.map((d) => h("div", { class: "item" },
         h("div", { class: "t" }, d.titel), h("div", { class: "s" }, [h("span", { class: "tag" }, d.kategorie), [d.datum, d.dateiname].filter(Boolean).join(" · ")]),
-        h("div", { class: "b" }, h("a", { class: "btn sek", href: `/api/dokumente/${d.id}/download` }, "öffnen"), " ",
+        h("div", { class: "b" }, h("a", { class: "btn sek", href: `/api/dokumente/${d.id}/download` }, "öffnen"), " ", h("a", { class: "btn sek", href: "#/dokument/" + d.id }, "Fakten"), " ",
           h("button", { class: "sek", onclick: async () => { const g = prompt("Ausblenden — Grund:"); if (!g) return;
             try { await api(`/dokumente/${d.id}/ausblenden`, { json: { grund: g } }); viewDokumente(); } catch (e) { meldung(msg, e.message); } } }, "ausblenden"))))
         : h("p", { class: "muted pad" }, "Noch keine Dokumente.")));
@@ -254,6 +255,8 @@ function route() {
   if (seite === "buchungen") return viewBuchungen();
   if (seite === "buchung" && id) return viewBuchung(+id);
   if (seite === "dokumente") return viewDokumente();
+  if (seite === "dokument" && id) return viewDokument(+id);
+  if (seite === "admin") return viewAdmin();
   if (seite === "suche") return viewSuche();
   return viewUebersicht();
 }

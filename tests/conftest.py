@@ -15,6 +15,8 @@ FIXTURE = Path(os.environ.get(
     "/config/.hermes/mietwohnung/cache/Ausgaben-Wohnung-Uebersicht.20261220.xlsx"))
 
 os.environ.setdefault("REIMORA_ACCESS_PASSWORD", "test-passwort-123")
+os.environ.setdefault("REIMORA_SCHEDULER", "0")          # kein Scheduler in Tests
+os.environ.setdefault("REIMORA_OPT_GOOGLE_AKTIV", "false")
 
 
 @pytest.fixture

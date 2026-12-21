@@ -64,3 +64,5 @@ button.datei-leeren[hidden] { display:none; }
 .warnbox { background:#fbefc8; border:1px solid #e3c766; color:#5b4300; padding:10px 12px; border-radius:8px; margin:8px 0; }
 nav a { font-size:12px; padding:12px 2px; } details > summary { cursor:pointer; padding:8px 0; color:var(--blau); font-weight:500; }
 details[open] > summary { margin-bottom:8px; }
+.betriebsfehler { display:block; text-decoration:none; }
+input.breit, textarea { width:100%; }
