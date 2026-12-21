@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge
+from . import auth, auswertung, config, core, db, dokumente, exporter, importer, suche, vorgaenge, eingang
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -428,14 +428,16 @@ def dokument_detail(did: int, ausgeblendet: bool = False, conn=Depends(get_conn)
 
 
 @api.get("/dokumente/{did}/download")
-def dokument_download(did: int, ausgeblendet: bool = False, conn=Depends(get_conn)):
+def dokument_download(did: int, ausgeblendet: bool = False, inline: bool = False, conn=Depends(get_conn)):
     r = dokumente.holen(conn, did)
     if r["ausgeblendet"] and not ausgeblendet:
         raise core.Fehler("Dokument nicht gefunden (ausgeblendet)")
     p = dokumente.pfad(r)
     if not p.is_file():
         raise core.Fehler("Datei nicht gefunden")
-    return FileResponse(p, filename=r["dateiname"], media_type=r["mime"], content_disposition_type="attachment")
+    zeigen = inline and r["mime"] in ("image/jpeg", "image/png", "image/webp")
+    return FileResponse(p, filename=r["dateiname"], media_type=r["mime"],
+                        content_disposition_type="inline" if zeigen else "attachment")
 
 
 @api.post("/dokumente/{did}/ausblenden")
@@ -483,9 +485,64 @@ def eintrag_neu(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return vorgaenge.eintrag_anlegen(conn, vid, body)
 
 
+@api.post("/vorgaenge/{vid}/anhang")
+def vorgang_anhang(vid: int, datei: UploadFile = File(...), eintrag_id: str = Form(""), titel: str = Form(""),
+                   conn=Depends(get_conn)):
+    """Anhang/Foto hochladen (Zuordnung Vorgang); mit eintrag_id zusätzlich an den Eintrag hängen."""
+    vorgaenge.holen(conn, vid)
+    name = datei.filename or "datei"
+    kat = "Foto" if Path(name).suffix.lower() in eingang.BILD else "Korrespondenz"
+    dok = dokumente.speichern(conn, datei.file, name, titel or None, kat, None, "vorgang", vid)
+    if eintrag_id:
+        e = vorgaenge.eintrag_holen(conn, int(eintrag_id))
+        if e["vorgang_id"] != vid:
+            raise core.Fehler("Eintrag gehört zu einem anderen Vorgang")
+        vorgaenge.anhang_zuordnen(conn, e["id"], dok["id"])
+    return dok
+
+
 @api.put("/eintraege/{eid}")
 def eintrag_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return vorgaenge.eintrag_aendern(conn, eid, body)
+
+
+# --- Eingang (Puffer)
+@api.get("/eingang")
+def eingang_liste(erledigt: bool = False, conn=Depends(get_conn)):
+    return eingang.liste(conn, "erledigt" if erledigt else "offen")
+
+
+@api.post("/eingang")
+def eingang_upload(datei: UploadFile = File(...), conn=Depends(get_conn)):
+    return eingang.hochladen(conn, datei.file, datei.filename or "datei")
+
+
+@api.get("/eingang/{eid}/download")
+def eingang_download(eid: int, inline: bool = False, conn=Depends(get_conn)):
+    r = eingang.holen(conn, eid)
+    p = eingang.pfad(r)
+    if not p.is_file():
+        raise core.Fehler("Datei nicht gefunden")
+    zeigen = inline and r["mime"] in ("image/jpeg", "image/png", "image/webp", "application/pdf")
+    return FileResponse(p, filename=r["anzeigename"], media_type=r["mime"],
+                        content_disposition_type="inline" if zeigen else "attachment")
+
+
+@api.post("/eingang/{eid}/dokument")
+def eingang_dokument(eid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
+    return eingang.als_dokument(conn, eid, body.get("titel"), body.get("kategorie") or "Sonstiges", body.get("datum"))
+
+
+@api.post("/eingang/{eid}/vorgang")
+def eingang_an_vorgang(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    if not body.get("vorgang_id"):
+        raise core.Fehler("vorgang_id fehlt")
+    return eingang.an_vorgang(conn, eid, int(body["vorgang_id"]), body.get("art"), body.get("richtung"), body.get("text"))
+
+
+@api.post("/eingang/{eid}/neuer-vorgang")
+def eingang_neuer_vorgang(eid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
+    return eingang.neuer_vorgang(conn, eid, body)
 
 
 app.include_router(api)

@@ -12,7 +12,7 @@ from .db import log_aenderung, tx
 
 ERLAUBT = {
     ".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-    ".webp": "image/webp",
+    ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 KATEGORIEN = ("Mietvertrag", "Rechnung", "Beleg", "Kontoauszug", "Steuer", "Versicherung", "Finanzierung",
@@ -35,6 +35,9 @@ def _magic_ok(ext: str, head: bytes) -> bool:
         return head.startswith(b"\x89PNG\r\n\x1a\n")
     if ext == ".webp":
         return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    if ext in (".heic", ".heif"):       # ISO-BMFF: 4 Byte Länge, 'ftyp', Marke
+        return head[4:8] == b"ftyp" and head[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis",
+                                                      b"mif1", b"msf1")
     if ext == ".xlsx":
         return head.startswith(b"PK\x03\x04")
     return False
@@ -45,7 +48,7 @@ def speichern(conn, fileobj, dateiname, titel=None, kategorie="Sonstiges", datum
     name = sanitize_name(dateiname)
     ext = Path(name).suffix.lower()
     if ext not in ERLAUBT:
-        raise Fehler(f"Dateityp {ext or '(keine Endung)'} nicht erlaubt (PDF, JPG, PNG, WebP, xlsx)")
+        raise Fehler(f"Dateityp {ext or '(keine Endung)'} nicht erlaubt (PDF, JPG, PNG, WebP, HEIC, xlsx)")
     if kategorie not in KATEGORIEN:
         raise Fehler(f"kategorie: {KATEGORIEN}")
     if zuordnung_typ and zuordnung_typ not in ZUORDNUNGEN:

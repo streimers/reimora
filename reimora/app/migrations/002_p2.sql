@@ -39,3 +39,18 @@ INSERT INTO mietverhaeltnis_person(mietverhaeltnis_id, rolle, kontakt_id, name)
 -- Steuerjahr = Zuflussjahr (§ 11 EStG). Bestand: Blattjahr bei bezahlt=ja (Golden-Zahlen bleiben gleich).
 ALTER TABLE zahlung ADD COLUMN steuerjahr INTEGER;
 UPDATE zahlung SET steuerjahr = jahr WHERE bezahlt = 'ja';
+
+-- Eingang: Puffer für Unsortiertes (Upload aus der PWA, Dateien im Ordner, Import-Dateien)
+CREATE TABLE eingang (
+  id INTEGER PRIMARY KEY,
+  dateiname TEXT NOT NULL,            -- Name im Ordner Eingang/
+  anzeigename TEXT NOT NULL,          -- Originalname (sanitisiert)
+  sha256 TEXT NOT NULL,
+  groesse INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  herkunft TEXT NOT NULL CHECK (herkunft IN ('Upload','Ordner','Import')),
+  status TEXT NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','erledigt')),
+  ziel TEXT,                          -- dokument:ID | vorgang:ID
+  erstellt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  UNIQUE (dateiname)
+);
