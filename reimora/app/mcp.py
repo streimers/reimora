@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import time
 from collections import defaultdict, deque
 from io import BytesIO
@@ -19,8 +20,10 @@ MAX_RESPONSE_BYTES = 64 << 10
 MAX_RECORDS = 50
 RATE_LIMIT = 60
 RATE_WINDOW = 60
+OFFSET = {"type": "integer", "minimum": 0, "multipleOf": MAX_RECORDS}
 router = APIRouter()
 _rate: dict[bytes, deque] = defaultdict(deque)
+log = logging.getLogger(__name__)
 
 
 def _error(rid, code, message):
@@ -38,7 +41,7 @@ BOOLEAN = {"type": "boolean"}
 
 TOOLS = [
     {"name": "suche", "description": "Lokale Volltextsuche über Reimora-Daten.",
-     "inputSchema": _schema({"q": STRING}, ("q",))},
+     "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
     {"name": "auswertung", "description": "Jahresauswertung der Buchungen.",
@@ -47,13 +50,13 @@ TOOLS = [
     {"name": "objekte", "description": "Objekte auflisten.", "inputSchema": _schema()},
     {"name": "mietverhaeltnisse", "description": "Mietverhältnisse auflisten.", "inputSchema": _schema()},
     {"name": "zahlungen", "description": "Zahlungen nach Jahr, Kategorie oder Steuerart filtern.",
-     "inputSchema": _schema({"jahr": INTEGER, "kategorie": STRING, "steuerart": STRING})},
+     "inputSchema": _schema({"jahr": INTEGER, "kategorie": STRING, "steuerart": STRING, "offset": OFFSET})},
     {"name": "zahlung_detail", "description": "Eine Zahlung mit Änderungsverlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "dokumente", "description": "Sichtbare Dokumente auflisten.",
-     "inputSchema": _schema({"kategorie": STRING})},
+     "inputSchema": _schema({"kategorie": STRING, "offset": OFFSET})},
     {"name": "vorgaenge", "description": "Vorgänge filtern und auflisten.",
-     "inputSchema": _schema({"status": STRING, "kategorie": STRING, "q": STRING})},
+     "inputSchema": _schema({"status": STRING, "kategorie": STRING, "q": STRING, "offset": OFFSET})},
     {"name": "vorgang_detail", "description": "Einen Vorgang mit Einträgen und Verlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "eingang", "description": "Dateien im Eingang auflisten.",
@@ -125,6 +128,8 @@ def _validate_args(schema, args):
                  or typ == "array" and isinstance(value, list))
         if not valid:
             return f"Ungültiger Typ für Feld: {key}"
+        if key == "offset" and (value < 0 or value % MAX_RECORDS):
+            return f"offset muss nichtnegativ und ein Vielfaches von {MAX_RECORDS} sein"
         if typ == "array":
             item_type = spec.get("items", {}).get("type")
             if not all(isinstance(x, str) if item_type == "string" else isinstance(x, int) and not isinstance(x, bool)
@@ -134,10 +139,12 @@ def _validate_args(schema, args):
 
 
 def _dispatch(name, args, conn):
-    from . import dokumente, eingang, erfassung, fakten, main, stammdaten, suche, vorgaenge
+    from . import core, dokumente, eingang, erfassung, fakten, main, stammdaten, suche, vorgaenge
+    offset = args.get("offset", 0)
 
     if name == "suche":
-        return suche.suchen(conn, args["q"])
+        page = suche.suchen(conn, args["q"], limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
+        return _page_result(page, offset)
     if name == "uebersicht":
         return main.uebersicht(args.get("jahr"), conn)
     if name == "auswertung":
@@ -149,13 +156,18 @@ def _dispatch(name, args, conn):
     if name == "mietverhaeltnisse":
         return stammdaten.liste(conn)
     if name == "zahlungen":
-        return main.zahlungen(args.get("jahr"), args.get("kategorie"), args.get("steuerart"), conn=conn)
+        page = core.zahlungen_liste(conn, args.get("jahr"), args.get("kategorie"), args.get("steuerart"),
+                                    limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
+        return _page_result(page, offset)
     if name == "zahlung_detail":
         return main.zahlung_detail(args["id"], conn)
     if name == "dokumente":
-        return dokumente.liste(conn, args.get("kategorie"))
+        page = dokumente.liste(conn, args.get("kategorie"), limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
+        return _page_result(page, offset)
     if name == "vorgaenge":
-        return vorgaenge.liste(conn, status=args.get("status"), kategorie=args.get("kategorie"), q=args.get("q"), limit=MAX_RECORDS)
+        page = vorgaenge.liste(conn, status=args.get("status"), kategorie=args.get("kategorie"), q=args.get("q"),
+                               limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
+        return _page_result(page, offset)
     if name == "vorgang_detail":
         return vorgaenge.detail(conn, args["id"])
     if name == "eingang":
@@ -197,11 +209,23 @@ def _dispatch(name, args, conn):
     raise LookupError("Unbekanntes Werkzeug")
 
 
-def _trim_records(value):
+def _page_result(page, offset):
+    daten, gesamt = page["daten"], page["gesamt"]
+    naechster = offset + len(daten) if offset + len(daten) < gesamt else None
+    return {"daten": daten, "offset": offset, "gesamt": gesamt, "gekuerzt": gesamt > len(daten),
+            "mehr": naechster is not None, "naechster_offset": naechster}
+
+
+def _trim_records(value, truncations=None, path=""):
+    if truncations is None:
+        truncations = []
     if isinstance(value, list):
-        return [_trim_records(item) for item in value[:MAX_RECORDS]]
+        if len(value) > MAX_RECORDS:
+            truncations.append((path or "Ergebnis", len(value)))
+        return [_trim_records(item, truncations, f"{path}[{i}]") for i, item in enumerate(value[:MAX_RECORDS])]
     if isinstance(value, dict):
-        return {key: _trim_records(item) for key, item in value.items()}
+        return {key: _trim_records(item, truncations, f"{path}.{key}" if path else str(key))
+                for key, item in value.items()}
     return value
 
 
@@ -225,15 +249,27 @@ def _error_response(rid, code, message, status_code=200):
 def _response(rid, result):
     body = {"jsonrpc": "2.0", "id": rid, "result": result}
     if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_RESPONSE_BYTES:
-        body["result"] = {"content": [{"type": "text", "text": "Antwort gekürzt; der Aufruf ist ausgeführt. Bitte Ergebnis enger filtern."}],
-                          "isError": False}
+        gekuerzt = {"content": [{"type": "text", "text": "Antwort gekürzt; der Aufruf ist ausgeführt. Bitte Ergebnis enger filtern."}],
+                    "isError": False}
+        if isinstance(result, dict) and "structuredContent" in result:
+            gekuerzt["structuredContent"] = result["structuredContent"]
+        body["result"] = gekuerzt
     return _bounded_json(body)
 
 
 def _tool_result(value, is_error=False):
-    value = _trim_records(value)
+    truncations = []
+    value = _trim_records(value, truncations)
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+    content = [{"type": "text", "text": text}]
+    if truncations:
+        content.append({"type": "text", "text": " ".join(
+            f"Liste gekürzt: {MAX_RECORDS} von {gesamt} Datensätzen ({pfad})." for pfad, gesamt in truncations)})
+    result = {"content": content, "isError": is_error}
+    page_keys = ("offset", "gesamt", "gekuerzt", "mehr", "naechster_offset")
+    if isinstance(value, dict) and all(key in value for key in page_keys):
+        result["structuredContent"] = {key: value[key] for key in page_keys}
+    return result
 
 
 def _audit(name, started, ok, message=None):
@@ -246,17 +282,24 @@ def _audit(name, started, ok, message=None):
         conn.close()
 
 
+def _audit_best_effort(name, started, ok, message=None):
+    try:
+        _audit(name, started, ok, message)
+    except Exception as exc:
+        log.warning("MCP-Aufruf konnte nicht protokolliert werden (%s)", type(exc).__name__)
+
+
 def _call_tool(rid, params):
     name = params.get("name") if isinstance(params.get("name"), str) else "(unbekannt)"
     started = time.monotonic()
     tool = _TOOL_MAP.get(name)
     if not tool:
-        _audit("(unbekannt)", started, False, "Unbekanntes Werkzeug")
+        _audit_best_effort("(unbekannt)", started, False, "Unbekanntes Werkzeug")
         return _error_response(rid, -32602, "Unbekanntes Werkzeug")
     args = params.get("arguments", {})
     invalid = _validate_args(tool["inputSchema"], args)
     if invalid:
-        _audit(name, started, False, "Ungültige Werkzeugparameter")
+        _audit_best_effort(name, started, False, "Ungültige Werkzeugparameter")
         return _error_response(rid, -32602, invalid)
     conn = db.connect()
     try:
@@ -264,10 +307,10 @@ def _call_tool(rid, params):
     except Exception as exc:
         from .core import Fehler
         message = str(exc) if isinstance(exc, (Fehler, ValueError, LookupError)) else type(exc).__name__
-        _audit(name, started, False, type(exc).__name__)
+        _audit_best_effort(name, started, False, type(exc).__name__)
         return _error_response(rid, -32000, message)
     else:
-        _audit(name, started, True)
+        _audit_best_effort(name, started, True)
         return _response(rid, _tool_result(result))
     finally:
         conn.close()

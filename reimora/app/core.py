@@ -487,7 +487,7 @@ def verlauf(conn, tabelle, did):
 
 
 def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=None, bezahlt=None,
-                    ausgeblendet=False, limit=500, offset=0):
+                    ausgeblendet=False, limit=500, offset=0, mit_gesamt=False):
     w, p = [], []
     if jahr:
         w.append("jahr=?"); p.append(int(jahr))
@@ -496,5 +496,8 @@ def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=No
             w.append(f"{col}=?"); p.append(v)
     if not ausgeblendet:
         w.append("status='aktiv'")
-    sql = "SELECT * FROM zahlung" + (" WHERE " + " AND ".join(w) if w else "") + " ORDER BY jahr, COALESCE(nr,999999), id LIMIT ? OFFSET ?"
-    return [_zahlung_dict(r) for r in conn.execute(sql, (*p, limit, offset)).fetchall()]
+    where = " WHERE " + " AND ".join(w) if w else ""
+    gesamt = conn.execute("SELECT COUNT(*) FROM zahlung" + where, p).fetchone()[0] if mit_gesamt else None
+    sql = "SELECT * FROM zahlung" + where + " ORDER BY jahr, COALESCE(nr,999999), id LIMIT ? OFFSET ?"
+    daten = [_zahlung_dict(r) for r in conn.execute(sql, (*p, limit, offset)).fetchall()]
+    return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten

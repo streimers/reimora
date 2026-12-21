@@ -133,7 +133,8 @@ async function viewAdmin() {
             if (neu && neu.zeit !== vorher) {
               info.textContent = `${fmtZeit(neu.zeit)} · ${neu.meldung}`;
               badge.className = "tag " + (neu.ok ? "blau" : "rot"); badge.textContent = neu.ok ? "ok" : "Fehler";
-              meldung(msg, `${namen[k]}: ${neu.ok ? "ok" : "Fehler"} — ${neu.meldung} (${fmtZeit(neu.zeit)})`, neu.ok ? "ok" : "err");
+              const zusatz = k === "eingang" ? " — wird erst nach dem Ablegen gespiegelt" : "";
+              meldung(msg, `${namen[k]}: ${neu.ok ? "ok" : "Fehler"} — ${neu.meldung} (${fmtZeit(neu.zeit)})${zusatz}`, neu.ok ? "ok" : "err");
               return;
             }
           }

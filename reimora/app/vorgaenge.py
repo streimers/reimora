@@ -248,7 +248,7 @@ def detail(conn, vid, heute: date | None = None) -> dict:
 
 
 def liste(conn, status=None, kategorie=None, kontakt_id=None, tag=None, q=None, offen=None,
-          heute: date | None = None, limit=500) -> list[dict]:
+          heute: date | None = None, limit=500, offset=0, mit_gesamt=False) -> list[dict] | dict:
     heute = heute or config.heute()
     w, p = [], []
     if status:
@@ -267,16 +267,19 @@ def liste(conn, status=None, kategorie=None, kontakt_id=None, tag=None, q=None, 
         w.append("EXISTS (SELECT 1 FROM vorgang_tag t WHERE t.vorgang_id=v.id AND t.tag=?)"); p.append(tag.strip().lower())
     if q and q.strip():
         treffer = {t["vorgang_id"] if t["typ"] == "eintrag" else t["id"]
-                   for t in suche.suchen(conn, q, 500) if t["typ"] in ("vorgang", "eintrag")}
+                   for t in suche.suchen(conn, q, limit=None if mit_gesamt else 500)
+                   if t["typ"] in ("vorgang", "eintrag")}
         treffer.discard(None)
         if not treffer:
-            return []
+            return {"daten": [], "gesamt": 0} if mit_gesamt else []
         w.append(f"v.id IN ({','.join('?' * len(treffer))})"); p.extend(sorted(treffer))
-    sql = ("SELECT v.*, k.name AS kontakt FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id"
-           + (" WHERE " + " AND ".join(w) if w else "")
+    from_sql = "FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id" + (" WHERE " + " AND ".join(w) if w else "")
+    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, p).fetchone()[0] if mit_gesamt else None
+    sql = ("SELECT v.*, k.name AS kontakt " + from_sql
            + " ORDER BY CASE WHEN v.status IN ('erledigt','geschlossen') THEN 1 ELSE 0 END, "
-             "COALESCE(v.frist,'9999-12-31'), v.id DESC LIMIT ?")
-    return [_zeile(conn, r, heute) for r in conn.execute(sql, (*p, limit))]
+             "COALESCE(v.frist,'9999-12-31'), v.id DESC LIMIT ? OFFSET ?")
+    daten = [_zeile(conn, r, heute) for r in conn.execute(sql, (*p, limit, offset))]
+    return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten
 
 
 def tags_alle(conn) -> list[dict]:

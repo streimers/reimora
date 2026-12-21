@@ -36,14 +36,17 @@ def rebuild(conn):
         reindex_vorgang(conn, r["id"])
 
 
-def suchen(conn, q: str, limit: int = 50):
+def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bool = False):
     tokens = re.findall(r"\w+", q or "", re.UNICODE)
     if not tokens:
-        return []
+        return {"daten": [], "gesamt": 0} if mit_gesamt else []
     match = " ".join('"' + t.replace('"', "") + '"*' for t in tokens)
+    from_sql = "FROM suche WHERE suche MATCH ?"
+    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, (match,)).fetchone()[0] if mit_gesamt else None
     rows = conn.execute(
         "SELECT typ, ref, titel, snippet(suche, 3, '[', ']', '…', 12) AS auszug "
-        "FROM suche WHERE suche MATCH ? ORDER BY rank LIMIT ?", (match, limit)).fetchall()
+        + from_sql + " ORDER BY rank, typ, ref LIMIT ? OFFSET ?",
+        (match, -1 if limit is None else limit, offset)).fetchall()
     out = []
     for r in rows:
         d = {"typ": r["typ"], "id": int(r["ref"]), "titel": r["titel"], "auszug": r["auszug"]}
@@ -51,7 +54,7 @@ def suchen(conn, q: str, limit: int = 50):
             e = conn.execute("SELECT vorgang_id FROM eintrag WHERE id=?", (d["id"],)).fetchone()
             d["vorgang_id"] = e["vorgang_id"] if e else None
         out.append(d)
-    return out
+    return {"daten": out, "gesamt": gesamt} if mit_gesamt else out
 
 
 def reindex_vorgang(conn, vid):

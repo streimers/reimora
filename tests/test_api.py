@@ -226,6 +226,48 @@ def test_dokument_echt_loeschen_mit_grund_entfernt_fakten_anhaenge_und_datei(log
     assert tuple(a) == ("gelöscht", "Fehltest")
 
 
+def test_dokument_loeschen_belaesst_datei_bei_geteiltem_sha(tmp_path, monkeypatch):
+    import sqlite3
+    from app import config, dokumente
+
+    ordner = tmp_path / "Dokumente"
+    ordner.mkdir()
+    (ordner / "geteilt.pdf").write_bytes(b"gemeinsamer Inhalt")
+    monkeypatch.setattr(config, "dokumente_dir", lambda: ordner)
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript("""
+        CREATE TABLE dokument(
+            id INTEGER PRIMARY KEY, dateipfad TEXT NOT NULL, dateiname TEXT NOT NULL,
+            sha256 TEXT NOT NULL, groesse INTEGER NOT NULL, mime TEXT NOT NULL, titel TEXT NOT NULL,
+            kategorie TEXT, datum TEXT, zuordnung_typ TEXT, zuordnung_id INTEGER,
+            ausgeblendet INTEGER DEFAULT 0, erstellt TEXT DEFAULT '2026-01-01T00:00:00Z'
+        );
+        CREATE TABLE eintrag_anhang(eintrag_id INTEGER, dokument_id INTEGER);
+        CREATE TABLE zahlung(id INTEGER PRIMARY KEY, beleg_dokument_id INTEGER);
+        CREATE TABLE dokument_fakt(dokument_id INTEGER);
+        CREATE TABLE aenderung(
+            id INTEGER PRIMARY KEY, tabelle TEXT, datensatz_id INTEGER,
+            zeit TEXT DEFAULT CURRENT_TIMESTAMP, wer TEXT, aktion TEXT, grund TEXT, vorher_json TEXT
+        );
+        CREATE TABLE suche(typ TEXT, ref TEXT);
+    """)
+    werte = ("geteilt.pdf", "geteilt.pdf", "a" * 64, 18, "application/pdf", "Geteilt", "Rechnung", 0)
+    c.execute("INSERT INTO dokument(id,dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,ausgeblendet) "
+              "VALUES (1,?,?,?,?,?,?,?,?)", werte)
+    c.execute("INSERT INTO dokument(id,dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,ausgeblendet) "
+              "VALUES (2,?,?,?,?,?,?,?,?)", werte)
+    c.commit()
+
+    result = dokumente.loeschen(c, 1, "Test geteilter Inhalt")
+
+    assert result["datei_entfernt"] is False
+    assert (ordner / "geteilt.pdf").read_bytes() == b"gemeinsamer Inhalt"
+    assert c.execute("SELECT COUNT(*) FROM dokument WHERE id=1").fetchone()[0] == 0
+    assert c.execute("SELECT COUNT(*) FROM dokument WHERE id=2 AND sha256=?", ("a" * 64,)).fetchone()[0] == 1
+    c.close()
+
+
 def test_import_kaputte_xlsx(login):
     r = login.post("/api/import/excel", files={"datei": ("x.xlsx", io.BytesIO(b"PK\x03\x04kaputt"), "application/octet-stream")})
     assert r.status_code == 422

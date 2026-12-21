@@ -118,14 +118,17 @@ def pfad(r) -> Path:
     return p
 
 
-def liste(conn, kategorie=None, ausgeblendet=False, limit=500):
+def liste(conn, kategorie=None, ausgeblendet=False, limit=500, offset=0, mit_gesamt=False):
     w, p = [], []
     if kategorie:
         w.append("kategorie=?"); p.append(kategorie)
     if not ausgeblendet:
         w.append("ausgeblendet=0")
-    sql = "SELECT * FROM dokument" + (" WHERE " + " AND ".join(w) if w else "") + " ORDER BY COALESCE(datum, erstellt) DESC, id DESC LIMIT ?"
-    return [dict(r) for r in conn.execute(sql, (*p, limit))]
+    from_sql = "FROM dokument" + (" WHERE " + " AND ".join(w) if w else "")
+    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, p).fetchone()[0] if mit_gesamt else None
+    sql = "SELECT * " + from_sql + " ORDER BY COALESCE(datum, erstellt) DESC, id DESC LIMIT ? OFFSET ?"
+    daten = [dict(r) for r in conn.execute(sql, (*p, limit, offset))]
+    return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten
 
 
 def ausblenden(conn, did, grund, wer="App"):

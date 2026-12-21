@@ -185,7 +185,7 @@ def test_mcp_alle_werkzeuge_ueber_gepruefte_backendfunktionen(mcp_client, data_d
     miete = call("mieteingang_neu", {"datum": "2026-12-03", "betrag": "1380", "mietverhaeltnis_id": mv["id"]})
     ausgabe = call("ausgabe_neu", {"verwendung": "MCP Reparatur", "betrag": "10", "kategorie": "Reparatur",
                                     "steuerart": "Sofort", "datum_rechnung": "2026-12-01"})
-    assert any(z["id"] == miete["id"] for z in call("zahlungen", {"jahr": 2026}))
+    assert any(z["id"] == miete["id"] for z in call("zahlungen", {"jahr": 2026})["daten"])
     assert call("zahlung_detail", {"id": miete["id"]})["id"] == miete["id"]
     assert ausgabe["richtung"] == "Ausgabe"
 
@@ -195,14 +195,14 @@ def test_mcp_alle_werkzeuge_ueber_gepruefte_backendfunktionen(mcp_client, data_d
     geaendert = call("vorgang_aendern", {"id": vorgang["id"], "titel": "MCP geändert", "grund": "Test"})
     assert geaendert["titel"] == "MCP geändert"
     assert call("vorgang_detail", {"id": vorgang["id"]})["titel"] == "MCP geändert"
-    assert any(v["id"] == vorgang["id"] for v in call("vorgaenge", {}))
-    assert call("suche", {"q": "MCP"})
+    assert any(v["id"] == vorgang["id"] for v in call("vorgaenge", {})["daten"])
+    assert call("suche", {"q": "MCP"})["daten"]
     assert call("eingang", {"erledigt": False}) == []
 
     pdf = b"%PDF-1.4\\n1 0 obj<<>>endobj\\ntrailer<<>>\\n%%EOF\\n"
     dokument = call("dokument_upload", {"name": "mcp.pdf", "mime": "application/pdf",
                                          "base64": base64.b64encode(pdf).decode(), "kategorie": "Rechnung"})
-    assert any(d["id"] == dokument["id"] for d in call("dokumente", {}))
+    assert any(d["id"] == dokument["id"] for d in call("dokumente", {})["daten"])
     c = db.connect()
     try:
         c.execute("INSERT INTO dokument_fakt(dokument_id,art,feld,wert,beleg_seite,beleg_zitat,quelle) "
@@ -240,3 +240,136 @@ def test_mcp_fehlerantworten_bleiben_unter_64_kib(mcp_client):
     assert r.status_code == 200 and len(r.content) <= 64 * 1024
     assert r.json()["error"]["code"] == -32602
     assert "x" * 100 not in r.json()["error"]["message"]
+
+
+def test_mcp_grosse_listen_80_50_und_offset_50_gibt_rest(mcp_client, data_dir):
+    import io
+    import json
+    from pypdf import PdfWriter
+    from app import core, db, dokumente, vorgaenge
+
+    c = db.connect()
+    try:
+        for i in range(80):
+            vorgaenge.anlegen(c, {"titel": f"Vorgang-{i:03d}"})
+            core.zahlung_anlegen(c, {
+                "verwendung": f"MCPLIST {i:03d}", "betrag": "1,00", "kategorie": "Sonstiges",
+                "steuerart": "keine", "datum_rechnung": "2026-01-01",
+            })
+            writer = PdfWriter()
+            writer.add_blank_page(width=72, height=72)
+            writer.add_metadata({"/Title": f"Dokument {i:03d}"})
+            pdf = io.BytesIO()
+            writer.write(pdf)
+            pdf.seek(0)
+            dokumente.speichern(c, pdf, f"dokument-{i:03d}.pdf", kategorie="Rechnung")
+    finally:
+        c.close()
+
+    def page(name, filters, offset):
+        args = {**filters, "offset": offset}
+        r = mcp_client.post("/mcp", headers={"Authorization": "Bearer mcp-test-token"}, json={
+            "jsonrpc": "2.0", "id": 30 + offset, "method": "tools/call",
+            "params": {"name": name, "arguments": args},
+        })
+        assert r.status_code == 200 and "result" in r.json(), r.text
+        return json.loads(r.json()["result"]["content"][0]["text"])
+
+    for name, filters in (("zahlungen", {}), ("dokumente", {}), ("suche", {"q": "MCPLIST"}), ("vorgaenge", {})):
+        erste, zweite = page(name, filters, 0), page(name, filters, 50)
+        assert len(erste["daten"]) == 50, name
+        assert erste["gesamt"] == zweite["gesamt"] == 80, name
+        assert erste["offset"] == 0 and erste["gekuerzt"] is True and erste["mehr"] is True, name
+        assert erste["naechster_offset"] == 50, name
+        assert len(zweite["daten"]) == 30, name
+        assert zweite["offset"] == 50 and zweite["gekuerzt"] is True and zweite["mehr"] is False, name
+        assert zweite["naechster_offset"] is None, name
+        ids = [x.get("id") for x in erste["daten"] + zweite["daten"]]
+        assert len(set(ids)) == 80, name
+
+
+def test_mcp_offset_schema_und_vielfaches_von_50(mcp_client):
+    h = {"Authorization": "Bearer mcp-test-token"}
+    r = mcp_client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 31, "method": "tools/list"})
+    tools = {x["name"]: x for x in r.json()["result"]["tools"]}
+    for name in ("zahlungen", "dokumente", "suche", "vorgaenge"):
+        assert tools[name]["inputSchema"]["properties"]["offset"] == {
+            "type": "integer", "minimum": 0, "multipleOf": 50,
+        }
+    bad = mcp_client.post("/mcp", headers=h, json={
+        "jsonrpc": "2.0", "id": 32, "method": "tools/call",
+        "params": {"name": "vorgaenge", "arguments": {"offset": 25}},
+    })
+    negativ = mcp_client.post("/mcp", headers=h, json={
+        "jsonrpc": "2.0", "id": 33, "method": "tools/call",
+        "params": {"name": "vorgaenge", "arguments": {"offset": -50}},
+    })
+    assert bad.json()["error"]["code"] == -32602
+    assert negativ.json()["error"]["code"] == -32602
+
+
+def test_mcp_markiert_verschachtelte_listenkuerzung(mcp_client):
+    from app import mcp
+    result = mcp._tool_result({"vorgang": {"eintraege": [{"id": i} for i in range(80)]}})
+    daten = __import__("json").loads(result["content"][0]["text"])
+    assert len(daten["vorgang"]["eintraege"]) == 50
+    hinweis = " ".join(x["text"] for x in result["content"][1:])
+    assert "vorgang.eintraege" in hinweis and "50 von 80 Datensätzen" in hinweis
+
+
+def test_mcp_auditfehler_nach_schreibaufruf_verhindert_erfolg_nicht(mcp_client, data_dir, monkeypatch):
+    from app import db, mcp
+
+    def audit_fehler(*args, **kwargs):
+        raise RuntimeError("audit nicht verfügbar")
+
+    monkeypatch.setattr(mcp, "_audit", audit_fehler)
+    r = mcp_client.post("/mcp", headers={"Authorization": "Bearer mcp-test-token"}, json={
+        "jsonrpc": "2.0", "id": 33, "method": "tools/call",
+        "params": {"name": "vorgang_neu", "arguments": {"titel": "Trotz Auditfehler gespeichert"}},
+    })
+    assert r.status_code == 200 and r.json()["result"]["isError"] is False
+    c = db.connect()
+    try:
+        assert c.execute("SELECT COUNT(*) FROM vorgang WHERE titel=?", ("Trotz Auditfehler gespeichert",)).fetchone()[0] == 1
+    finally:
+        c.close()
+
+
+def test_access_password_ist_kein_mcp_token(mcp_client):
+    r = mcp_client.post("/mcp", headers={"Authorization": "Bearer test-passwort-123"}, json={
+        "jsonrpc": "2.0", "id": 34, "method": "tools/list",
+    })
+    assert r.status_code == 401
+
+
+def test_session_cookie_ist_kein_mcp_token(mcp_client):
+    assert mcp_client.post("/api/login", json={"passwort": "test-passwort-123"}).status_code == 200
+    r = mcp_client.post("/mcp", json={"jsonrpc": "2.0", "id": 35, "method": "tools/list"})
+    assert r.status_code == 401
+
+
+def test_mcp_tools_call_rate_limit_zaehlt_pro_token(mcp_client, monkeypatch):
+    h = {"Authorization": "Bearer mcp-test-token"}
+    body = {"jsonrpc": "2.0", "id": 36, "method": "tools/call",
+            "params": {"name": "suche", "arguments": {"q": "nichts"}}}
+    replies = [mcp_client.post("/mcp", headers=h, json=body) for _ in range(61)]
+    assert all(r.status_code == 200 for r in replies[:60])
+    assert replies[60].status_code == 429
+    monkeypatch.setenv("REIMORA_OPT_MCP_TOKEN", "zweiter-test-token")
+    r = mcp_client.post("/mcp", headers={"Authorization": "Bearer zweiter-test-token"}, json=body)
+    assert r.status_code == 200
+
+
+def test_mcp_64k_kuerzung_behaelt_paginierungsmetadaten(mcp_client):
+    import json
+    from app import mcp
+    value = {"daten": [{"text": "x" * 70_000}], "offset": 0, "gesamt": 80,
+             "gekuerzt": True, "mehr": True, "naechster_offset": 50}
+    response = mcp._response(40, mcp._tool_result(value))
+    result = json.loads(response.body)["result"]
+    assert len(response.body) <= 64 * 1024
+    assert result["structuredContent"] == {
+        "offset": 0, "gesamt": 80, "gekuerzt": True, "mehr": True, "naechster_offset": 50,
+    }
+    assert "Antwort gekürzt" in result["content"][0]["text"]
