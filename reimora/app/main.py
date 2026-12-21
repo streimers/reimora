@@ -383,7 +383,7 @@ def auswertung_jahr(jahr: int, conn=Depends(get_conn)):
 def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
     jahre = auswertung.jahre(conn)
     if jahr is None:
-        heute = date.today().year
+        heute = config.heute().year
         jahr = heute if heute in jahre else (jahre[-1] if jahre else heute)
     mv = []
     for r in conn.execute("SELECT m.id, o.bezeichnung AS objekt FROM mietverhaeltnis m JOIN objekt o ON o.id=m.objekt_id"):

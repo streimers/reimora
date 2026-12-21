@@ -1,9 +1,10 @@
 """Vorgänge (Tickets): Nummer JJJJ-NNN, Tags, manuelle Frist, Verlauf aus Einträgen.
 Statuswechsel nie automatisch — nur per Hand (Verlauf in `aenderung`)."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from . import suche
 from .core import Fehler, _iso
+from . import config
 from .db import log_aenderung, tx
 
 STATUS = ("neu", "in Arbeit", "wartet auf Antwort", "erledigt", "geschlossen")
@@ -17,7 +18,7 @@ AENDERBAR = ("titel", "kategorie", "status", "frist", "fristhinweis", "kontakt_i
 
 
 def _jetzt() -> str:
-    return datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def normalisiere_tags(tags) -> list[str]:
@@ -78,7 +79,7 @@ def holen(conn, vid):
 
 
 def anlegen(conn, d: dict, wer="App", heute: date | None = None) -> dict:
-    heute = heute or date.today()
+    heute = heute or config.heute()
     f = _pruefen(conn, {k: d.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "kontakt_id",
                                                 "objekt_id", "beschreibung") if k in d})
     if "titel" not in f:
@@ -129,7 +130,7 @@ def aendern(conn, vid, felder: dict, wer="App", grund=None, heute: date | None =
 # ------------------------------------------------------------------ Einträge
 def eintrag_anlegen(conn, vid, d: dict, wer="App", heute: date | None = None, jetzt: datetime | None = None) -> dict:
     holen(conn, vid)
-    jetzt = jetzt or datetime.now()
+    jetzt = jetzt or config.jetzt()
     art = d.get("art") or "Notiz"
     if art not in ARTEN:
         raise Fehler(f"art: {ARTEN}")
@@ -140,14 +141,14 @@ def eintrag_anlegen(conn, vid, d: dict, wer="App", heute: date | None = None, je
     dok_ids = [int(x) for x in (d.get("dokument_ids") or [])]
     if not text and not dok_ids:
         raise Fehler("text oder Anhang fehlt")
-    datum = _iso(d.get("datum"), "datum") or (heute or date.today()).isoformat()
+    datum = _iso(d.get("datum"), "datum") or (heute or config.heute()).isoformat()
     zeit = (d.get("zeit") or jetzt.strftime("%H:%M"))[:5]
     for did in dok_ids:
         if not conn.execute("SELECT 1 FROM dokument WHERE id=?", (did,)).fetchone():
             raise Fehler("Dokument nicht gefunden")
     with tx(conn):
         cur = conn.execute("INSERT INTO eintrag(vorgang_id,datum,zeit,art,richtung,text,erstellt) VALUES (?,?,?,?,?,?,?)",
-                           (vid, datum, zeit, art, richtung, text, jetzt.strftime("%Y-%m-%dT%H:%M:%SZ")))
+                           (vid, datum, zeit, art, richtung, text, _jetzt()))
         eid = cur.lastrowid
         for did in dok_ids:
             conn.execute("INSERT OR IGNORE INTO eintrag_anhang(eintrag_id,dokument_id) VALUES (?,?)", (eid, did))
@@ -229,7 +230,7 @@ def _zeile(conn, r, heute: date) -> dict:
 
 
 def detail(conn, vid, heute: date | None = None) -> dict:
-    heute = heute or date.today()
+    heute = heute or config.heute()
     r = conn.execute("SELECT v.*, k.name AS kontakt FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id "
                      "WHERE v.id=?", (vid,)).fetchone()
     if not r:
@@ -248,7 +249,7 @@ def detail(conn, vid, heute: date | None = None) -> dict:
 
 def liste(conn, status=None, kategorie=None, kontakt_id=None, tag=None, q=None, offen=None,
           heute: date | None = None, limit=500) -> list[dict]:
-    heute = heute or date.today()
+    heute = heute or config.heute()
     w, p = [], []
     if status:
         w.append("v.status=?"); p.append(status)
@@ -285,7 +286,7 @@ def tags_alle(conn) -> list[dict]:
 
 def fristen(conn, heute: date | None = None) -> dict:
     """Startseite: offene Vorgänge nach Frist (überfällig / bald fällig ≤ 7 Tage / später / ohne Frist)."""
-    heute = heute or date.today()
+    heute = heute or config.heute()
     offene = liste(conn, offen=True, heute=heute)
     out = {"ueberfaellig": [], "bald": [], "spaeter": [], "ohne_frist": [], "offen_gesamt": len(offene)}
     for v in offene:

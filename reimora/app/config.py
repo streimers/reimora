@@ -52,3 +52,17 @@ def access_password() -> str:
         return str(json.loads(OPTIONS_JSON.read_text()).get("access_password", "") or "")
     except (OSError, ValueError):
         return ""
+
+
+# Datumslogik immer in Europe/Berlin (Red Team 21.12.: „heute“ darf nicht an der Container-Zeitzone hängen)
+from datetime import date as _date, datetime as _dt
+from zoneinfo import ZoneInfo
+TZ = ZoneInfo("Europe/Berlin")
+
+
+def jetzt():
+    return _dt.now(TZ)
+
+
+def heute():
+    return jetzt().date()

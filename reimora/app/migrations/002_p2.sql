@@ -38,6 +38,7 @@ INSERT INTO mietverhaeltnis_person(mietverhaeltnis_id, rolle, kontakt_id, name)
 
 -- Steuerjahr = Zuflussjahr (§ 11 EStG). Bestand: Jahr von datum_zahlung, sonst Blattjahr (bezahlt=ja).
 ALTER TABLE zahlung ADD COLUMN steuerjahr INTEGER;
+ALTER TABLE zahlung ADD COLUMN steuerjahr_herkunft TEXT CHECK (steuerjahr_herkunft IN ('auto','manuell'));
 UPDATE zahlung SET steuerjahr = CAST(SUBSTR(datum_zahlung, 1, 4) AS INTEGER)
   WHERE bezahlt = 'ja' AND datum_zahlung IS NOT NULL;
 UPDATE zahlung SET steuerjahr = jahr WHERE bezahlt = 'ja' AND steuerjahr IS NULL;
@@ -59,3 +60,5 @@ CREATE TABLE eingang (
 
 -- Soll-Zeile von Hand geändert: automatische Anpassung (Mieterhöhung/Nachziehen) lässt sie in Ruhe
 ALTER TABLE sollstellung ADD COLUMN manuell INTEGER NOT NULL DEFAULT 0;
+
+UPDATE zahlung SET steuerjahr_herkunft = 'auto' WHERE steuerjahr IS NOT NULL;

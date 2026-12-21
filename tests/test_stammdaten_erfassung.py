@@ -53,6 +53,9 @@ def test_pflichtfelder_und_ein_vertrag_je_objekt(c):
                                                   "mitbewohner": [{"name": "Kind", "verhaeltnis": ""}]}).status_code == 422
     assert c.post("/api/mietverhaeltnisse", json={**body, "objekt_id": o2,
                                                   "mieter": [{"kontakt_id": ks[0]}, {"kontakt_id": ks[0]}]}).status_code == 422
+    # genau ein aktives (ende leer) Mietverhältnis je Objekt, auch ohne Datumsüberlappung zum Beginn davor
+    assert c.post("/api/mietverhaeltnisse", json={**body, "beginn": "2020-01-01", "ende": "2020-12-31"}).status_code == 200   # Vergangenes ok
+    assert c.post("/api/mietverhaeltnisse", json={**body, "beginn": "2019-01-01"}).status_code == 422                         # offen ab 2019 überlappt
     # nach Mietende darf ein neuer Vertrag folgen
     assert c.put(f"/api/mietverhaeltnisse/{mv['id']}", json={"ende": "2026-12-31"}).status_code == 200
     assert c.post("/api/mietverhaeltnisse", json=body).status_code == 200

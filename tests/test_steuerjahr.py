@@ -48,13 +48,39 @@ def test_ausserhalb_fenster_keine_warnung(conn, dz):
 
 
 def test_entscheidung_per_hand_im_fenster(conn):
-    z = ausgabe(conn, datum_zahlung="2026-12-28", steuerjahr=2027)
+    z = ausgabe(conn, datum_zahlung="2026-12-28", steuerjahr=2027, grund="Dauerauftrag, Fälligkeit 01.01.")
+    assert z["steuerjahr_herkunft"] == "manuell"
     assert z["steuerjahr"] == 2027 and z["jahr"] == 2027
     w = auswertung.jahreswerte(conn, 2027)
     assert w["sofort_cent"] == 10000 and auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 0
     z2 = core.zahlung_aendern(conn, z["id"], {"steuerjahr": 2026}, "doch Zahlungsjahr")
     assert z2["steuerjahr"] == 2026 and z2["jahr"] == 2026
     assert [r["aktion"] for r in core.verlauf(conn, "zahlung", z["id"])][-1] == "geändert"
+
+
+def test_herkunft_auto_manuell_und_grund_pflicht(conn):
+    z = ausgabe(conn, datum_zahlung="2026-12-28")
+    assert z["steuerjahr_herkunft"] == "auto"
+    with pytest.raises(core.Fehler):
+        core.zahlung_aendern(conn, z["id"], {"steuerjahr": 2027}, "")
+    with pytest.raises(core.Fehler):
+        ausgabe(conn, datum_zahlung="2026-12-28", steuerjahr=2027)          # ohne Grund
+    z2 = core.zahlung_aendern(conn, z["id"], {"steuerjahr": 2027}, "Fälligkeit 1.1.")
+    assert (z2["steuerjahr"], z2["steuerjahr_herkunft"]) == (2027, "manuell")
+    a = conn.execute("SELECT grund, vorher_json FROM aenderung WHERE tabelle='zahlung' AND datensatz_id=? ORDER BY id DESC LIMIT 1",
+                     (z["id"],)).fetchone()
+    assert a["grund"] == "Fälligkeit 1.1." and "auto" in a["vorher_json"]
+    # neue Zahlungsdaten setzen die Handentscheidung zurück
+    z3 = core.zahlung_aendern(conn, z["id"], {"datum_zahlung": "2026-06-01"}, "Datum korrigiert")
+    assert (z3["steuerjahr"], z3["steuerjahr_herkunft"]) == (2026, "auto")
+    o = ausgabe(conn, bezahlt="nein")
+    assert o["steuerjahr_herkunft"] is None
+
+
+def test_rechnung_30_12_zahlung_02_01_ist_steuerjahr_nach(conn):
+    z = ausgabe(conn, datum_rechnung="2026-12-30", datum_zahlung="2027-01-02", bezahlt="ja")
+    assert z["steuerjahr"] == 2027 and z["steuerjahr_hinweis"]["alternative"] == 2026      # Fenster warnt, Standard = Zufluss
+    assert z["steuerjahr_herkunft"] == "auto"
 
 
 def test_manuelles_steuerjahr_ausserhalb_fenster_abgelehnt(conn):
@@ -75,6 +101,12 @@ def test_import_steuerjahr_gleich_blattjahr(conn, fixture_xlsx):
     w = auswertung.jahreswerte(conn, 2026)
     assert (w["bezahlt_cent"], w["finanzierung_cent"], w["sofort_cent"]) == (26637902, 661715, 41187)
     assert w["afa_wohnung_kumuliert_cent"] == 43406380
+
+
+def test_import_herkunft_auto(conn, fixture_xlsx):
+    from app import importer
+    importer.excel_importieren(conn, fixture_xlsx, wer="t")
+    assert conn.execute("SELECT COUNT(*) FROM zahlung WHERE bezahlt='ja' AND steuerjahr_herkunft<>'auto'").fetchone()[0] == 0
 
 
 def test_jahr_funktion_reihenfolge():

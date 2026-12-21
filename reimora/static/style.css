@@ -46,3 +46,17 @@ dl.kv dt { color:var(--muted); font-size:13px; } dl.kv dd { margin:0; overflow-w
 .login h1 { color:var(--blau); }
 .login input, .login button { width:100%; margin-top:10px; }
 @media (min-width: 800px) { .cards { grid-template-columns: repeat(4, 1fr); } .item { padding:10px 16px; } }
+.tag.blau { background:#dbe8f7; } .tag.gelb { background:#fbefc8; color:#7a5a00; }
+.kontaktbox { background:var(--card); border:2px solid var(--blau); border-radius:12px; padding:10px 12px; font-size:18px; font-weight:600; margin:8px 0; }
+.kontaktbox.leer { border-color:var(--rand); color:var(--muted); font-weight:400; border-style:dashed; }
+.kontaktbox .l { font-size:12px; color:var(--muted); text-transform:uppercase; font-weight:400; }
+form.grid label.kontakt select { border:2px solid var(--blau); }
+form.grid label.check { flex-direction:row; align-items:center; color:var(--text); font-size:14px; }
+.eintrag .t { white-space:pre-wrap; }
+.anhaenge { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+.foto img { max-width:140px; max-height:140px; border-radius:8px; border:1px solid var(--rand); display:block; }
+.card.eing { margin:10px 0; padding:0; } .card.eing > .item, .card.eing > p, .card.eing > details, .card.eing > div, .card.eing > a { margin:0 12px; }
+.card.eing > a.foto { padding:6px 0; display:block; } .card.eing > .item { margin:0; padding:10px 12px; } .card.eing details { padding:6px 0; border-top:1px solid var(--rand); }
+.warnbox { background:#fbefc8; border:1px solid #e3c766; color:#5b4300; padding:10px 12px; border-radius:8px; margin:8px 0; }
+nav a { font-size:12px; padding:12px 2px; } details > summary { cursor:pointer; padding:8px 0; color:var(--blau); font-weight:500; }
+details[open] > summary { margin-bottom:8px; }

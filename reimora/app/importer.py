@@ -153,6 +153,7 @@ def _normalisieren(blatt, zeile, d):
         "faellig": daten["faellig"], "bezahlt": bz, "datum_zahlung": daten["datum_zahlung"],
         "quelle": _text(d["quelle"]), "notiz": _text(d["kommentar"]), "import_ident": ident,
         "steuerjahr": (core.steuerjahr_aus(bz, daten["datum_zahlung"]) or (blatt if bz == "ja" else None)),
+        "steuerjahr_herkunft": "auto" if bz == "ja" else None,
     }
     if hinweise:
         roh["_hinweise"] = hinweise

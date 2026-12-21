@@ -43,7 +43,7 @@ function showLogin() {
 }
 
 // ---------------------------------------------------------------- Rahmen
-const TABS = [["uebersicht", "Übersicht"], ["buchungen", "Zahlen"], ["dokumente", "Dokumente"], ["suche", "Suche"]];
+const TABS = [["uebersicht", "Start"], ["vorgaenge", "Vorgänge"], ["erfassen", "Erfassen"], ["eingang", "Eingang"], ["buchungen", "Zahlen"], ["mehr", "Mehr"]];
 
 function rahmen(aktiv, inhalt) {
   const q = h("input", { type: "search", placeholder: "Suchen …", value: aktiv === "suche" ? (hashQuery().get("q") || "") : "" });
@@ -55,6 +55,14 @@ function rahmen(aktiv, inhalt) {
 
 function hashQuery() { return new URLSearchParams((location.hash.split("?")[1] || "")); }
 function hashPath() { return (location.hash.slice(2).split("?")[0] || "uebersicht").split("/"); }
+
+function fristenBlock(f) {
+  if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine offenen Vorgänge.");
+  const zeilen = [...f.ueberfaellig, ...f.bald];
+  return h("div", {}, h("h2", {}, `Vorgänge (${f.offen_gesamt} offen)`),
+    zeilen.length ? h("div", { class: "liste" }, zeilen.map(vorgangZeile)) : h("p", { class: "muted" }, "Keine Frist überfällig oder in den nächsten 7 Tagen."),
+    h("p", {}, h("a", { href: "#/vorgaenge" }, "alle Vorgänge →")));
+}
 
 function karte(label, wert, warn) { return h("div", { class: "card" + (warn ? " warn" : "") }, h("div", { class: "l" }, label), h("div", { class: "v" }, wert + " €")); }
 
@@ -71,14 +79,15 @@ async function viewUebersicht() {
     const msg = h("div");
     const imp = h("input", { type: "file", accept: ".xlsx", class: "datei" });
     box.replaceChildren(
+      fristenBlock(u.vorgaenge),
       h("div", { class: "row" }, h("h2", {}, "Zahlen "), sel),
       h("div", { class: "cards" },
-        karte("bezahlt", a.bezahlt), karte("noch offen", a.offen, u.werte.offen_cent > 0), karte("AfA Basis (kumuliert)", a.afa_wohnung_kumuliert),
+        karte("bezahlt", a.bezahlt), karte("noch offen", a.offen, u.werte.offen_cent > 0), karte("AfA Basis (inkl. offener Raten)", a.afa_wohnung_leitwert), karte("davon bezahlt", a.afa_wohnung_davon_bezahlt),
         karte("Finanzierung", a.finanzierung), karte("Sofort", a.sofort), karte("Zinsen", a.zinsen), karte("Kredit Rest", a.kredit_rest), karte("Eigenkapital", a.eigenkapital)),
       h("h2", {}, "Mieteingang"),
-      u.mietverhaeltnisse.length ? u.mietverhaeltnisse.map((m) => h("div", { class: "card" + (m.rueckstand_cent > 0 ? " warn" : "") },
+      u.mietverhaeltnisse.length ? u.mietverhaeltnisse.map((m) => h("div", { class: "card" + (m.warnung_cent > 0 ? " warn" : "") },
         h("div", { class: "l" }, `${m.mieter} · ${m.objekt}`),
-        h("div", { class: "v" }, m.rueckstand_cent > 0 ? `Rückstand ${m.rueckstand} €` : "kein Rückstand"),
+        h("div", { class: "v" }, m.warnung_cent > 0 ? `Rückstand ${m.warnung} € (mahnreif)` : m.rueckstand_cent > 0 ? `fällig ${m.rueckstand} € (Warnung ab 15.)` : "kein Rückstand"),
         m.naechste_erwartete ? h("div", { class: "muted" }, `nächste: ${m.naechste_erwartete.periode} ${m.naechste_erwartete.art}`) : null))
         : h("p", { class: "muted" }, "Noch kein Mietverhältnis angelegt."),
       h("h2", {}, "Excel"),
@@ -164,7 +173,7 @@ async function viewBuchung(id) {
       let grund = "";
       if (pflichtGrund) { grund = prompt(text + " — Grund:"); if (!grund) return; }
       try { await api(`/zahlungen/${id}/${pfad}`, { json: { grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); } } }, text);
-    const rows = [["Betrag", z.betrag + " €"], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
+    const rows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
       ["Empfänger", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", z.datum_rechnung], ["Fälligkeit", z.faellig],
       ["bezahlt", z.bezahlt], ["Datum Zahlung", z.datum_zahlung], ["Quelle", z.quelle], ["Kommentar", z.notiz], ["Status", z.status], ["Herkunft", z.herkunft]]
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
@@ -182,6 +191,8 @@ async function viewBuchung(id) {
       h("dl", { class: "kv" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
       z.zuordnungen.length ? h("p", { class: "muted" }, "Zugeordnet: " + z.zuordnungen.map((x) => `${x.periode} ${x.art}`).join(", ")) : null,
       vorschl,
+      z.richtung === "Ausgabe" && z.steuerjahr && z.datum_zahlung && /-(12-(2[2-9]|3[01])|01-(0[1-9]|10))$/.test(z.datum_zahlung)
+        ? steuerjahrWahl({ id: z.id, steuerjahr_hinweis: { hinweis: "Zahlung im 10-Tage-Fenster um den Jahreswechsel (§ 11 Abs. 2 EStG) – Steuerjahr bewusst wählen.", standard: +z.datum_zahlung.slice(0, 4), alternative: z.datum_zahlung.slice(5, 7) === "12" ? +z.datum_zahlung.slice(0, 4) + 1 : +z.datum_zahlung.slice(0, 4) - 1 } }) : null,
       h("div", { class: "row" },
         z.status === "aktiv" ? [!z.storno_von_id && !z.storniert_durch_id ? aktion("storno", "Stornieren", true, "gefahr") : null,
           !z.storno_von_id && !z.storniert_durch_id ? aktion("ausblenden", "Ausblenden") : null] : aktion("wiederherstellen", "Wiederherstellen", false)),
@@ -226,14 +237,20 @@ async function viewSuche() {
   try {
     const r = await api("/suche?q=" + encodeURIComponent(q));
     box.replaceChildren(h("h2", {}, `Treffer für „${q}“ (${r.length})`), h("div", { class: "liste" }, r.length ? r.map((x) =>
-      h("a", { class: "item", href: x.typ === "zahlung" ? "#/buchung/" + x.id : "#/dokumente" }, h("div", { class: "t" }, x.titel),
-        h("div", { class: "s" }, [h("span", { class: "tag" }, x.typ === "zahlung" ? "Buchung" : "Dokument"), x.auszug.replace(/[\[\]]/g, "")]))) : h("p", { class: "muted pad" }, "Nichts gefunden.")));
+      h("a", { class: "item", href: x.typ === "zahlung" ? "#/buchung/" + x.id : x.typ === "vorgang" ? "#/vorgang/" + x.id : x.typ === "eintrag" ? "#/vorgang/" + x.vorgang_id : "#/dokumente" }, h("div", { class: "t" }, x.titel),
+        h("div", { class: "s" }, [h("span", { class: "tag" }, ({ zahlung: "Buchung", vorgang: "Vorgang", eintrag: "Eintrag" })[x.typ] || "Dokument"), x.auszug.replace(/[\[\]]/g, "")]))) : h("p", { class: "muted pad" }, "Nichts gefunden.")));
   } catch (e) { if (e.message !== "Anmeldung erforderlich") meldung(box, e.message); }
 }
 
 // ---------------------------------------------------------------- Start
 function route() {
   const [seite, id] = hashPath();
+  if (seite === "vorgaenge") return viewVorgaenge();
+  if (seite === "vorgang" && id) return viewVorgang(+id);
+  if (seite === "erfassen") return viewErfassen();
+  if (seite === "eingang") return viewEingang();
+  if (seite === "mehr") return viewMehr();
+  if (seite === "mietverhaeltnis" && id) return viewMietverhaeltnis(+id);
   if (seite === "buchungen") return viewBuchungen();
   if (seite === "buchung" && id) return viewBuchung(+id);
   if (seite === "dokumente") return viewDokumente();

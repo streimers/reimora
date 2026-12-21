@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime
 
 from . import suche
+from . import config
 from .db import log_aenderung, tx
 from .money import fmt_cent, parse_cent
 
@@ -65,7 +66,7 @@ def _faellig(periode: str, tag: int) -> str:
 def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: date | None = None, wer="App"):
     """Idempotent: legt fehlende Soll-Zeilen an; unbezahlte werden bei Betragsänderung angepasst,
     bezahlte bleiben (Abweichung wird gemeldet); Monate nach Ende ohne Zuordnung werden ausgeblendet."""
-    heute = heute or date.today()
+    heute = heute or config.heute()
     mv = conn.execute("SELECT * FROM mietverhaeltnis WHERE id=?", (mv_id,)).fetchone()
     if not mv:
         raise Fehler("Mietverhältnis nicht gefunden")
@@ -130,7 +131,7 @@ def _soll_ist(conn, mv_id, heute: date):
 
 
 def abgleich(conn, mv_id: int, heute: date | None = None):
-    heute = heute or date.today()
+    heute = heute or config.heute()
     zeilen = _soll_ist(conn, mv_id, heute)
     faellig = [z for z in zeilen if z["faellig"] <= heute.isoformat()]
     rueckstand = sum(z["rest_cent"] for z in faellig if z["rest_cent"] > 0)
@@ -176,7 +177,7 @@ def _jahr(d):
     for k in ("steuerjahr", "datum_zahlung", "datum_rechnung"):
         if d.get(k):
             return int(str(d[k])[:4])
-    return date.today().year
+    return config.heute().year
 
 
 def steuerjahr_aus(bezahlt, datum_zahlung):
@@ -250,6 +251,9 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
     if bezahlt == "ja" and not dz:
         raise Fehler("bezahlt=ja braucht datum_zahlung (Zuflussjahr)")
     sj = _steuerjahr_pruefen(d.get("steuerjahr"), bezahlt, dz)
+    sj_herk = None if sj is None else ("manuell" if d.get("steuerjahr") not in (None, "") else "auto")
+    if sj_herk == "manuell" and not (d.get("grund") or d.get("steuerjahr_grund") or "").strip():
+        raise Fehler("Manuelles steuerjahr braucht einen Grund (grund)")
     kategorie = d.get("kategorie") or ("Miete" if richtung == "Einnahme" else "Sonstiges")
     if kategorie not in KATEGORIEN:
         raise Fehler(f"kategorie: {KATEGORIEN}")
@@ -264,17 +268,18 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
         cur = conn.execute(
             """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
                rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,vorgang_id,herkunft,
-               steuerjahr)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               steuerjahr,steuerjahr_herkunft)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
              d.get("empfaenger"), cent, richtung, kategorie, steuerart, dr, d.get("rechnungsnr"),
              _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"),
-             0 if richtung == "Einnahme" else 1, mv_id, d.get("vorgang_id"), wer, sj))
+             0 if richtung == "Einnahme" else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk))
         zid = cur.lastrowid
-        log_aenderung(conn, "zahlung", zid, wer, "angelegt")
+        log_aenderung(conn, "zahlung", zid, wer, "angelegt",
+                      (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
         auto = None
         if richtung == "Einnahme" and mv_id:
-            auto = _auto_zuordnen(conn, zid, heute or date.today(), wer)
+            auto = _auto_zuordnen(conn, zid, heute or config.heute(), wer)
         suche.reindex_zahlung(conn, zid)
     out = _zahlung_dict(zahlung_holen(conn, zid))
     out["steuerjahr_hinweis"] = steuerjahr_hinweis(dz) if sj is not None else None
@@ -310,7 +315,7 @@ def _auto_zuordnen(conn, zid, heute, wer):
 
 
 def vorschlaege(conn, zid, heute: date | None = None, limit=3):
-    heute = heute or date.today()
+    heute = heute or config.heute()
     z = zahlung_holen(conn, zid)
     if not z["mietverhaeltnis_id"] or z["richtung"] != "Einnahme":
         return []
@@ -398,7 +403,11 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler("bezahlt=ja braucht datum_zahlung (Zuflussjahr)")
         wunsch = neu.get("steuerjahr") if "steuerjahr" in neu else None   # neue Zahlungsdaten setzen die Vorgabe zurück
         neu["steuerjahr"] = _steuerjahr_pruefen(wunsch, bez, dz)
+        neu["steuerjahr_herkunft"] = None if neu["steuerjahr"] is None else ("manuell" if wunsch not in (None, "") else "auto")
+        if neu["steuerjahr_herkunft"] == "manuell" and not (grund or "").strip():
+            raise Fehler("Manuelles steuerjahr braucht einen Grund")
         vorher["steuerjahr"] = z["steuerjahr"]
+        vorher["steuerjahr_herkunft"] = z["steuerjahr_herkunft"]
     if z["herkunft"] != "Import" and ({"datum_rechnung", "datum_zahlung", "bezahlt", "steuerjahr"} & set(neu)):
         # App-Buchungen: Jahr folgt Zufluss-/Rechnungsdatum (Importzeilen behalten ihr Excel-Blatt)
         neu["jahr"] = _jahr({"steuerjahr": neu.get("steuerjahr", z["steuerjahr"]),
@@ -451,7 +460,7 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
         raise Fehler("Eine Storno-Buchung lässt sich nicht erneut stornieren")
     if z["storniert_durch_id"]:
         raise Fehler("Buchung ist bereits storniert")
-    datum = _iso(datum, "datum") or date.today().isoformat()
+    datum = _iso(datum, "datum") or config.heute().isoformat()
     with tx(conn):
         cur = conn.execute(
             """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,

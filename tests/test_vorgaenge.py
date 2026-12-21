@@ -125,3 +125,37 @@ def test_suche_findet_eintragstext_und_tags(conn):
     assert suche.suchen(conn, "Gutachter")
     v.eintrag_aendern(conn, v.detail(conn, a["id"], H)["eintraege"][0]["id"], {"text": "Termin verschoben"})
     assert suche.suchen(conn, "Gutachter") == [] and suche.suchen(conn, "verschoben")
+
+
+def test_bald_faellig_7_tage_grenzen_inklusive(conn):
+    v.anlegen(conn, {"titel": "heute", "frist": "2026-12-21"}, heute=H)
+    v.anlegen(conn, {"titel": "tag7", "frist": "2026-12-28"}, heute=H)
+    v.anlegen(conn, {"titel": "tag8", "frist": "2026-12-29"}, heute=H)
+    v.anlegen(conn, {"titel": "gestern", "frist": "2026-12-20"}, heute=H)
+    f = v.fristen(conn, H)
+    assert [t["titel"] for t in f["ueberfaellig"]] == ["gestern"]
+    assert {t["titel"] for t in f["bald"]} == {"heute", "tag7"}          # Heute und Tag 7 zählen noch (inklusive)
+    assert [t["titel"] for t in f["spaeter"]] == ["tag8"]
+
+
+def test_heute_ist_berlin(monkeypatch):
+    from datetime import datetime, timezone
+    from app import config
+    class Fake(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 31, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(config, "_dt", Fake)
+    assert config.heute() == date(2027, 1, 1)           # 23:30 UTC = 00:30 MEZ
+
+
+def test_aenderung_fuer_vorgang_und_eintrag(conn):
+    a = v.anlegen(conn, {"titel": "T"}, heute=H)
+    e = v.eintrag_anlegen(conn, a["id"], {"text": "x"}, heute=H)
+    v.aendern(conn, a["id"], {"titel": "T2", "frist": "2027-01-05"}, grund="Umbenannt", heute=H)
+    v.eintrag_aendern(conn, e["id"], {"text": "y"})
+    rows = conn.execute("SELECT tabelle, aktion, grund, wer FROM aenderung WHERE tabelle IN ('vorgang','eintrag') ORDER BY id").fetchall()
+    assert [(r["tabelle"], r["aktion"]) for r in rows] == [("vorgang", "angelegt"), ("eintrag", "angelegt"), ("vorgang", "geändert"), ("eintrag", "geändert")]
+    assert rows[2]["grund"] == "Umbenannt" and all(r["wer"] == "App" for r in rows)
+    d = v.detail(conn, a["id"], H)
+    assert "T" in d["verlauf"][1]["vorher_json"] and "frist" in d["verlauf"][1]["vorher_json"]
