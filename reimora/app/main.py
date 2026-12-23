@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, suche, vorgaenge, stammdaten, erfassung, mcp
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -411,6 +411,72 @@ def anhang_lesen(did: int, inline: bool = False, conn=Depends(get_conn)):
 @api.delete("/anhaenge/{did}")
 def anhang_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
     return dokumente.loeschen(conn, did, body.get("grund"))
+
+
+# --- Ereignisse, Zähler, Zählerstände, Verträge (P5)
+@api.get("/ereignisse")
+def ereignisse_liste(mietverhaeltnis_id: int | None = None, objekt_id: int | None = None, conn=Depends(get_conn)):
+    return ereignisse.liste(conn, mietverhaeltnis_id, objekt_id)
+
+
+@api.post("/ereignisse")
+def ereignis_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return ereignisse.anlegen(conn, body)
+
+
+@api.put("/ereignisse/{eid}")
+def ereignis_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return ereignisse.aendern(conn, eid, body)
+
+
+@api.delete("/ereignisse/{eid}")
+def ereignis_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return ereignisse.loeschen(conn, eid, body.get("grund"))
+
+
+@api.post("/zaehler")
+def zaehler_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.zaehler_anlegen(conn, body)
+
+
+@api.put("/zaehler/{zid}")
+def zaehler_aendern(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.zaehler_aendern(conn, zid, body)
+
+
+@api.delete("/zaehler/{zid}")
+def zaehler_loeschen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.zaehler_loeschen(conn, zid, body.get("grund"))
+
+
+@api.post("/zaehlerstaende")
+def zaehlerstand_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.stand_anlegen(conn, body)
+
+
+@api.put("/zaehlerstaende/{sid}")
+def zaehlerstand_aendern(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.stand_aendern(conn, sid, body)
+
+
+@api.delete("/zaehlerstaende/{sid}")
+def zaehlerstand_loeschen(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return zaehler.stand_loeschen(conn, sid, body.get("grund"))
+
+
+@api.post("/vertraege")
+def vertrag_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return vertraege.anlegen(conn, body)
+
+
+@api.put("/vertraege/{vid}")
+def vertrag_aendern(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return vertraege.aendern(conn, vid, body)
+
+
+@api.delete("/vertraege/{vid}")
+def vertrag_loeschen(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return vertraege.loeschen(conn, vid, body.get("grund"))
 
 
 # --- Betrieb / Admin (Dump, Läufe)

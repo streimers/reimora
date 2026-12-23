@@ -223,7 +223,7 @@ def _eur_c(c):
 
 
 def _blatt(wb, titel, spalten, zeilen):
-    """spalten = [(Kopf, Art)] mit Art text|int|euro|datum|zeit; zeilen = Listen in Spaltenreihenfolge."""
+    """spalten = [(Kopf, Art)] mit Art text|int|euro|zahl|datum|zeit; zeilen = Listen in Spaltenreihenfolge."""
     ws = wb.create_sheet(titel)
     breiten = [len(k) + 2 for k, _ in spalten]
     for i, (k, _) in enumerate(spalten, 1):
@@ -241,6 +241,8 @@ def _blatt(wb, titel, spalten, zeilen):
                     c.alignment = Alignment(wrap_text=True, vertical="top")
             if art == "euro":
                 c.number_format = EURO_FMT
+            elif art == "zahl":
+                c.number_format = "#,##0.###"
             elif art == "datum":
                 c.number_format = DATUM_FMT
             elif art == "zeit":
@@ -358,6 +360,38 @@ def vollexport_wb(conn, von=None, bis=None):
             LEFT JOIN vorgang v2 ON d.zuordnung_typ='vorgang' AND v2.id=d.zuordnung_id
             LEFT JOIN zahlung z ON z.beleg_dokument_id=d.id
             WHERE {w} ORDER BY d.id, ea.eintrag_id""", p)))
+    w, p = lim("e.datum")
+    anzahl["Ereignisse"] = _blatt(wb, "Ereignisse", [
+        (("ID"), "int"), ("Mietverhältnis-ID", "int"), ("Mieter", "text"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Art", "text"),
+        ("Datum", "datum"), ("Titel", "text"), ("Notiz", "text"), ("Verweis", "text"), ("Jahr", "int"),
+        ("Betrag (Nachzahlung +, Guthaben −)", "euro"), ("Kaution-Datum", "datum"), ("Kaution", "euro"), ("Buchung-ID", "int"),
+        ("Mietanpassung-ID", "int"), ("angelegt", "zeit")],
+        ([e["id"], e["mietverhaeltnis_id"], e["mieter"], e["objekt_id"], e["objekt"], e["art"], _datum(e["datum"]), e["titel"],
+          e["notiz"], e["verweis"], e["jahr"], _eur_c(e["betrag_cent"]), _datum(e["kaution_datum"]), _eur_c(e["kaution_cent"]),
+          e["zahlung_id"], e["mietanpassung_id"], _zeit(e["erstellt"])]
+         for e in q(f"""SELECT e.*, k.name AS mieter, o.bezeichnung AS objekt FROM ereignis e
+              LEFT JOIN mietverhaeltnis m ON m.id=e.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
+              LEFT JOIN objekt o ON o.id=COALESCE(e.objekt_id, m.objekt_id) WHERE {w} ORDER BY e.id""", p)))
+    anzahl["Zaehler"] = _blatt(wb, "Zaehler", [
+        ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Bezeichnung", "text"), ("Einheit", "text"), ("Notiz", "text")],
+        ([z["id"], z["objekt_id"], z["objekt"], z["bezeichnung"], z["einheit"], z["notiz"]]
+         for z in q("SELECT z.*, o.bezeichnung AS objekt FROM zaehler z JOIN objekt o ON o.id=z.objekt_id ORDER BY z.id")))
+    w, p = lim("s.datum")
+    anzahl["Zaehlerstaende"] = _blatt(wb, "Zaehlerstaende", [
+        ("ID", "int"), ("Zähler-ID", "int"), ("Zähler", "text"), ("Einheit", "text"), ("Mietverhältnis-ID", "int"), ("Mieter", "text"),
+        ("Datum", "datum"), ("Wert", "zahl"), ("Notiz", "text")],
+        ([s["id"], s["zaehler_id"], s["zaehler"], s["einheit"], s["mietverhaeltnis_id"], s["mieter"], _datum(s["datum"]),
+          s["wert"], s["notiz"]]
+         for s in q(f"""SELECT s.*, z.bezeichnung AS zaehler, z.einheit AS einheit, k.name AS mieter FROM zaehlerstand s
+              JOIN zaehler z ON z.id=s.zaehler_id JOIN mietverhaeltnis m ON m.id=s.mietverhaeltnis_id
+              LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id WHERE {w} ORDER BY s.zaehler_id, s.datum, s.id""", p)))
+    anzahl["Vertraege"] = _blatt(wb, "Vertraege", [
+        ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Art", "text"), ("Bezeichnung", "text"), ("Partner-ID", "int"),
+        ("Partner", "text"), ("Beginn", "datum"), ("Ende", "datum"), ("Kündigungsfrist", "text"), ("Verweis", "text"), ("Notiz", "text")],
+        ([v["id"], v["objekt_id"], v["objekt"], v["art"], v["bezeichnung"], v["partner_kontakt_id"], v["partner"], _datum(v["beginn"]),
+          _datum(v["ende"]), v["kuendigungsfrist"], v["verweis"], v["notiz"]]
+         for v in q("""SELECT v.*, o.bezeichnung AS objekt, k.name AS partner FROM vertrag v JOIN objekt o ON o.id=v.objekt_id
+              LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id ORDER BY v.id""")))
     w, p = lim("a.zeit")
     anzahl["Änderungsverlauf"] = _blatt(wb, "Änderungsverlauf", [
         ("ID", "int"), ("Zeit", "zeit"), ("Tabelle", "text"), ("Datensatz-ID", "int"), ("wer", "text"), ("Aktion", "text"),

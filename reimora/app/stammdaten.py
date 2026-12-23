@@ -3,7 +3,7 @@ import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from . import core, suche
+from . import config, core, ereignisse, suche, vertraege, zaehler
 from .core import Fehler, _iso
 from .db import get_setting, log_aenderung, set_setting, tx
 from .money import parse_cent
@@ -82,8 +82,15 @@ def detail(conn, mv_id):
     if not mv:
         raise Fehler("Mietverhältnis nicht gefunden")
     ps = personen(conn, mv_id)
+    anp = conn.execute("SELECT * FROM mietanpassung WHERE mietverhaeltnis_id=? ORDER BY ab_monat", (mv_id,)).fetchall()
+    jetzt = core._betraege_fuer(mv, anp, config.heute().strftime("%Y-%m"))       # Miete, die heute gilt (inkl. Anpassungen)
     return {**dict(mv), "personen": ps, "mieter": anzeigename(ps),
-            "mieter_namen": [p["name"] for p in ps if p["rolle"] == "Mieter"]}
+            "miete_aktuell": {"grundmiete_cent": jetzt["Miete"], "stellplatz_cent": jetzt["Stellplatz"],
+                              "kueche_cent": jetzt["Küche"], "nebenkosten_vz_cent": jetzt["Nebenkosten-VZ"]},
+            "mieter_namen": [p["name"] for p in ps if p["rolle"] == "Mieter"],
+            "ereignisse": ereignisse.fuer_mietverhaeltnis(conn, mv_id),
+            "zaehlerstaende": zaehler.staende_fuer_mv(conn, mv_id),
+            "tickets": _tickets_des_mieters(conn, mv_id)}
 
 
 def liste(conn):
@@ -341,7 +348,15 @@ def _aktiv(beginn, ende, heute: date | None = None) -> bool:
 
 def _tickets_kurz(conn, where, par) -> list[dict]:
     return [dict(r) for r in conn.execute(
-        f"SELECT id, nummer, titel, status, frist FROM vorgang WHERE {where} ORDER BY id DESC", par)]
+        f"SELECT id, nummer, titel, status, frist, substr(erstellt,1,10) AS datum FROM vorgang WHERE {where} ORDER BY id DESC", par)]
+
+
+def _tickets_des_mieters(conn, mid) -> list[dict]:
+    """Tickets, deren Kontakt ein Mieter dieses Mietverhältnisses ist (ohne Doppel bei mehreren Mietern)."""
+    return [dict(r) for r in conn.execute(
+        "SELECT DISTINCT v.id, v.nummer, v.titel, v.status, v.frist, substr(v.erstellt,1,10) AS datum FROM vorgang v "
+        "JOIN mietverhaeltnis_person p ON p.kontakt_id = v.kontakt_id AND p.rolle='Mieter' "
+        "WHERE p.mietverhaeltnis_id=? ORDER BY v.id DESC", (mid,))]
 
 
 def kontakt_detail(conn, kid: int) -> dict:
@@ -355,6 +370,9 @@ def objekt_detail(conn, oid: int) -> dict:
     o = _holen(conn, "objekt", oid)
     o["mietverhaeltnisse"] = _mv_kurz(conn, "m.objekt_id=?", (oid,))
     o["tickets"] = _tickets_kurz(conn, "objekt_id=?", (oid,))
+    o["ereignisse"] = ereignisse.fuer_objekt(conn, oid)
+    o["zaehler"] = zaehler.zaehler_fuer_objekt(conn, oid)
+    o["vertraege"] = vertraege.fuer_objekt(conn, oid)
     return o
 
 

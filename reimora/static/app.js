@@ -228,11 +228,13 @@ async function viewBuchung(id) {
 
 // ---------------------------------------------------------------- Suche
 const TREFFER = { zahlung: ["Buchung", (x) => "#/buchung/" + x.id], vorgang: ["Ticket", (x) => "#/ticket/" + x.id], eintrag: ["Eintrag", (x) => "#/ticket/" + x.vorgang_id],
-  kontakt: ["Kontakt", (x) => "#/kontakt/" + x.id], objekt: ["Objekt", (x) => "#/objekt/" + x.id], mietverhaeltnis: ["Mietverhältnis", (x) => "#/mietverhaeltnis/" + x.id] };
+  kontakt: ["Kontakt", (x) => "#/kontakt/" + x.id], objekt: ["Objekt", (x) => "#/objekt/" + x.id], mietverhaeltnis: ["Mietverhältnis", (x) => "#/mietverhaeltnis/" + x.id],
+  ereignis: ["Ereignis", (x) => (x.mietverhaeltnis_id ? "#/mietverhaeltnis/" + x.mietverhaeltnis_id : "#/objekt/" + x.objekt_id) + "?ereignis=" + x.id],
+  vertrag: ["Vertrag", (x) => "#/objekt/" + x.objekt_id + "?vertrag=" + x.id] };
 
 async function viewSuche() {
   const q = hashQuery().get("q") || "";
-  const box = h("div"); const feld = h("input", { type: "search", class: "breit", placeholder: "Buchungen, Tickets, Kontakte, Objekte, Mietverhältnisse …", value: q, autocomplete: "off" });
+  const box = h("div"); const feld = h("input", { type: "search", class: "breit", placeholder: "Buchungen, Tickets, Kontakte, Objekte, Mietverhältnisse, Ereignisse, Verträge …", value: q, autocomplete: "off" });
   rahmen("suche", h("div", {}, h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); location.hash = "#/suche?q=" + encodeURIComponent(feld.value); } }, feld, h("button", { type: "submit" }, "Suchen")), box), "Suche");
   if (!q.trim()) { feld.focus(); return box.replaceChildren(h("p", { class: "muted" }, "Suchbegriff eingeben — die Suche läuft lokal über die App-Daten.")); }
   await guard(box, async () => {

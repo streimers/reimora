@@ -51,8 +51,12 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         "sollstellung_neu", "eintrag_aendern", "anhang_loeschen", "zahlung_neu", "zahlung_aendern",
         "zahlung_ausblenden", "zahlung_wiederherstellen", "zahlung_storno", "zuordnung_setzen",
         "vorgang_status_setzen", "faelligkeitstag_setzen",
+        # P5 (0.6.0): Ereignisse, Zähler, Zählerstände, Verträge, Detailansichten
+        "mietverhaeltnis_detail", "objekt_detail", "ereignis_neu", "ereignis_aendern", "ereignis_loeschen",
+        "zaehler_neu", "zaehler_aendern", "zaehler_loeschen", "zaehlerstand_neu", "zaehlerstand_aendern",
+        "zaehlerstand_loeschen", "vertrag_neu", "vertrag_aendern", "vertrag_loeschen",
     }
-    assert len(r.json()["result"]["tools"]) == 39                      # 18 + 21
+    assert len(r.json()["result"]["tools"]) == 53                      # 18 + 21 + 14
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

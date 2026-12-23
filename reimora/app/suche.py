@@ -51,6 +51,28 @@ def reindex_mv(conn, mid):
                  (str(mid), f"{mieter} · {m['objekt']}" if mieter else m["objekt"], text))
 
 
+def reindex_ereignis(conn, eid):
+    """Ereignis: Titel = Art (· Titel); Text = Titel, Notiz, Verweis, Jahr."""
+    _del(conn, "ereignis", eid)
+    e = conn.execute("SELECT * FROM ereignis WHERE id=?", (eid,)).fetchone()
+    if not e:
+        return
+    titel = f'{e["art"]} · {e["titel"]}' if e["titel"] else e["art"]
+    text = " ".join(str(x) for x in (e["titel"], e["notiz"], e["verweis"], e["jahr"]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('ereignis',?,?,?)", (str(eid), titel, text))
+
+
+def reindex_vertrag(conn, vid):
+    """Vertrag: Titel = Bezeichnung; Text = Art, Partner-Name, Kündigungsfrist, Verweis, Notiz."""
+    _del(conn, "vertrag", vid)
+    v = conn.execute("SELECT v.*, k.name AS partner FROM vertrag v LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id "
+                     "WHERE v.id=?", (vid,)).fetchone()
+    if not v:
+        return
+    text = " ".join(str(x) for x in (v["art"], v["partner"], v["kuendigungsfrist"], v["verweis"], v["notiz"]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('vertrag',?,?,?)", (str(vid), v["bezeichnung"], text))
+
+
 def reindex_umfeld_kontakt(conn, kid):
     """Nach Änderung eines Kontakts: Kontakt selbst, Mietverhältnisse mit diesem Kontakt, Tickets mit diesem Kontakt."""
     reindex_kontakt(conn, kid)
@@ -58,6 +80,8 @@ def reindex_umfeld_kontakt(conn, kid):
         reindex_mv(conn, r["m"])
     for r in conn.execute("SELECT id FROM vorgang WHERE kontakt_id=?", (kid,)).fetchall():
         reindex_vorgang(conn, r["id"])
+    for r in conn.execute("SELECT id FROM vertrag WHERE partner_kontakt_id=?", (kid,)).fetchall():
+        reindex_vertrag(conn, r["id"])
 
 
 def reindex_umfeld_objekt(conn, oid):
@@ -78,12 +102,17 @@ def rebuild(conn):
         reindex_objekt(conn, r["id"])
     for r in conn.execute("SELECT id FROM mietverhaeltnis").fetchall():
         reindex_mv(conn, r["id"])
+    for tab, fn in (("ereignis", reindex_ereignis), ("vertrag", reindex_vertrag)):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tab,)).fetchone():   # Migration 5 läuft vor 6
+            for r in conn.execute(f"SELECT id FROM {tab}").fetchall():
+                fn(conn, r["id"])
 
 
 def sicherstellen(conn) -> bool:
     """Start-Prüfung: fehlen Kontakt-/Objekt-/Mietverhältnis-Treffer im Index (Stand vor 0.5.0), neu aufbauen."""
     soll = {"kontakt": "SELECT COUNT(*) FROM kontakt WHERE ausgeblendet=0", "objekt": "SELECT COUNT(*) FROM objekt",
-            "mietverhaeltnis": "SELECT COUNT(*) FROM mietverhaeltnis"}
+            "mietverhaeltnis": "SELECT COUNT(*) FROM mietverhaeltnis",
+            "ereignis": "SELECT COUNT(*) FROM ereignis", "vertrag": "SELECT COUNT(*) FROM vertrag"}
     for typ, sql in soll.items():
         ist = conn.execute("SELECT COUNT(*) FROM suche WHERE typ=?", (typ,)).fetchone()[0]
         if ist != conn.execute(sql).fetchone()[0]:
@@ -119,6 +148,12 @@ def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bo
         if r["typ"] == "eintrag":      # Treffer im Verlauf → Link auf den Vorgang
             e = conn.execute("SELECT vorgang_id FROM eintrag WHERE id=?", (d["id"],)).fetchone()
             d["vorgang_id"] = e["vorgang_id"] if e else None
+        elif r["typ"] == "ereignis":      # Linkziel: Mietverhältnis- bzw. Objekt-Detail (#ereignis-<id>)
+            e = conn.execute("SELECT mietverhaeltnis_id, objekt_id FROM ereignis WHERE id=?", (d["id"],)).fetchone()
+            d["mietverhaeltnis_id"], d["objekt_id"] = (e["mietverhaeltnis_id"], e["objekt_id"]) if e else (None, None)
+        elif r["typ"] == "vertrag":       # Linkziel: Objekt-Detail (#vertrag-<id>)
+            e = conn.execute("SELECT objekt_id FROM vertrag WHERE id=?", (d["id"],)).fetchone()
+            d["objekt_id"] = e["objekt_id"] if e else None
         out.append(d)
     return {"daten": out, "gesamt": gesamt} if mit_gesamt else out
 

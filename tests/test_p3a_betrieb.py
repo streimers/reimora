@@ -37,7 +37,7 @@ def test_dump_konsistent_integrity_und_aufbewahrung(data_dir, conn):
     d = sqlite3.connect(p)
     assert d.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert d.execute("SELECT bezeichnung FROM objekt").fetchone()[0] == "Wohnung im WAL"
-    assert d.execute("PRAGMA user_version").fetchone()[0] == db.neueste_version() == 5
+    assert d.execute("PRAGMA user_version").fetchone()[0] == db.neueste_version() == 6
     d.close()
     # gleiche Sekunde → eigener Name, nichts überschrieben
     assert betrieb.dump_erstellen(zeit=_tz(2026, 12, 1, 3, 0)).name == "reimora-20261201-030000-2.sqlite"
@@ -271,7 +271,7 @@ def test_einspielen_roundtrip_sicherung_und_sessions(data_dir, conn):
     conn.execute("INSERT INTO objekt(bezeichnung) VALUES ('Stand B nach dem Dump')")
     conn.execute("INSERT INTO session(token_hash,erstellt,zuletzt,laeuft_ab) VALUES ('h','2026-12-23','2026-12-23','2027-03-23')")
     r = betrieb.dump_einspielen(io.BytesIO(p.read_bytes()))
-    assert r["ok"] and r["sicherung"].startswith("vor-restore-") and r["version"] == 5
+    assert r["ok"] and r["sicherung"].startswith("vor-restore-") and r["version"] == 6
     c2 = db.connect()
     try:
         assert [x[0] for x in c2.execute("SELECT bezeichnung FROM objekt")] == ["Stand A"]
@@ -326,7 +326,7 @@ def test_einspielen_aelterer_stand_wird_migriert(data_dir, tmp_path):
     baue_db(alt, bis=4, mit_testdaten=True)
     ist = db.connect(); db.migrate(ist); ist.close()
     r = betrieb.dump_einspielen(io.BytesIO(alt.read_bytes()))
-    assert r["version"] == 5 and "migriert auf v5" in r["meldung"]
+    assert r["version"] == 6 and "migriert auf v6" in r["meldung"]
     c = db.connect()
     try:
         assert c.execute("SELECT COUNT(*) FROM dokument").fetchone()[0] == 0

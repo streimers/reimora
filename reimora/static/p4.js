@@ -62,7 +62,8 @@ async function datenObjekte(box) {
 async function viewObjekt(id) {
   const box = h("div"); rahmen("daten", box, "Objekt", "objekte");
   await guard(box, async () => {
-    const o = await api("/objekte/" + id); const msg = h("div");
+    const [o, kontakte] = await Promise.all([api("/objekte/" + id), api("/kontakte")]); const msg = h("div");
+    const neu = () => viewObjekt(id);
     const f = objektFelder(o);
     const grund = h("input", { placeholder: "optional: Grund der Änderung" });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -73,7 +74,8 @@ async function viewObjekt(id) {
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
         h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, h("span", { class: "tag" + (m.aktiv ? " blau" : "") }, m.aktiv ? "aktiv" : "beendet")))))
         : h("p", { class: "muted" }, "Keine."),
-      h("h2", {}, "Tickets"), ticketListe(o.tickets, "#/tickets?neu=1"));
+      chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu), vertragBlock(o, kontakte, neu));
+    springeZuEintrag();
   });
 }
 
@@ -163,7 +165,10 @@ async function viewMietverhaeltnis(id) {
   const box = h("div"); rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse");
   await guard(box, async () => {
     const [m, a, kontakte] = await Promise.all([api("/mietverhaeltnisse/" + id), api(`/mietverhaeltnisse/${id}/abgleich`), api("/kontakte")]);
+    const objekt = await api("/objekte/" + m.objekt_id);          // Zähler des Objekts für die Zählerstände
     const msg = h("div");
+    const neu = () => viewMietverhaeltnis(id);
+    const ersterMieter = (m.personen.find((p) => p.rolle === "Mieter") || {}).kontakt_id;
     const person = (p) => h("div", { class: "item" }, h("div", { class: "t" }, [h("span", { class: "tag" }, p.rolle), p.kontakt_id ? h("a", { href: "#/kontakt/" + p.kontakt_id }, p.name) : p.name]),
       h("div", { class: "s" }, [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · ")),
       h("div", { class: "b" }, h("button", { class: "sek", onclick: async () => { const g = prompt(`${p.name} entfernen — Grund:`); if (!g) return; try { await api(`/mietverhaeltnisse/${id}/personen/${p.id}?grund=${encodeURIComponent(g)}`, { method: "DELETE" }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "entfernen")));
@@ -199,11 +204,14 @@ async function viewMietverhaeltnis(id) {
     box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhältnisse"), h("h2", {}, `${m.mieter} · ${m.objekt}`),
       kv([["Beginn", fmtD(m.beginn)], ["Ende", fmtD(m.ende) || "offen"], ["Fällig am", m.faellig_tag + ". des Monats"], ["Grundmiete", euro(m.grundmiete_cent)], ["Stellplatz", m.stellplatz_cent ? euro(m.stellplatz_cent) : null],
         ["Küche", m.kueche_cent ? euro(m.kueche_cent) : null], ["Nebenkosten-VZ", euro(m.nebenkosten_vz_cent)], ["Kaution", m.kaution_cent ? euro(m.kaution_cent) : null], ["Rückstand (Warnung ab 15.)", euro(a.warnung_cent)]]), msg,
+      chronikBlock(m.ereignisse, m.tickets, { mv: m }, neu, "#/tickets?neu=1" + (ersterMieter ? "&kontakt_id=" + ersterMieter : "")),
+      zaehlerstandBlock(m, objekt.zaehler, neu),
       h("h2", {}, "Personen"), h("div", { class: "liste" }, m.personen.map(person)),
       h("div", { class: "grid" }, fld("Weiterer Mieter", mk), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mieter", kontakt_id: +mk.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mieter hinzufügen")),
         fld("Mitbewohner Name", bn), fld("Verhältnis", bv), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mitbewohner", name: bn.value, verhaeltnis: bv.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mitbewohner hinzufügen"))),
       h("h2", {}, "Soll / Ist"), h("div", { class: "liste" }, a.zeilen.slice(-18).map(sollZeile)),
       h("details", {}, h("summary", {}, "Vertragsdaten ändern"), aform),
       h("details", {}, h("summary", {}, "Mieterhöhung / Betragsänderung ab Monat"), pform));
+    springeZuEintrag();
   });
 }

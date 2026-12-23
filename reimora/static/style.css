@@ -104,3 +104,9 @@ body.hat-unter main { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
 .hinweis { background:#eaf1fa; border:1px solid #c7d8ec; color:#1d3d63; padding:8px 12px; border-radius:8px; margin:8px 0; font-size:14px; }
 .zaehler { font-size:12px; margin:2px 0 6px; }
 [hidden] { display:none !important; }
+
+/* P5: Chronik, Zähler, Verträge */
+[hidden] { display:none !important; }
+.item.fokus { outline:2px solid var(--blau); outline-offset:-2px; }
+.grid-innen { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; }
+.item .b button { margin-top:2px; }

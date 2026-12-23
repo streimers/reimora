@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — P5: Ereignisse, Zähler, Verträge
+- Neu: **Ereignisse** (Chronik) am Mietverhältnis (Einzug, Jahresabrechnung, Auszug, Sonstiges) und am Objekt (Jahresversammlung); Eckdaten + Drive-Link, Änderungsverlauf, Löschen mit Grund. Keine Fristen.
+- **Jahresabrechnung** zeigt die aktuelle Miete; „Miete ab Monat anpassen“ legt in derselben Transaktion die Mietanpassung an und verknüpft sie, danach werden die Sollstellungen nachgezogen.
+- Einzug/Auszug mit Kaution (Datum + Betrag), optional verknüpfte Buchung.
+- Neu: **Zähler** am Objekt, **Zählerstände** am Mietverhältnis (Verbrauch = Differenz zum Vorstand, nur Anzeige), **Verträge** je Objekt (Info-Liste).
+- Mietverhältnis- und Objekt-Detail: Chronik (Ereignisse + Tickets nach Datum, Tickets des Mieters ohne Doppel), Zählerstände, Zähler, Verträge. `GET /api/mietverhaeltnisse/{id}` und `/api/objekte/{id}` liefern die Listen mit; neue Routen `/api/ereignisse`, `/api/zaehler`, `/api/zaehlerstaende`, `/api/vertraege`.
+- Suche: neue Treffertypen `ereignis` und `vertrag`. Vollexport: Blätter `Ereignisse`, `Zaehler`, `Zaehlerstaende`, `Vertraege`; Finanz-Export unverändert.
+- MCP: 53 statt 39 Werkzeuge (`ereignis_*`, `zaehler_*`, `zaehlerstand_*`, `vertrag_*`, `mietverhaeltnis_detail`, `objekt_detail`).
+- Migration 006 (nur neue Tabellen, Suchindex wird neu aufgebaut). Keine neue Option.
+
 ## 0.5.0 — Umbau 2
 - Neue Navigation: linke Liste (iPhone: Schublade über ☰), Logo → Dashboard, Unterseiten-Leiste unten bei „Daten“. Bereiche: Dashboard, Tickets, Buchungen, Auswertungen, Daten, Suche, Admin. Tab-Leiste und „Mehr“-Seite entfallen; alte Hash-Links werden umgeleitet.
 - „Vorgänge“ heißen in der Oberfläche **Tickets** (API, Tabellen und MCP-Namen unverändert).

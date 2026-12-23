@@ -48,7 +48,13 @@ def _nach_005(conn: sqlite3.Connection) -> None:
     suche.rebuild(conn)
 
 
-NACH_MIGRATION = {5: _nach_005}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
+def _nach_006(conn: sqlite3.Connection) -> None:
+    """Neue Suchtypen ereignis/vertrag: Index komplett neu aufbauen (idempotent)."""
+    from . import suche
+    suche.rebuild(conn)
+
+
+NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
 
 def neueste_version() -> int:
