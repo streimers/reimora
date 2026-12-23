@@ -35,6 +35,7 @@ async function loesche(tabelle, id, was, nachher, msg) {
     const grund = frageGrund(`${was} löschen`);
     if (!grund) return;
     await api(LOESCH_PFAD[tabelle] + id, { method: "DELETE", json: { grund } });
+    if (tabelle === "objekt" || tabelle === "mietverhaeltnis") objektLabelPromise = null;
     nachher();
   } catch (e) { meldung(msg, e.message); }
 }

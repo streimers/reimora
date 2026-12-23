@@ -199,7 +199,7 @@ async function viewDashboard() {
     const aktiv = u.mietverhaeltnisse.filter((m) => m.aktiv);
     const kuenftig = u.mietverhaeltnisse.filter((m) => m.status === "künftig" || (!m.status && !m.aktiv && m.beginn > u.heute));
     box.replaceChildren(h("h2", {}, `Lage ${u.jahr}`), zahlenReihe(
-      zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt"),
+      zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt", "bezahlt"),
       zahlenZelle("Offen", u.werte.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", u.werte.offen_cent > 0),
       zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr")),
       h("p", {}, h("a", { href: "#/auswertungen" }, "alle Auswertungen →")),
@@ -231,7 +231,7 @@ async function viewAuswertungen() {
       ["Kredit Rest", w.anzeige.kredit_rest], ["Eigenkapital", w.anzeige.eigenkapital], ["Tilgung", w.anzeige.tilgung], ["Rücklage", w.anzeige.ruecklage]];
     box.replaceChildren(h("div", { class: "year-picker" }, h("label", {}, "Steuerjahr", sel)),
       zahlenReihe(
-        zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`),
+        zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`, "bezahlt"),
         zahlenZelle("Offen", w.anzeige.offen + " €", `im Steuerjahr ${jahr}`, "open", w.offen_cent > 0),
         zahlenZelle("Offene Posten", String(offen.length), "unbezahlt im Steuerjahr")),
       h("p", { class: "muted" }, `${w.anzahl_zeilen} Buchungszeilen im Jahr ${jahr}. AfA hängt an den Anschaffungskosten (inkl. offener Raten), „davon bezahlt“ ist der Zahlungsstand.`),
@@ -295,12 +295,12 @@ async function viewBuchungen(oeffnen = false) {
       h("select", { "aria-label": "Kategorie filtern", onchange: (e) => go({ kategorie: e.target.value }) }, opt(KAT, kat, "alle Kategorien")),
       h("select", { "aria-label": "Steuerart filtern", onchange: (e) => go({ steuerart: e.target.value }) }, opt(STEUER.slice(1), st, "alle Steuerarten")),
       h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: aus, onchange: (e) => go({ aus: e.target.checked ? "1" : "" }) }), "Ausgeblendete"));
-    const zahlen = h("div", { class: "open-numbers" },
-      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, h("span", { class: "dot" }), "Bezahlt"), h("strong", {}, w.anzeige.bezahlt + " €"), h("small", {}, jahr + " gesamt")),
-      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, h("span", { class: "dot open" }), "Offen"), h("strong", { class: w.offen_cent > 0 ? "warn" : "" }, w.anzeige.offen + " €"), h("small", {}, offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten")),
-      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, "Offene Posten"), h("strong", {}, String(offen.length)), h("small", {}, naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr")));
+    const zahlen = zahlenReihe(
+      zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt"),
+      zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0),
+      zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr"));
     const panel = h("section", { class: "booking-panel" + (panelOffen ? " open" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "buchungs-dialog-titel", tabindex: "-1", hidden: !panelOffen });
-    const dialogUmgebung = () => [document.querySelector(".side"), document.querySelector(".mHead"), document.querySelector(".titleRow"), ...[...panel.parentElement.children].filter((el) => el !== panel)].filter(Boolean);
+    const dialogUmgebung = () => [document.querySelector(".side"), document.querySelector(".mHead"), document.querySelector(".titleRow"), document.querySelector(".betriebsfehler"), ...[...panel.parentElement.children].filter((el) => el !== panel)].filter(Boolean);
     const setDialogUmgebungInert = (inert) => dialogUmgebung().forEach((el) => inert ? el.setAttribute("inert", "") : el.removeAttribute("inert"));
     const rueckweg = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, aus: aus ? "1" : "" });
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);

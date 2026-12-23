@@ -57,7 +57,7 @@ async function datenObjekte(box) {
   const f = objektFelder();
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
-    try { const o = await api("/objekte", { json: f.werte() }); location.hash = "#/objekt/" + o.id; } catch (err) { meldung(msg, err.message); }
+    try { const o = await api("/objekte", { json: f.werte() }); objektLabelPromise = null; location.hash = "#/objekt/" + o.id; } catch (err) { meldung(msg, err.message); }
   } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, "Objekt anlegen")), msg);
   const zeile = (o) => h("a", { class: "item mit-av", href: "#/objekt/" + o.id }, avatar(o.bezeichnung), h("div", { class: "t" }, o.bezeichnung),
     h("div", { class: "s" }, [o.einheit, o.adresse, o.stellplatz && "Stellplatz " + o.stellplatz, o.keller && "Keller " + o.keller].filter(Boolean).join(" · ")), h("div", { class: "b" }, h("span", { class: "tag" }, o.typ)));
@@ -74,7 +74,7 @@ async function viewObjekt(id) {
     const grund = h("input", { placeholder: "optional: Grund der Änderung" });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
-      try { await api("/objekte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); viewObjekt(id); } catch (err) { meldung(msg, err.message); }
+      try { await api("/objekte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); objektLabelPromise = null; viewObjekt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern")), msg);
     box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"), h("h2", {}, o.bezeichnung),
       h("details", {}, h("summary", {}, "Bearbeiten"), form),
@@ -196,7 +196,7 @@ async function viewMietverhaeltnis(id) {
     const grund = h("input", { placeholder: "optional: Grund der Änderung" });
     const aform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
-      try { await api("/mietverhaeltnisse/" + id, { method: "PUT", json: { beginn: beginn.value, ende: ende.value, kaution: kaution.value, kaution_anlage: kanl.value, faellig_tag: +ftag.value, notiz: notiz.value, grund: grund.value } }); viewMietverhaeltnis(id); }
+      try { await api("/mietverhaeltnisse/" + id, { method: "PUT", json: { beginn: beginn.value, ende: ende.value, kaution: kaution.value, kaution_anlage: kanl.value, faellig_tag: +ftag.value, notiz: notiz.value, grund: grund.value } }); objektLabelPromise = null; viewMietverhaeltnis(id); }
       catch (err) { meldung(msg, err.message); }
     } }, fld("Beginn", beginn), fld("Ende (leer = offen)", ende), fld("Kaution €", kaution), fld("Kaution angelegt bei", kanl), fld("Fällig am (1–28)", ftag), fld("Notiz", notiz, "voll"),
       fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern")));

@@ -187,7 +187,7 @@ html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .theme
 .booking-panel-head { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid var(--line); }
 .booking-panel-head .eyebrow { margin:0 0 4px; color:var(--accent-ink); font-size:12px; font-weight:800; letter-spacing:.13em; }
 .booking-panel-head h2 { margin:0; color:var(--ink); font:700 24px/1.15 Georgia,"Times New Roman",serif; }
-.close-panel { width:40px; height:40px; padding:0; background:var(--card-2); color:var(--ink); border:1px solid var(--line); }
+.close-panel { width:44px; height:44px; padding:0; background:var(--card-2); color:var(--ink); border:1px solid var(--line); }
 .close-panel svg { width:19px; height:19px; }
 .booking-form-body { padding:16px 20px 20px; }
 .booking-form-body>form.grid { margin-top:10px; }
@@ -274,7 +274,7 @@ body.dialog-open .title-action { pointer-events:none; display:none; }
   .mHead .logoMark { width:28px; height:30px; flex-basis:28px; }
   .mHead>b { font-size:18px; line-height:1; letter-spacing:-.03em; }
   .mHead>b span { color:var(--accent); }
-  .mobileTheme { margin-left:auto; width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:var(--dark-2); color:var(--accent); padding:0; }
+  .mobileTheme { margin-left:auto; width:44px; height:44px; border-radius:50%; display:grid; place-items:center; background:var(--dark-2); color:var(--accent); padding:0; }
   .mobileTheme svg { width:19px; height:19px; }
   .mobileTheme svg:last-child { display:none; }
   html[data-theme="dark"] .mobileTheme svg:first-child { display:none; }
