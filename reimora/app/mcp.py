@@ -134,7 +134,7 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING, "richtung": STRING,
                               "text": STRING, "grund": STRING}, ("id",))},
     {"name": "anhang_loeschen", "description": "Anhang endgültig löschen (Datei, Verknüpfung, Verlauf). Grund Pflicht. "
-     "Hochladen geht nur über die Oberfläche (max. 25 MB).",
+     "Hochladen geht nur über die Oberfläche (max. 20 MB).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_neu", "description": "Allgemeine Buchung anlegen (Ausgabe oder Einnahme). Pflicht: verwendung, betrag; "
      "richtung Ausgabe|Einnahme, kategorie, steuerart, datum_zahlung/datum_rechnung, bezahlt ja|nein. "

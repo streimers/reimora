@@ -342,7 +342,7 @@ def test_beschreibungen_nennen_tickets_und_pflichtfelder(mcp):
     tools = {t["name"]: t for t in r.json()["result"]["tools"]}
     assert "Tickets" in tools["vorgang_neu"]["description"] and "Ticket" in tools["vorgang_status_setzen"]["description"]
     assert tools["anhang_loeschen"]["inputSchema"]["required"] == ["id", "grund"]
-    assert "25 MB" in tools["anhang_loeschen"]["description"]
+    assert "20 MB" in tools["anhang_loeschen"]["description"]
     assert all(t["description"].strip() for t in tools.values())
 
 
