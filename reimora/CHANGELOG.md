@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — UI-Umbau: Split-Board, Amber-Kupfer, Tag und Nacht
+- Oberfläche nach Referenz K2 neu (KONZEPT „Oberfläche“, Sören 23.12.2026): dunkle Navigationsspalte (Logo + Wortmarke, dynamische Objektzeile, Hauptbereiche mit 24-px-Icons, Daten-Unterseiten, Suche/Admin, Nutzerzeile „Sören Reimers“), Papierfläche mit Serifentitel, Datumszeile, abschnittsnaher Primäraktion, offener Zahlenreihe, Dialog „Neue Buchung“ und Liste „Zuletzt erfasst“ mit Status-Tag und „gleich nochmal“; mobil dunkle Kopfzeile, Serifentitel, Vollbreiten-Primärbutton, Zahlenreihe, Tabbar „Start · Tickets · Buchungen · Auswertung · Daten“ und FAB.
+- Tag/Nacht-Thema über `html[data-theme]` (Start `prefers-color-scheme`, Wahl in `localStorage["reimora-theme"]`, vor dem ersten Render gesetzt), Tokens wie Konzept, Nachtmodus für alle Flächen (inkl. `button.gefahr`).
+- Icons nur als Inline-SVG (keine Unicode-Glyphen als Ersatz, kein „+“ in Buttontexten); Serifenschrift nur für Überschriften; `:focus-visible` 2 px, `aria-current` genau einmal, Panel als Dialog (`role=dialog`, `aria-modal`, Esc, Fokusfalle, `inert`, Scrollsperre), Labels ≥ 12 px, Tap-Ziele ≥ 44 px. Buchungs-Panel nutzt jetzt die gemeinsame Fehlerbehandlung für das Formular (`guard(inhalt)`) — Panel-Kopf bleibt bei Ladefehlern stehen.
+- Buchungen: Filter (Jahr, Kategorie, Steuerart, ausgeblendete), Zahlenreihe Bezahlt/Offen/Offene Posten (Bezahlt als erstes mit Punkt wie Offen), „gleich nochmal“ direkt an der Zeile; Dashboard und Auswertungen auf die offene Zahlenreihe und eine Jahrestabelle umgestellt.
+- Neue Icons `icon-k2*`, Manifest/`sw.js` v13, alte Icon-/Logo-Dateien entfernt; Version 0.8.0. Objektzeile cached nicht mehr veraltet (Reset nach Objekt-/Mietverhältnis-Änderungen und Löschungen). Backend und MCP unverändert; Golden-Zahlen 2026 unverändert; Tests 283 grün.
+
 ## 0.7.2 — IDs nicht mehr wiederverwendet (Migration 008)
 - Nach hartem Löschen vergab SQLite die höchste ID neu; der neue Datensatz erbte dann den Änderungsverlauf des gelöschten (z. B. Ticket 2026-003). Migration 008 baut die 15 Tabellen mit Nutzer-Löschung auf `id INTEGER PRIMARY KEY AUTOINCREMENT` um (Daten, Indizes, Fremdschlüssel unverändert, IDs bleiben; Umbau mit ausgesetzten Fremdschlüsseln + `foreign_key_check`).
 
