@@ -198,15 +198,12 @@ def test_zaehler_regeln(conn):
     assert (z["einheit"], z["notiz"]) == ("m³", "Keller")
     with pytest.raises(Fehler, match="objekt_id"):
         zaehler.zaehler_aendern(conn, z["id"], {"objekt_id": 999})
-    st = zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-01-01", "wert": 10})
-    with pytest.raises(Fehler, match="Zählerstand"):
-        zaehler.zaehler_loeschen(conn, z["id"], "weg")
+    zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-01-01", "wert": 10})
     assert zaehler.zaehler_fuer_objekt(conn, o["id"])[0]["staende"] == 1
-    zaehler.stand_loeschen(conn, st["id"], "falsch")
     with pytest.raises(Fehler, match="Grund"):
         zaehler.zaehler_loeschen(conn, z["id"], "")
-    zaehler.zaehler_loeschen(conn, z["id"], "nicht mehr da")
-    assert zaehle(conn, "zaehler") == 0
+    r = zaehler.zaehler_loeschen(conn, z["id"], "nicht mehr da")
+    assert r["geloescht"]["zaehlerstand"] == 1 and zaehle(conn, "zaehler") == 0 and zaehle(conn, "zaehlerstand") == 0
 
 
 @pytest.mark.parametrize("wert", [-1, "abc", None, float("nan"), float("inf"), True])
@@ -230,7 +227,7 @@ def test_zaehlerstand_regeln_und_verbrauch(conn):
         zaehler.stand_anlegen(conn, {**d, "datum": "2026-02-31", "wert": 1})
     s1 = zaehler.stand_anlegen(conn, {**d, "datum": "2026-01-01", "wert": "100,5"})
     assert s1["wert"] == 100.5 and s1["verbrauch"] is None
-    s2 = zaehler.stand_anlegen(conn, {**d, "datum": "2026-06-01", "wert": 150.7})
+    s2 = zaehler.stand_anlegen(conn, {**d, "datum": "2026-06-01", "wert": "150,7"})
     assert s2["verbrauch"] == 50.2
     s3 = zaehler.stand_anlegen(conn, {**d, "datum": "2026-06-01", "wert": 160})          # gleiches Datum → Reihenfolge über die ID
     assert s3["verbrauch"] == 9.3 and zaehler.stand_detail(conn, s2["id"])["verbrauch"] == 50.2
@@ -292,7 +289,7 @@ def test_detail_mietverhaeltnis_und_objekt(conn):
     vorgaenge.anlegen(conn, {"titel": "Fremd"})
     z = zaehler.zaehler_anlegen(conn, {"objekt_id": o["id"], "bezeichnung": "Wasser", "einheit": "m³"})
     zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-01-01", "wert": 1})
-    zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-02-01", "wert": 4.25})
+    zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-02-01", "wert": "4,25"})
     ereignisse.anlegen(conn, {"art": "Einzug", "datum": "2026-01-01", "mietverhaeltnis_id": mv["id"]})
     ereignisse.anlegen(conn, {"art": "Jahresversammlung", "datum": "2026-03-01", "objekt_id": o["id"]})
     vertraege.anlegen(conn, {"objekt_id": o["id"], "art": "Energie", "bezeichnung": "Gas"})
@@ -375,9 +372,8 @@ def test_api_routen(client):
     assert od["zaehler"][0]["id"] == z["id"] and od["vertraege"][0]["id"] == v["id"] and od["ereignisse"] == []
     assert client.request("DELETE", f"/api/vertraege/{v['id']}", json={}).status_code in (400, 409, 422)
     assert client.request("DELETE", f"/api/vertraege/{v['id']}", json={"grund": "weg"}).json()["ok"] is True
-    assert client.request("DELETE", f"/api/zaehler/{z['id']}", json={"grund": "weg"}).status_code in (400, 409, 422)    # hat Stand
-    assert client.request("DELETE", f"/api/zaehlerstaende/{s['id']}", json={"grund": "weg"}).json()["ok"]
-    assert client.request("DELETE", f"/api/zaehler/{z['id']}", json={"grund": "weg"}).json()["ok"]
+    r = client.request("DELETE", f"/api/zaehler/{z['id']}", json={"grund": "weg"}).json()
+    assert r["ok"] and r["geloescht"]["zaehlerstand"] == 1                     # Kaskade mit dem Stand
     assert client.request("DELETE", f"/api/ereignisse/{eid}", json={"grund": "weg"}).json()["ok"]
 
 
@@ -408,19 +404,19 @@ def test_mcp_neue_werkzeuge_und_fehlerfaelle(client, data_dir):
     assert "Genau ein Bezug" in fehler("ereignis_neu", {"art": "Einzug", "datum": "2026-01-01"})
     assert "titel" in fehler("ereignis_neu", {"mietverhaeltnis_id": mv["id"], "art": "Sonstiges", "datum": "2026-01-01"})
     assert call("ereignis_aendern", {"id": e["id"], "notiz": "mcp", "grund": "t"})["ok"]
-    assert "Unbekanntes Feld: art" in fehler("ereignis_aendern", {"id": e["id"], "art": "Einzug"})      # Art ist im Schema nicht änderbar
+    assert "Unbekanntes Feld: art" in fehler("ereignis_aendern", {"id": e["id"], "art": "Einzug", "grund": "t"})      # Art ist im Schema nicht änderbar
     j = call("ereignis_neu", {"objekt_id": o["id"], "art": "Jahresversammlung", "datum": "2026-03-01"})
     z = call("zaehler_neu", {"objekt_id": o["id"], "bezeichnung": "Gas", "einheit": "m³"})
     assert "bezeichnung" in fehler("zaehler_neu", {"objekt_id": o["id"], "bezeichnung": ""})
-    assert call("zaehler_aendern", {"id": z["id"], "notiz": "Keller"})["ok"]
+    assert call("zaehler_aendern", {"id": z["id"], "notiz": "Keller", "grund": "t"})["ok"]
     s1 = call("zaehlerstand_neu", {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-01-01", "wert": "10"})
     s2 = call("zaehlerstand_neu", {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-02-01", "wert": "12,5"})
     assert s1["verbrauch"] is None and s2["verbrauch"] == 2.5
     assert "wert" in fehler("zaehlerstand_neu", {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-03-01", "wert": "-1"})
-    assert call("zaehlerstand_aendern", {"id": s2["id"], "wert": "13"})["verbrauch"] == 3
+    assert call("zaehlerstand_aendern", {"id": s2["id"], "wert": "13", "grund": "t"})["verbrauch"] == 3
     v = call("vertrag_neu", {"objekt_id": o["id"], "art": "Versicherung", "bezeichnung": "Haftpflicht"})
     assert "art" in fehler("vertrag_neu", {"objekt_id": o["id"], "art": "Handy", "bezeichnung": "x"})
-    assert call("vertrag_aendern", {"id": v["id"], "ende": "2030-01-01"})["ok"]
+    assert call("vertrag_aendern", {"id": v["id"], "ende": "2030-01-01", "grund": "t"})["ok"]
     md = call("mietverhaeltnis_detail", {"id": mv["id"]})
     assert [x["id"] for x in md["ereignisse"]] == [e["id"]] and len(md["zaehlerstaende"]) == 2
     od = call("objekt_detail", {"id": o["id"]})
@@ -429,10 +425,8 @@ def test_mcp_neue_werkzeuge_und_fehlerfaelle(client, data_dir):
     assert "Grund" in fehler("vertrag_loeschen", {"id": v["id"], "grund": " "})
     assert call("suche", {"q": "Haftpflicht"})["daten"][0]["typ"] == "vertrag"
     assert call("vertrag_loeschen", {"id": v["id"], "grund": "t"})["ok"]
-    assert "Zählerstand" in fehler("zaehler_loeschen", {"id": z["id"], "grund": "t"})
     assert call("zaehlerstand_loeschen", {"id": s1["id"], "grund": "t"})["ok"]
-    assert call("zaehlerstand_loeschen", {"id": s2["id"], "grund": "t"})["ok"]
-    assert call("zaehler_loeschen", {"id": z["id"], "grund": "t"})["ok"]
+    assert call("zaehler_loeschen", {"id": z["id"], "grund": "t"})["geloescht"]["zaehlerstand"] == 1      # Kaskade
     assert call("ereignis_loeschen", {"id": j["id"], "grund": "t"})["ok"]
     assert call("ereignis_loeschen", {"id": e["id"], "grund": "t"})["ok"]
     assert call("suche", {"q": "Haftpflicht"})["daten"] == []
@@ -492,14 +486,14 @@ def test_migration_6_auf_stand_5_mit_daten(tmp_path):
     tabellen = ["zahlung", "vorgang", "eintrag", "kontakt", "objekt", "mietverhaeltnis", "sollstellung", "mietanpassung", "aenderung"]
     vor = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen}
     assert c.execute("PRAGMA user_version").fetchone()[0] == 5
-    assert db.migrate(c) == 6 and db.migrate(c) == 6                  # idempotent
+    assert db.migrate(c) == 7 and db.migrate(c) == 7                  # idempotent
     assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen} == vor
     for t in ("ereignis", "zaehler", "zaehlerstand", "vertrag"):
         assert c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert not c.execute("SELECT 1 FROM suche WHERE typ='geist'").fetchone()                  # FTS neu aufgebaut
-    assert db.neueste_version() == 6 and db.NACH_MIGRATION[6] is db._nach_006
+    assert db.neueste_version() == 7 and db.NACH_MIGRATION[6] is db._nach_006
     with pytest.raises(sqlite3.IntegrityError):
         c.execute("INSERT INTO ereignis(art,datum) VALUES ('Einzug','2026-01-01')")
     with pytest.raises(sqlite3.IntegrityError):

@@ -174,14 +174,8 @@ def aendern(conn, eid, body: dict, wer="App") -> dict:
 
 
 def loeschen(conn, eid, grund, wer="App") -> dict:
-    alt = _holen(conn, eid)
-    if not (grund or "").strip():
-        raise Fehler("Löschen braucht einen Grund")
-    with tx(conn):
-        conn.execute("DELETE FROM ereignis WHERE id=?", (eid,))      # Buchung/Mietanpassung bleiben bestehen
-        log_aenderung(conn, "ereignis", eid, wer, "gelöscht", grund.strip(), dict(alt))
-        suche._del(conn, "ereignis", eid)
-    return {"ok": True, "id": eid}
+    from . import loeschen as _l
+    return _l.loeschen(conn, "ereignis", eid, grund, wer)
 
 
 def liste(conn, mietverhaeltnis_id=None, objekt_id=None) -> list[dict]:

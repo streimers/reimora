@@ -138,6 +138,7 @@ async function viewTicket(id) {
     const neuLaden = () => viewTicket(id);
     box.replaceChildren(h("a", { href: "#/tickets" }, "← Tickets"),
       h("h2", {}, [h("span", { class: "muted" }, v.nummer + " "), v.titel]),
+      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("vorgang", id, `Ticket ${v.nummer} „${v.titel}“`, () => { location.hash = "#/tickets"; }, msg) }, "Ticket löschen")),
       h("div", { class: "kontaktbox" + (v.kontakt ? "" : " leer") }, h("div", { class: "l" }, "Kontakt"), v.kontakt_id ? h("a", { href: "#/kontakt/" + v.kontakt_id, style: "color:inherit;text-decoration:none" }, v.kontakt) : "ohne Kontakt"),
       h("datalist", { id: "taglist" }, o.tags.map((t) => h("option", { value: t.tag }))),
       h("form", { class: "grid", onsubmit: (e) => e.preventDefault() }, fld("Status (nur von Hand)", status), fld("Kontakt", kon), fld("Frist", frist), fld("Tags", tags),
@@ -146,7 +147,8 @@ async function viewTicket(id) {
       h("h2", {}, "Verlauf"),
       v.eintraege.length ? h("div", { class: "liste" }, v.eintraege.map((e) => h("div", { class: "item eintrag" },
         h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.richtung ? h("span", { class: "tag" }, e.richtung === "ein" ? "← ein" : "→ aus") : null, e.text]),
-        h("div", { class: "s" }, `${fmtD(e.datum)} ${e.zeit || ""}`), e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map((a) => anhangEl(a, neuLaden))) : null)))
+        h("div", { class: "s" }, `${fmtD(e.datum)} ${e.zeit || ""}`), e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map((a) => anhangEl(a, neuLaden))) : null,
+        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("eintrag", e.id, "Eintrag", neuLaden, msg) }, "Eintrag löschen")))))
         : h("p", { class: "muted" }, "Noch keine Einträge."),
       lose.length ? [h("h2", {}, "Weitere Anhänge"), h("div", { class: "anhaenge" }, lose.map((a) => anhangEl(a, neuLaden)))] : null,
       h("h2", {}, "Neuer Eintrag"), eform,

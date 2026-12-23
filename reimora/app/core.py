@@ -334,7 +334,7 @@ def vorschlaege(conn, zid, heute: date | None = None, limit=3):
     return [o for _, o in out[:limit]]
 
 
-def zuordnen(conn, zid, allokationen, wer="App", _intern=False):
+def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
     """Bestätigte Zuordnung. Summe ≤ Zahlungsbetrag (Rest bleibt 'unzugeordnet'); je Soll-Zeile darf
     überzahlt werden nur, wenn kein Soll-Rest-Vorschlag entgegensteht — Überzahlung wird angezeigt, nicht verboten."""
     z = zahlung_holen(conn, zid)
@@ -358,7 +358,7 @@ def zuordnen(conn, zid, allokationen, wer="App", _intern=False):
         for a in allokationen:
             conn.execute("INSERT INTO zuordnung(zahlung_id,sollstellung_id,betrag_cent) VALUES (?,?,?)",
                          (zid, a["sollstellung_id"], int(a["betrag_cent"])))
-        log_aenderung(conn, "zahlung", zid, wer, "zugeordnet", vorher={"allokationen": allokationen})
+        log_aenderung(conn, "zahlung", zid, wer, "zugeordnet", grund, vorher={"allokationen": allokationen})
     if _intern:
         _do()
     else:

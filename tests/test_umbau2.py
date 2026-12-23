@@ -237,7 +237,7 @@ def test_mcp_stammdaten_kette(mcp):
     assert k["ok"] and k["id"]
     mcp_call(mcp, "kontakt_aendern", {"id": k["id"], "email": "e@example.de", "grund": "Test"})
     o = mcp_call(mcp, "objekt_neu", {"bezeichnung": "Haus 1", "adresse": "Weg 3"})
-    mcp_call(mcp, "objekt_aendern", {"id": o["id"], "keller": "K1"})
+    mcp_call(mcp, "objekt_aendern", {"id": o["id"], "keller": "K1", "grund": "Test"})
     m = mcp_call(mcp, "kontakt_neu", {"name": "Mieter Eins", "rolle": "Mieter"})
     mv = mcp_call(mcp, "mietverhaeltnis_neu", {"objekt_id": o["id"], "beginn": "2026-01-01", "mieter_kontakt_ids": [m["id"]],
                                                 "mitbewohner": [{"name": "Kind", "verhaeltnis": "Kind"}], "grundmiete": "1.000,00",
@@ -252,8 +252,9 @@ def test_mcp_stammdaten_kette(mcp):
         pid = c.execute("SELECT id FROM mietverhaeltnis_person WHERE name='Kind'").fetchone()[0]
     finally:
         c.close()
-    mcp_call(mcp, "person_aendern", {"mietverhaeltnis_id": mv["id"], "person_id": pid, "verhaeltnis": "Sohn"})
-    assert mcp_call(mcp, "person_loeschen", {"mietverhaeltnis_id": mv["id"], "person_id": pid, "grund": "ausgezogen"})["personen"] == 2
+    mcp_call(mcp, "person_aendern", {"mietverhaeltnis_id": mv["id"], "person_id": pid, "verhaeltnis": "Sohn", "grund": "Test"})
+    r_p = mcp_call(mcp, "person_loeschen", {"mietverhaeltnis_id": mv["id"], "person_id": pid, "grund": "ausgezogen"})
+    assert r_p["ok"] and r_p["id"] == pid
     a = mcp_call(mcp, "mietanpassung_neu", {"mietverhaeltnis_id": mv["id"], "ab_monat": "2026-07", "grundmiete": "1100", "grund": "Erhöhung"})
     assert a["ok"]
     s = mcp_call(mcp, "sollstellung_neu", {"mietverhaeltnis_id": mv["id"], "bis": "2027-12"})
@@ -310,10 +311,11 @@ def test_mcp_zuordnung_setzen(mcp, client):
     ein = client.post("/api/mieteingaenge", json={"datum": "2026-02-03", "betrag": "50", "mietverhaeltnis_id": mv["id"]}).json()
     soll = client.get(f"/api/mietverhaeltnisse/{mv['id']}/abgleich").json()["zeilen"][1]
     client.cookies.clear()
-    r = mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": [{"sollstellung_id": soll["id"], "betrag_cent": 1000}]})
+    mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": [{"sollstellung_id": soll["id"], "betrag_cent": 1000}]}, fehler=True)   # grund fehlt
+    r = mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": [{"sollstellung_id": soll["id"], "betrag_cent": 1000}], "grund": "Abgleich"})
     assert r == {"ok": True, "id": ein["id"], "zuordnungen": 1}
-    mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": ["kein objekt"]}, fehler=True)
-    mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": [{"sollstellung_id": soll["id"], "betrag_cent": 99999999}]}, fehler=True)
+    mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": ["kein objekt"], "grund": "t"}, fehler=True)
+    mcp_call(mcp, "zuordnung_setzen", {"zahlung_id": ein["id"], "zuordnungen": [{"sollstellung_id": soll["id"], "betrag_cent": 99999999}], "grund": "t"}, fehler=True)
 
 
 def test_mcp_fehlerfaelle_und_validierung(mcp):

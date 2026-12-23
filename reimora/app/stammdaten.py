@@ -1,5 +1,6 @@
 """Stammdaten-Logik: Mietverhältnis mit n Mietern (eigene Kontakte) + n Mitbewohnern, Soll-Zeile ändern."""
 import re
+import sqlite3
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -88,6 +89,7 @@ def detail(conn, mv_id):
             "miete_aktuell": {"grundmiete_cent": jetzt["Miete"], "stellplatz_cent": jetzt["Stellplatz"],
                               "kueche_cent": jetzt["Küche"], "nebenkosten_vz_cent": jetzt["Nebenkosten-VZ"]},
             "mieter_namen": [p["name"] for p in ps if p["rolle"] == "Mieter"],
+            "anpassungen": [dict(a) for a in anp],
             "ereignisse": ereignisse.fuer_mietverhaeltnis(conn, mv_id),
             "zaehlerstaende": zaehler.staende_fuer_mv(conn, mv_id),
             "tickets": _tickets_des_mieters(conn, mv_id)}
@@ -197,10 +199,10 @@ def person_entfernen(conn, mid, pid, grund, wer="App") -> dict:
         raise Fehler("Der letzte Mieter lässt sich nicht entfernen")
     with tx(conn):
         conn.execute("DELETE FROM mietverhaeltnis_person WHERE id=?", (pid,))
-        log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person entfernt", grund, dict(alt))
+        log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person entfernt", grund.strip(), dict(alt))
         _altspalte(conn, mid)
         suche.reindex_mv(conn, mid)
-    return detail(conn, mid)
+    return {"ok": True, "id": pid}
 
 
 def _altspalte(conn, mid):
@@ -257,7 +259,8 @@ def _text(werte: dict) -> dict:
 def _holen(conn, tabelle, rid):
     r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
     if not r:
-        raise Fehler(f"{tabelle} nicht gefunden")
+        label = {"kontakt": "Kontakt", "objekt": "Objekt", "mietverhaeltnis": "Mietverhältnis"}.get(tabelle, tabelle)
+        raise Fehler(f"{label} nicht gefunden")
     return dict(r)
 
 
@@ -333,11 +336,20 @@ def objekt_aendern(conn, oid: int, body: dict, wer="App") -> dict:
 
 def _mv_kurz(conn, where, par) -> list[dict]:
     return [{"id": r["id"], "objekt": r["objekt"], "beginn": r["beginn"], "ende": r["ende"],
-             "mieter": anzeigename(personen(conn, r["id"])), "aktiv": _aktiv(r["beginn"], r["ende"])}
+             "mieter": anzeigename(personen(conn, r["id"])), "aktiv": _aktiv(r["beginn"], r["ende"]),
+             "status": mv_status(r["beginn"], r["ende"])}
             for r in conn.execute("SELECT DISTINCT m.id, m.beginn, m.ende, o.bezeichnung AS objekt FROM mietverhaeltnis m "
                                   "JOIN objekt o ON o.id=m.objekt_id "
                                   "LEFT JOIN mietverhaeltnis_person p ON p.mietverhaeltnis_id=m.id "
                                   f"WHERE {where} ORDER BY m.beginn DESC, m.id DESC", par)]
+
+
+def mv_status(beginn, ende, heute: date | None = None) -> str:
+    """Einheitlich für Listen, Detail und Dashboard (B3/U3): aktiv | künftig | beendet."""
+    h = (heute or config.heute()).isoformat()
+    if beginn > h:
+        return "künftig"
+    return "aktiv" if (not ende or ende >= h) else "beendet"
 
 
 def _aktiv(beginn, ende, heute: date | None = None) -> bool:
@@ -412,14 +424,17 @@ def mietanpassung_neu(conn, mid: int, body: dict, wer="App") -> dict:
     if not re.fullmatch(r"\d{4}-\d{2}", ab):
         raise Fehler("ab_monat: YYYY-MM")
     with tx(conn):
-        conn.execute(
-            "INSERT INTO mietanpassung(mietverhaeltnis_id,ab_monat,grundmiete_cent,stellplatz_cent,kueche_cent,"
-            "nebenkosten_vz_cent,grund) VALUES (?,?,?,?,?,?,?)",
-            (mid, ab,
-             _cent_feld(body, "grundmiete") if "grundmiete" in body else mv["grundmiete_cent"],
-             _cent_feld(body, "stellplatz") if "stellplatz" in body else mv["stellplatz_cent"],
-             _cent_feld(body, "kueche") if "kueche" in body else mv["kueche_cent"],
-             _cent_feld(body, "nebenkosten_vz") if "nebenkosten_vz" in body else mv["nebenkosten_vz_cent"],
-             body.get("grund")))
+        try:
+            conn.execute(
+                "INSERT INTO mietanpassung(mietverhaeltnis_id,ab_monat,grundmiete_cent,stellplatz_cent,kueche_cent,"
+                "nebenkosten_vz_cent,grund) VALUES (?,?,?,?,?,?,?)",
+                (mid, ab,
+                 _cent_feld(body, "grundmiete") if "grundmiete" in body else mv["grundmiete_cent"],
+                 _cent_feld(body, "stellplatz") if "stellplatz" in body else mv["stellplatz_cent"],
+                 _cent_feld(body, "kueche") if "kueche" in body else mv["kueche_cent"],
+                 _cent_feld(body, "nebenkosten_vz") if "nebenkosten_vz" in body else mv["nebenkosten_vz_cent"],
+                 body.get("grund")))
+        except sqlite3.IntegrityError:                 # B1: klare Meldung statt roher Fehler
+            raise Fehler(f"Für {ab} gibt es schon eine Mietanpassung")
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "mietanpassung", body.get("grund"), {"ab_monat": ab})
     return core.sollstellungen_erzeugen(conn, mid, wer=wer)

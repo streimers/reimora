@@ -3,8 +3,14 @@
 // Handwerker sind Kontakte mit der Rolle „Handwerker“ (gleiche Datensätze, eigene Ansicht).
 const ROLLEN = ["Mieter", "Verwalter", "Bauträger", "Handwerker", "Behörde", "Bank", "Versicherung", "Sonstiges"];
 const euro = (cent) => (cent / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + " €";
-const initiale = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
+const initiale = (s) => {
+  const teile = String(s || "").trim().split(/[\s,]+/).filter(Boolean);
+  const b = teile.slice(0, 2).map((t) => t[0]).join("").toUpperCase();
+  return b || "?";
+};
 const avatar = (s) => h("span", { class: "avatar" }, initiale(s));
+const mvTag = (m) => h("span", { class: "tag" + (m.status === "aktiv" || (!m.status && m.aktiv) ? " blau" : "") },
+  m.status || (m.aktiv ? "aktiv" : "beendet"));
 const kv = (rows) => h("dl", { class: "kv" }, rows.filter(([, v]) => v !== null && v !== undefined && v !== "").flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 const leer = (s) => { s = (s || "").trim(); return s === "" ? null : s; };
 
@@ -70,11 +76,13 @@ async function viewObjekt(id) {
       e.preventDefault();
       try { await api("/objekte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); viewObjekt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern")), msg);
-    box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"), h("h2", {}, o.bezeichnung), form,
+    box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"), h("h2", {}, o.bezeichnung),
+      h("details", {}, h("summary", {}, "Bearbeiten"), form),
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
-        h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, h("span", { class: "tag" + (m.aktiv ? " blau" : "") }, m.aktiv ? "aktiv" : "beendet")))))
+        h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : h("p", { class: "muted" }, "Keine."),
-      chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu), vertragBlock(o, kontakte, neu));
+      chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu), vertragBlock(o, kontakte, neu),
+      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("objekt", id, `Objekt „${o.bezeichnung}“`, () => { location.hash = "#/daten/objekte"; }, msg) }, "Objekt löschen")));
     springeZuEintrag();
   });
 }
@@ -129,11 +137,13 @@ async function viewKontakt(id) {
       e.preventDefault();
       try { await api("/kontakte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); viewKontakt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern")), msg);
-    box.replaceChildren(h("a", { href: "#/daten/" + von }, "← " + DATEN_TITEL[von]), h("h2", {}, k.name), form,
+    box.replaceChildren(h("a", { href: "#/daten/" + von }, "← " + DATEN_TITEL[von]), h("h2", {}, k.name),
+      h("details", {}, h("summary", {}, "Bearbeiten"), form),
       h("h2", {}, "Mietverhältnisse"), k.mietverhaeltnisse.length ? h("div", { class: "liste" }, k.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
-        h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, h("span", { class: "tag" + (m.aktiv ? " blau" : "") }, m.aktiv ? "aktiv" : "beendet")))))
+        h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : h("p", { class: "muted" }, "Keine."),
-      h("h2", {}, "Tickets"), ticketListe(k.tickets, "#/tickets?neu=1&kontakt_id=" + id));
+      h("h2", {}, "Tickets"), ticketListe(k.tickets, "#/tickets?neu=1&kontakt_id=" + id),
+      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("kontakt", id, `Kontakt „${k.name}“`, () => { location.hash = "#/daten/" + von; }, msg) }, "Kontakt löschen")));
   });
 }
 
@@ -177,7 +187,8 @@ async function viewMietverhaeltnis(id) {
     const sollZeile = (z) => h("div", { class: "item" }, h("div", { class: "t" }, `${z.periode} ${z.art}`), h("div", { class: "s" }, [h("span", { class: "tag" + (z.mahnreif ? " rot" : z.status === "bezahlt" ? "" : " gelb") }, z.status), `fällig ${fmtD(z.faellig)}`]),
       h("div", { class: "b" }, euro(z.soll_cent), " ", z.ist_cent === 0 ? h("button", { class: "sek", onclick: async () => {
         const w = prompt("Neuer Betrag in € — oder Prozent mit % (z. B. -10%):"); if (!w) return; const g = prompt("Grund (Pflicht):"); if (!g) return;
-        const body = w.trim().endsWith("%") ? { prozent: w.trim().slice(0, -1) } : { betrag: w }; try { await api("/sollstellungen/" + z.id, { method: "PUT", json: { ...body, grund: g } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "ändern") : null));
+        const body = w.trim().endsWith("%") ? { prozent: w.trim().slice(0, -1) } : { betrag: w }; try { await api("/sollstellungen/" + z.id, { method: "PUT", json: { ...body, grund: g } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "ändern") : null,
+        " ", h("button", { class: "sek", onclick: () => loesche("sollstellung", z.id, `Soll-Zeile ${z.periode} ${z.art}`, () => viewMietverhaeltnis(id), msg) }, "löschen")));
     // Vertragsdaten ändern
     const beginn = h("input", { type: "date", value: m.beginn, required: true }), ende = h("input", { type: "date", value: m.ende || "" });
     const kaution = h("input", { inputmode: "decimal", value: m.kaution_cent ? cents(m.kaution_cent) : "" }), kanl = h("input", { value: m.kaution_anlage || "" });
@@ -211,7 +222,12 @@ async function viewMietverhaeltnis(id) {
         fld("Mitbewohner Name", bn), fld("Verhältnis", bv), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mitbewohner", name: bn.value, verhaeltnis: bv.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mitbewohner hinzufügen"))),
       h("h2", {}, "Soll / Ist"), h("div", { class: "liste" }, a.zeilen.slice(-18).map(sollZeile)),
       h("details", {}, h("summary", {}, "Vertragsdaten ändern"), aform),
-      h("details", {}, h("summary", {}, "Mieterhöhung / Betragsänderung ab Monat"), pform));
+      h("details", {}, h("summary", {}, "Mieterhöhung / Betragsänderung ab Monat"), pform),
+      (m.anpassungen || []).length ? h("details", {}, h("summary", {}, `Mietanpassungen (${m.anpassungen.length})`),
+        h("div", { class: "liste" }, m.anpassungen.map((x) => h("div", { class: "item" },
+          h("div", { class: "t" }, `ab ${x.ab_monat}: Grundmiete ${euro(x.grundmiete_cent)}${x.grund ? " · " + x.grund : ""}`),
+          h("div", { class: "b" }, h("button", { class: "sek", onclick: () => loesche("mietanpassung", x.id, `Mietanpassung ab ${x.ab_monat}`, () => viewMietverhaeltnis(id), msg) }, "löschen")))))) : null,
+      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("mietverhaeltnis", id, `Mietverhältnis ${m.mieter} · ${m.objekt}`, () => { location.hash = "#/daten/mietverhaeltnisse"; }, msg) }, "Mietverhältnis löschen")));
     springeZuEintrag();
   });
 }

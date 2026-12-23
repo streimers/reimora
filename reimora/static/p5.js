@@ -18,12 +18,26 @@ function eurCent(s, feld) {
 }
 const ganz = (s) => { s = String(s || "").trim(); return s === "" ? null : parseInt(s, 10); };
 const frageGrund = (was) => { const g = prompt(`${was} — Grund (Pflicht):`); return g && g.trim() ? g.trim() : null; };
-const verweisLink = (v) => !v ? null : /^https?:\/\//i.test(v) ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Drive-Link") : h("span", {}, "Ordner: " + v);
+const verweisLink = (v) => !v ? null : /^https?:\/\//i.test(v) ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Link") : h("span", {}, "Ordner: " + v);
 
-async function loesche(pfad, was, nachher, msg) {
-  const grund = frageGrund(`${was} löschen`);
-  if (!grund) return;
-  try { await api(pfad, { method: "DELETE", json: { grund } }); nachher(); } catch (e) { meldung(msg, e.message); }
+// Löschen mit Schranke (0.7.0): Vorschau → Bestätigung mit Kaskadenliste → Grund (Pflicht) → DELETE
+const LOESCH_PFAD = {
+  kontakt: "/kontakte/", objekt: "/objekte/", mietverhaeltnis: "/mietverhaeltnisse/", mietanpassung: "/mietanpassungen/",
+  sollstellung: "/sollstellungen/", vorgang: "/vorgaenge/", eintrag: "/eintraege/", zahlung: "/zahlungen/",
+  zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/",
+};
+const mitAnzahl = (n, label) => `${n} ${label}${n === 1 ? "" : (/nis$/.test(label) ? "se" : label.endsWith("s") ? "" : "e")}`;
+
+async function loesche(tabelle, id, was, nachher, msg) {
+  try {
+    const v = await api(`/loeschen/${tabelle}/${id}`);
+    const k = (v.kaskade || []).map((x) => mitAnzahl(x.anzahl, x.label));
+    if (!confirm(`${was} löschen?` + (k.length ? `\nMitgelöscht: ${k.join(", ")}.` : ""))) return;
+    const grund = frageGrund(`${was} löschen`);
+    if (!grund) return;
+    await api(LOESCH_PFAD[tabelle] + id, { method: "DELETE", json: { grund } });
+    nachher();
+  } catch (e) { meldung(msg, e.message); }
 }
 
 function springeZuEintrag() {
@@ -53,7 +67,7 @@ function ereignisZeile(e, neuladen, msg, ctx) {
     h("div", { class: "s" }, zeile2, e.notiz ? h("div", {}, e.notiz) : null),
     h("div", { class: "b" },
       h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisFormular(ctx, e, neuladen)) }, "ändern"), " ",
-      h("button", { class: "sek", type: "button", onclick: () => loesche("/ereignisse/" + e.id, "Ereignis", neuladen, msg) }, "löschen")));
+      h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neuladen, msg) }, "löschen")));
   return el;
 }
 
@@ -158,17 +172,17 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
   const msg = h("div");
   const kopf = h("h2", {}, "Zählerstände");
   if (!zaehlerListe.length) return h("div", {}, kopf, h("p", { class: "muted" }, "Am Objekt ist noch kein Zähler angelegt — ", h("a", { href: "#/objekt/" + m.objekt_id }, "im Objekt unter „Zähler“ anlegen"), "."));
-  const z = h("select", { required: true }, opts(zaehlerListe.map((x) => [x.id, `${x.bezeichnung} (${x.einheit})`])));
+  const z = h("select", { required: true }, opts(zaehlerListe.map((x) => [x.id, `${x.bezeichnung}${x.nummer ? " · " + x.nummer : ""} (${x.einheit})`])));
   const datum = h("input", { type: "date", required: true, value: lokalHeute() }), wert = h("input", { inputmode: "decimal", required: true }), notiz = h("input", { placeholder: "z. B. abgelesen von …" });
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehlerstaende", { json: { zaehler_id: +z.value, mietverhaeltnis_id: m.id, datum: datum.value, wert: wert.value, notiz: notiz.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
   } }, fld("Zähler", z), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Zählerstand speichern")));
   const zeile = (s) => {
-    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${s.zaehler}: ${zahl(s.wert)} ${s.einheit}`),
+    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${s.zaehler}${s.nummer ? " · " + s.nummer : ""}: ${zahl(s.wert)} ${s.einheit}`),
       h("div", { class: "s" }, [fmtD(s.datum), s.verbrauch !== null && s.verbrauch !== undefined ? ` · Verbrauch ${zahl(s.verbrauch)} ${s.einheit}` : "", s.notiz ? " · " + s.notiz : ""]),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(standBearbeiten(s, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("/zaehlerstaende/" + s.id, "Zählerstand", neuladen, msg) }, "löschen")));
+        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehlerstand", s.id, "Zählerstand", neuladen, msg) }, "löschen")));
     return el;
   };
   return h("div", {}, kopf, h("details", {}, h("summary", {}, "+ Zählerstand"), form), msg,
@@ -190,21 +204,32 @@ function standBearbeiten(s, neuladen) {
 function zaehlerFelder(z) {
   z = z || {};
   const b = h("input", { required: true, placeholder: "z. B. Strom Wohnung", value: z.bezeichnung || "" });
+  const nr = h("input", { placeholder: "z. B. 1 DZG00 6155 5073", value: z.nummer || "" });
   const e = h("input", { list: "einheiten", value: z.einheit || "kWh" }), n = h("input", { value: z.notiz || "" });
-  return { werte: () => ({ bezeichnung: b.value, einheit: e.value, notiz: n.value }),
-    felder: [fld("Bezeichnung", b), fld("Einheit", h("div", {}, e, h("datalist", { id: "einheiten" }, EINHEITEN.map((x) => h("option", { value: x }))))), fld("Notiz", n, "voll")] };
+  return { werte: () => ({ bezeichnung: b.value, nummer: nr.value, einheit: e.value, notiz: n.value }),
+    felder: [fld("Bezeichnung", b), fld("Zählernummer", nr), fld("Einheit", h("div", {}, e, h("datalist", { id: "einheiten" }, EINHEITEN.map((x) => h("option", { value: x }))))), fld("Notiz", n, "voll")] };
 }
 
 function zaehlerBlock(o, neuladen) {
   const msg = h("div"), f = zaehlerFelder();
+  // Optional: erster Zählerstand mit Datum in derselben Transaktion (KONZEPT Fixpaket 23.12.2026)
+  const mvs = o.mietverhaeltnisse || [];
+  const mv = h("select", {}, opts(mvs.map((m) => [m.id, `${m.mieter || "(ohne Mieter)"} · ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`]), "", "– keiner –"));
+  const sdatum = h("input", { type: "date", value: lokalHeute() }), swert = h("input", { inputmode: "decimal", placeholder: "z. B. 1500,25" }), snotiz = h("input", { placeholder: "optional, z. B. abgelesen von …" });
+  const standBlock = mvs.length ? h("details", { class: "voll" }, h("summary", {}, "Erster Zählerstand (optional)"),
+    h("div", { class: "grid-innen" }, fld("Mietverhältnis", mv), fld("Datum", sdatum), fld("Stand", swert), fld("Notiz", snotiz, "voll"))) : null;
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
-    try { await api("/zaehler", { json: { ...f.werte(), objekt_id: o.id } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen")));
+    try {
+      const body = { ...f.werte(), objekt_id: o.id };
+      if (mv.value) { body.mietverhaeltnis_id = +mv.value; body.datum = sdatum.value; body.wert = swert.value; body.stand_notiz = snotiz.value; }
+      await api("/zaehler", { json: body }); neuladen();
+    } catch (err) { meldung(msg, err.message); }
+  } }, ...f.felder, standBlock, h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen")));
   const zeile = (z) => {
-    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? `${z.staende} Zählerstand/-stände` : "keine Stände", z.notiz ? " · " + z.notiz : ""]),
+    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? `${z.staende} Zählerstand/-stände` : "keine Stände", z.notiz ? " · " + z.notiz : ""]),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(zaehlerBearbeiten(z, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("/zaehler/" + z.id, "Zähler", neuladen, msg) }, "löschen")));
+        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehler", z.id, "Zähler", neuladen, msg) }, "löschen")));
     return el;
   };
   return h("div", {}, h("h2", {}, "Zähler"), h("details", {}, h("summary", {}, "+ Zähler"), form), msg,
@@ -241,7 +266,7 @@ function vertragBlock(o, kontakte, neuladen) {
       h("div", { class: "s" }, [[v.partner, v.beginn || v.ende ? `${fmtD(v.beginn) || "?"} – ${fmtD(v.ende) || "offen"}` : null, v.kuendigungsfrist && "Kündigung: " + v.kuendigungsfrist].filter(Boolean).join(" · "),
         v.verweis ? [" · ", verweisLink(v.verweis)] : null, v.notiz ? h("div", {}, v.notiz) : null]),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(vertragBearbeiten(v, kontakte, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("/vertraege/" + v.id, "Vertrag", neuladen, msg) }, "löschen")));
+        h("button", { class: "sek", type: "button", onclick: () => loesche("vertrag", v.id, "Vertrag", neuladen, msg) }, "löschen")));
     return el;
   };
   return h("div", {}, h("h2", {}, "Verträge"), h("details", {}, h("summary", {}, "+ Vertrag"), form), msg,

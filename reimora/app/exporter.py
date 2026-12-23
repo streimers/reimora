@@ -373,8 +373,8 @@ def vollexport_wb(conn, von=None, bis=None):
               LEFT JOIN mietverhaeltnis m ON m.id=e.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
               LEFT JOIN objekt o ON o.id=COALESCE(e.objekt_id, m.objekt_id) WHERE {w} ORDER BY e.id""", p)))
     anzahl["Zaehler"] = _blatt(wb, "Zaehler", [
-        ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Bezeichnung", "text"), ("Einheit", "text"), ("Notiz", "text")],
-        ([z["id"], z["objekt_id"], z["objekt"], z["bezeichnung"], z["einheit"], z["notiz"]]
+        ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Bezeichnung", "text"), ("Nummer", "text"), ("Einheit", "text"), ("Notiz", "text")],
+        ([z["id"], z["objekt_id"], z["objekt"], z["bezeichnung"], z["nummer"], z["einheit"], z["notiz"]]
          for z in q("SELECT z.*, o.bezeichnung AS objekt FROM zaehler z JOIN objekt o ON o.id=z.objekt_id ORDER BY z.id")))
     w, p = lim("s.datum")
     anzahl["Zaehlerstaende"] = _blatt(wb, "Zaehlerstaende", [

@@ -55,8 +55,11 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         "mietverhaeltnis_detail", "objekt_detail", "ereignis_neu", "ereignis_aendern", "ereignis_loeschen",
         "zaehler_neu", "zaehler_aendern", "zaehler_loeschen", "zaehlerstand_neu", "zaehlerstand_aendern",
         "zaehlerstand_loeschen", "vertrag_neu", "vertrag_aendern", "vertrag_loeschen",
+        # 0.7.0: Löschen mit Schranke für alle Datensätze
+        "kontakt_loeschen", "objekt_loeschen", "mietverhaeltnis_loeschen", "mietanpassung_loeschen",
+        "sollstellung_loeschen", "vorgang_loeschen", "eintrag_loeschen", "zahlung_loeschen",
     }
-    assert len(r.json()["result"]["tools"]) == 53                      # 18 + 21 + 14
+    assert len(r.json()["result"]["tools"]) == 61                      # 18 + 21 + 14 + 8
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

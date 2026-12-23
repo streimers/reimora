@@ -1,6 +1,6 @@
 """Zähler am Objekt, Zählerstände am Mietverhältnis. Verbrauch wird nur angezeigt (gelesen berechnet)."""
 import math
-import sqlite3
+import re
 
 from . import core
 from .core import Fehler, _iso
@@ -25,6 +25,8 @@ def zaehler_fuer_objekt(conn, oid) -> list[dict]:
 
 
 def zaehler_anlegen(conn, body: dict, wer="App") -> dict:
+    """Zähler anlegen; optional in derselben Transaktion gleich der erste Zählerstand
+    (mietverhaeltnis_id + datum + wert, optional stand_notiz) — Sören 23.12.2026."""
     oid = body.get("objekt_id")
     if not oid or not conn.execute("SELECT 1 FROM objekt WHERE id=?", (oid,)).fetchone():
         raise Fehler("objekt_id: Objekt nicht gefunden")
@@ -32,11 +34,29 @@ def zaehler_anlegen(conn, body: dict, wer="App") -> dict:
     if not bez:
         raise Fehler("bezeichnung fehlt")
     einheit = _text(body.get("einheit")) or "kWh"
+    nummer = _text(body.get("nummer"))
+    roh = {k: body.get(k) for k in ("mietverhaeltnis_id", "datum", "wert", "stand_notiz")}
+    hat_stand = any(v not in (None, "") for v in roh.values())
     with tx(conn):
-        cur = conn.execute("INSERT INTO zaehler(objekt_id,bezeichnung,einheit,notiz) VALUES (?,?,?,?)",
-                           (oid, bez, einheit, _text(body.get("notiz"))))
-        log_aenderung(conn, "zaehler", cur.lastrowid, wer, "angelegt")
-    return dict(_holen(conn, "zaehler", cur.lastrowid, "Zähler"))
+        cur = conn.execute("INSERT INTO zaehler(objekt_id,bezeichnung,nummer,einheit,notiz) VALUES (?,?,?,?,?)",
+                           (oid, bez, nummer, einheit, _text(body.get("notiz"))))
+        zid = cur.lastrowid
+        log_aenderung(conn, "zaehler", zid, wer, "angelegt")
+        if hat_stand:
+            if roh["mietverhaeltnis_id"] in (None, ""):
+                raise Fehler("mietverhaeltnis_id fehlt (für den ersten Zählerstand)")
+            mv = conn.execute("SELECT * FROM mietverhaeltnis WHERE id=?", (roh["mietverhaeltnis_id"],)).fetchone()
+            if not mv:
+                raise Fehler("mietverhaeltnis_id: Mietverhältnis nicht gefunden")
+            if mv["objekt_id"] != oid:
+                raise Fehler("Der Zähler gehört zu einem anderen Objekt als das Mietverhältnis")
+            w = _stand_werte(roh["datum"], roh["wert"], roh["stand_notiz"])
+            sid = conn.execute("INSERT INTO zaehlerstand(zaehler_id,mietverhaeltnis_id,datum,wert,notiz) VALUES (?,?,?,?,?)",
+                               (zid, mv["id"], w["datum"], w["wert"], w["notiz"])).lastrowid
+            log_aenderung(conn, "zaehlerstand", sid, wer, "angelegt", f"erster Stand beim Anlegen von Zähler {zid}")
+    out = dict(_holen(conn, "zaehler", zid, "Zähler"))
+    out["staende"] = conn.execute("SELECT COUNT(*) FROM zaehlerstand WHERE zaehler_id=?", (zid,)).fetchone()[0]
+    return out
 
 
 def zaehler_aendern(conn, zid, body: dict, wer="App") -> dict:
@@ -48,6 +68,8 @@ def zaehler_aendern(conn, zid, body: dict, wer="App") -> dict:
         neu["bezeichnung"] = _text(body["bezeichnung"])
         if not neu["bezeichnung"]:
             raise Fehler("bezeichnung fehlt")
+    if "nummer" in body:
+        neu["nummer"] = _text(body["nummer"])
     if "einheit" in body:
         neu["einheit"] = _text(body["einheit"]) or "kWh"
     if "notiz" in body:
@@ -61,28 +83,35 @@ def zaehler_aendern(conn, zid, body: dict, wer="App") -> dict:
 
 
 def zaehler_loeschen(conn, zid, grund, wer="App") -> dict:
-    alt = _holen(conn, "zaehler", zid, "Zähler")
-    if not (grund or "").strip():
-        raise Fehler("Löschen braucht einen Grund")
-    n = conn.execute("SELECT COUNT(*) FROM zaehlerstand WHERE zaehler_id=?", (zid,)).fetchone()[0]
-    if n:
-        raise Fehler(f"Zähler hat noch {n} Zählerstand/-stände — erst diese löschen")
-    with tx(conn):
-        conn.execute("DELETE FROM zaehler WHERE id=?", (zid,))
-        log_aenderung(conn, "zaehler", zid, wer, "gelöscht", grund.strip(), dict(alt))
-    return {"ok": True, "id": zid}
+    """Löscht den Zähler samt seiner Zählerstände (Kaskade, KONZEPT Fixpaket 23.12.2026)."""
+    from . import loeschen
+    return loeschen.loeschen(conn, "zaehler", zid, grund, wer)
 
 
 # ------------------------------------------------------------------ Zählerstände
+_WERT_RE = re.compile(r"^\d+(?:,\d+)?$")
+_WERT_TS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
+WERT_FORMAT = "Zahl >= 0 im deutschen Format erwartet (z. B. 1500,25 oder 1.234,5)"
+
+
 def _wert(v):
-    if isinstance(v, bool):
-        raise Fehler("wert: Zahl erwartet")
-    try:
-        x = float(str(v).strip().replace(",", ".")) if not isinstance(v, (int, float)) else float(v)
-    except ValueError:
-        raise Fehler("wert: Zahl erwartet")
+    """Deutsches Zahlenformat: Komma = Dezimaltrenner, Punkt = Tausenderpunkt (B2);
+    Zahlen nur als Ganzzahl (int) oder Text — Float-Eingaben wie 1.5 werden abgelehnt."""
+    if isinstance(v, bool) or v is None or isinstance(v, float):
+        raise Fehler(f"wert: {WERT_FORMAT}")
+    if isinstance(v, int):
+        x = float(v)
+    else:
+        s = str(v).strip().replace(" ", "")
+        if _WERT_TS_RE.fullmatch(s):
+            s = s.replace(".", "").replace(",", ".")
+        elif _WERT_RE.fullmatch(s):
+            s = s.replace(",", ".")
+        else:
+            raise Fehler(f"wert: {WERT_FORMAT}")
+        x = float(s)
     if not math.isfinite(x) or x < 0:
-        raise Fehler("wert: Zahl >= 0 erwartet")
+        raise Fehler(f"wert: {WERT_FORMAT}")
     return x
 
 
@@ -122,13 +151,8 @@ def stand_aendern(conn, sid, body: dict, wer="App") -> dict:
 
 
 def stand_loeschen(conn, sid, grund, wer="App") -> dict:
-    alt = _holen(conn, "zaehlerstand", sid, "Zählerstand")
-    if not (grund or "").strip():
-        raise Fehler("Löschen braucht einen Grund")
-    with tx(conn):
-        conn.execute("DELETE FROM zaehlerstand WHERE id=?", (sid,))
-        log_aenderung(conn, "zaehlerstand", sid, wer, "gelöscht", grund.strip(), dict(alt))
-    return {"ok": True, "id": sid}
+    from . import loeschen
+    return loeschen.loeschen(conn, "zaehlerstand", sid, grund, wer)
 
 
 def _verbrauch(conn, s) -> float | None:
@@ -142,7 +166,7 @@ def _verbrauch(conn, s) -> float | None:
     return round(s["wert"] - v["wert"], 3)
 
 
-_SEL = ("SELECT s.*, z.bezeichnung AS zaehler, z.einheit AS einheit FROM zaehlerstand s "
+_SEL = ("SELECT s.*, z.bezeichnung AS zaehler, z.nummer AS nummer, z.einheit AS einheit FROM zaehlerstand s "
 "JOIN zaehler z ON z.id=s.zaehler_id ")
 
 

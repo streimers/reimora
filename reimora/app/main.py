@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -325,7 +325,7 @@ def zahlung_vorschlaege(zid: int, conn=Depends(get_conn)):
 
 @api.post("/zahlungen/{zid}/zuordnung")
 def zahlung_zuordnen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    core.zuordnen(conn, zid, body.get("zuordnungen") or [])
+    core.zuordnen(conn, zid, body.get("zuordnungen") or [], grund=body.get("grund"))
     return zahlung_detail(zid, conn)
 
 
@@ -348,6 +348,7 @@ def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
         mv.append({"id": r["id"], "mieter": stammdaten.detail(conn, r["id"])["mieter"], "objekt": r["objekt"],
                    "beginn": r["beginn"], "ende": r["ende"], "faellig_tag": r["faellig_tag"],
                    "aktiv": stammdaten._aktiv(r["beginn"], r["ende"]),
+                   "status": stammdaten.mv_status(r["beginn"], r["ende"]),
                    "warnung_cent": a["warnung_cent"], "warnung": fmt_cent(a["warnung_cent"]),
                    "rueckstand_cent": a["rueckstand_cent"], "rueckstand": fmt_cent(a["rueckstand_cent"]),
                    "naechste_erwartete": a["naechste_erwartete"]})
@@ -477,6 +478,56 @@ def vertrag_aendern(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
 @api.delete("/vertraege/{vid}")
 def vertrag_loeschen(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return vertraege.loeschen(conn, vid, body.get("grund"))
+
+
+# --- Löschen mit Schranke (KONZEPT Fixpaket 23.12.2026): Vorschau und DELETE für alle Datensätze
+@api.get("/loeschen/{tabelle}/{rid}")
+def loeschen_vorschau(tabelle: str, rid: int, conn=Depends(get_conn)):
+    return loeschen.vorschau(conn, tabelle, rid)
+
+
+def _grund(body) -> str:
+    return body.get("grund") if isinstance(body, dict) else ""
+
+
+@api.delete("/kontakte/{kid}")
+def kontakt_loeschen(kid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "kontakt", kid, _grund(body))
+
+
+@api.delete("/objekte/{oid}")
+def objekt_loeschen(oid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "objekt", oid, _grund(body))
+
+
+@api.delete("/mietverhaeltnisse/{mid}")
+def mv_loeschen(mid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "mietverhaeltnis", mid, _grund(body))
+
+
+@api.delete("/mietanpassungen/{aid}")
+def mietanpassung_loeschen(aid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "mietanpassung", aid, _grund(body))
+
+
+@api.delete("/sollstellungen/{sid}")
+def sollstellung_loeschen(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "sollstellung", sid, _grund(body))
+
+
+@api.delete("/vorgaenge/{vid}")
+def vorgang_loeschen(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "vorgang", vid, _grund(body))
+
+
+@api.delete("/eintraege/{eid}")
+def eintrag_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "eintrag", eid, _grund(body))
+
+
+@api.delete("/zahlungen/{zid}")
+def zahlung_loeschen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "zahlung", zid, _grund(body))
 
 
 # --- Betrieb / Admin (Dump, Läufe)

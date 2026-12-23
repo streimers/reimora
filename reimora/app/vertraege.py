@@ -79,11 +79,5 @@ def aendern(conn, vid, body: dict, wer="App") -> dict:
 
 
 def loeschen(conn, vid, grund, wer="App") -> dict:
-    alt = _holen(conn, vid)
-    if not (grund or "").strip():
-        raise Fehler("Löschen braucht einen Grund")
-    with tx(conn):
-        conn.execute("DELETE FROM vertrag WHERE id=?", (vid,))
-        log_aenderung(conn, "vertrag", vid, wer, "gelöscht", grund.strip(), dict(alt))
-        suche._del(conn, "vertrag", vid)
-    return {"ok": True, "id": vid}
+    from . import loeschen as _l
+    return _l.loeschen(conn, "vertrag", vid, grund, wer)

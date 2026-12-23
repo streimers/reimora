@@ -10,6 +10,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import config, db
+from .core import Fehler
 
 PROTOCOL_VERSION = "2025-06-18"
 MAX_REQUEST_BYTES = 1 << 20
@@ -64,11 +65,11 @@ TOOLS = [
      "inputSchema": _schema({"vorgang_id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING,
                               "richtung": STRING, "text": STRING},
                              ("vorgang_id", "text"))},
-    {"name": "vorgang_aendern", "description": "Ein Ticket (Vorgang) mit Änderungsverlauf aktualisieren (Titel, Kategorie, Status, Frist, Kontakt, Objekt, Beschreibung, Tags).",
+    {"name": "vorgang_aendern", "description": "Ein Ticket (Vorgang) mit Änderungsverlauf aktualisieren (Titel, Kategorie, Status, Frist, Kontakt, Objekt, Beschreibung, Tags). grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "titel": STRING, "kategorie": STRING, "status": STRING,
                               "frist": STRING, "fristhinweis": STRING, "kontakt_id": INTEGER,
                               "objekt_id": INTEGER, "beschreibung": STRING, "tags": {"type": "array", "items": STRING},
-                              "grund": STRING}, ("id",))},
+                              "grund": STRING}, ("id", "grund"))},
     {"name": "mieteingang_neu", "description": "Mieteingang erfassen; Zuordnung berechnet das Backend.",
      "inputSchema": _schema({"datum": STRING, "betrag": STRING, "von": STRING, "notiz": STRING,
                               "mietverhaeltnis_id": INTEGER}, ("datum", "betrag"))},
@@ -91,15 +92,15 @@ TOOLS = [
      "Rollen z. B. Mieter, Verwalter, Bauträger, Handwerker, Behörde, Bank, Versicherung, Sonstiges.",
      "inputSchema": _schema({"name": STRING, "rolle": STRING, "email": STRING, "telefon": STRING, "adresse": STRING,
                               "notiz": STRING}, ("name",))},
-    {"name": "kontakt_aendern", "description": "Kontakt ändern (nur angegebene Felder); grund landet im Änderungsverlauf.",
+    {"name": "kontakt_aendern", "description": "Kontakt ändern (nur angegebene Felder); grund (Pflicht) landet im Änderungsverlauf.",
      "inputSchema": _schema({"id": INTEGER, "name": STRING, "rolle": STRING, "email": STRING, "telefon": STRING,
-                              "adresse": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+                              "adresse": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "objekt_neu", "description": "Objekt (Wohnung) anlegen. Pflicht: bezeichnung; typ vermietet|selbstgenutzt.",
      "inputSchema": _schema({"bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
                               "stellplatz": STRING, "keller": STRING, "notiz": STRING}, ("bezeichnung",))},
-    {"name": "objekt_aendern", "description": "Objekt ändern (nur angegebene Felder); grund landet im Änderungsverlauf.",
+    {"name": "objekt_aendern", "description": "Objekt ändern (nur angegebene Felder); grund (Pflicht) landet im Änderungsverlauf.",
      "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
-                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "mietverhaeltnis_neu", "description": "Mietverhältnis anlegen; Sollstellungen entstehen automatisch. "
      "Pflicht: objekt_id, beginn, mieter_kontakt_ids (mindestens ein Kontakt). mitbewohner: Liste aus {name, verhaeltnis}. "
      "Beträge (grundmiete, stellplatz, kueche, nebenkosten_vz, kaution) als Text.",
@@ -108,18 +109,18 @@ TOOLS = [
                               "nebenkosten_vz": STRING, "kaution": STRING, "kaution_anlage": STRING,
                               "faellig_tag": INTEGER, "notiz": STRING}, ("objekt_id", "beginn", "mieter_kontakt_ids"))},
     {"name": "mietverhaeltnis_aendern", "description": "Mietverhältnis ändern: beginn, ende (leer = offen), kaution, "
-     "kaution_anlage, faellig_tag (1–28), notiz. Mietbeträge ändert mietanpassung_neu.",
+     "kaution_anlage, faellig_tag (1–28), notiz. Mietbeträge ändert mietanpassung_neu. grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "beginn": STRING, "ende": STRING, "kaution": STRING, "kaution_anlage": STRING,
-                              "faellig_tag": INTEGER, "notiz": STRING, "grund": STRING}, ("id",))},
+                              "faellig_tag": INTEGER, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "person_neu", "description": "Person an ein Mietverhältnis hängen. rolle=Mieter braucht kontakt_id; "
      "rolle=Mitbewohner braucht name und verhaeltnis (z. B. Partner, Kind).",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "rolle": STRING, "kontakt_id": INTEGER, "name": STRING,
                               "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
                              ("mietverhaeltnis_id", "rolle"))},
-    {"name": "person_aendern", "description": "Person eines Mietverhältnisses ändern (nur angegebene Felder).",
+    {"name": "person_aendern", "description": "Person eines Mietverhältnisses ändern (nur angegebene Felder; grund Pflicht).",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "kontakt_id": INTEGER, "name": STRING,
-                              "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
-                             ("mietverhaeltnis_id", "person_id"))},
+                              "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING, "grund": STRING},
+                             ("mietverhaeltnis_id", "person_id", "grund"))},
     {"name": "person_loeschen", "description": "Person aus einem Mietverhältnis entfernen (Grund Pflicht; der letzte Mieter bleibt).",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "grund": STRING},
                              ("mietverhaeltnis_id", "person_id", "grund"))},
@@ -130,9 +131,9 @@ TOOLS = [
     {"name": "sollstellung_neu", "description": "Fehlende Sollstellungen eines Mietverhältnisses erzeugen (idempotent), "
      "optional bis Monat JJJJ-MM; ohne Angabe gilt der Standardzeitraum.",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "bis": STRING}, ("mietverhaeltnis_id",))},
-    {"name": "eintrag_aendern", "description": "Verlaufseintrag eines Tickets (Vorgangs) ändern: datum, zeit, art, richtung, text.",
+    {"name": "eintrag_aendern", "description": "Verlaufseintrag eines Tickets (Vorgangs) ändern: datum, zeit, art, richtung, text. grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING, "richtung": STRING,
-                              "text": STRING, "grund": STRING}, ("id",))},
+                              "text": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "anhang_loeschen", "description": "Anhang endgültig löschen (Datei, Verknüpfung, Verlauf). Grund Pflicht. "
      "Hochladen geht nur über die Oberfläche (max. 20 MB).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
@@ -158,11 +159,11 @@ TOOLS = [
     {"name": "zahlung_storno", "description": "Buchung stornieren: Gegenbuchung mit Grund (Pflicht), optional datum.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "datum": STRING}, ("id", "grund"))},
     {"name": "zuordnung_setzen", "description": "Einnahme Sollstellungen zuordnen. zuordnungen: Liste aus "
-     "{sollstellung_id, betrag_cent} (Cent, positiv); Summe höchstens der noch freie Betrag.",
-     "inputSchema": _schema({"zahlung_id": INTEGER, "zuordnungen": OBJEKTE}, ("zahlung_id", "zuordnungen"))},
+     "{sollstellung_id, betrag_cent} (Cent, positiv); Summe höchstens der noch freie Betrag. grund (Pflicht).",
+     "inputSchema": _schema({"zahlung_id": INTEGER, "zuordnungen": OBJEKTE, "grund": STRING}, ("zahlung_id", "zuordnungen", "grund"))},
     {"name": "vorgang_status_setzen", "description": "Status eines Tickets (Vorgangs) setzen: neu, in Arbeit, "
-     "wartet auf Antwort, erledigt, geschlossen. Nur von Hand/auf Anweisung, nie automatisch.",
-     "inputSchema": _schema({"id": INTEGER, "status": STRING, "grund": STRING}, ("id", "status"))},
+     "wartet auf Antwort, erledigt, geschlossen. Nur von Hand/auf Anweisung, nie automatisch. grund (Pflicht).",
+     "inputSchema": _schema({"id": INTEGER, "status": STRING, "grund": STRING}, ("id", "status", "grund"))},
     {"name": "faelligkeitstag_setzen", "description": "Standard-Fälligkeitstag der Miete (1–28) für neue Mietverhältnisse.",
      "inputSchema": _schema({"faelligkeitstag": INTEGER}, ("faelligkeitstag",))},
     {"name": "mietverhaeltnis_detail", "description": "Ein Mietverhältnis mit Personen, Ereignissen (Chronik), Zählerständen (mit Verbrauch) und Tickets des Mieters laden.",
@@ -180,24 +181,29 @@ TOOLS = [
                               "kaution_datum": STRING, "kaution_cent": INTEGER, "zahlung_id": INTEGER,
                               "anpassung": {"type": "object"}}, ("art", "datum"))},
     {"name": "ereignis_aendern", "description": "Ereignis ändern (nur angegebene Felder; Art und Bezug sind fest, leerer Text löscht ein Feld). "
-     "Buchung und Mietanpassung bleiben unberührt. grund landet im Änderungsverlauf.",
+     "Buchung und Mietanpassung bleiben unberührt. grund (Pflicht) landet im Änderungsverlauf.",
      "inputSchema": _schema({"id": INTEGER, "datum": STRING, "titel": STRING, "notiz": STRING, "verweis": STRING,
                               "jahr": INTEGER, "betrag_cent": INTEGER, "kaution_datum": STRING, "kaution_cent": INTEGER,
-                              "zahlung_id": INTEGER, "grund": STRING}, ("id",))},
+                              "zahlung_id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "ereignis_loeschen", "description": "Ereignis löschen (Grund Pflicht). Verknüpfte Buchung/Mietanpassung bleiben bestehen.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
-    {"name": "zaehler_neu", "description": "Zähler an einem Objekt anlegen. Pflicht: objekt_id, bezeichnung; einheit (Standard kWh, z. B. m³, MWh).",
-     "inputSchema": _schema({"objekt_id": INTEGER, "bezeichnung": STRING, "einheit": STRING, "notiz": STRING}, ("objekt_id", "bezeichnung"))},
-    {"name": "zaehler_aendern", "description": "Zähler ändern: bezeichnung, einheit, notiz.",
-     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "einheit": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
-    {"name": "zaehler_loeschen", "description": "Zähler löschen (Grund Pflicht; nur ohne Zählerstände).",
+    {"name": "zaehler_neu", "description": "Zähler an einem Objekt anlegen. Pflicht: objekt_id, bezeichnung; nummer (Zählernummer, z. B. '1 DZG00 6155 5073'), "
+     "einheit (Standard kWh, z. B. m³, MWh), notiz optional. Optional in derselben Transaktion der erste Zählerstand: "
+     "mietverhaeltnis_id + datum + wert (+ stand_notiz).",
+     "inputSchema": _schema({"objekt_id": INTEGER, "bezeichnung": STRING, "nummer": STRING, "einheit": STRING, "notiz": STRING,
+                              "mietverhaeltnis_id": INTEGER, "datum": STRING, "wert": STRING, "stand_notiz": STRING},
+                             ("objekt_id", "bezeichnung"))},
+    {"name": "zaehler_aendern", "description": "Zähler ändern: bezeichnung, nummer, einheit, notiz. grund (Pflicht).",
+     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "nummer": STRING, "einheit": STRING, "notiz": STRING, "grund": STRING},
+                             ("id", "grund"))},
+    {"name": "zaehler_loeschen", "description": "Zähler löschen (Grund Pflicht); seine Zählerstände werden mitgelöscht (Kaskade, Verlauf).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zaehlerstand_neu", "description": "Zählerstand an einem Mietverhältnis erfassen. Pflicht: zaehler_id (gehört zum Objekt des "
-     "Mietverhältnisses), mietverhaeltnis_id, datum, wert (Zahl >= 0 als Text, Komma oder Punkt). Verbrauch wird beim Lesen berechnet.",
+     "Mietverhältnisses), mietverhaeltnis_id, datum, wert (Zahl >= 0 im deutschen Format, z. B. '1500,25' oder '1.234,5'). Verbrauch wird beim Lesen berechnet.",
      "inputSchema": _schema({"zaehler_id": INTEGER, "mietverhaeltnis_id": INTEGER, "datum": STRING, "wert": STRING, "notiz": STRING},
                              ("zaehler_id", "mietverhaeltnis_id", "datum", "wert"))},
-    {"name": "zaehlerstand_aendern", "description": "Zählerstand ändern: datum, wert, notiz (Zähler und Mietverhältnis sind fest).",
-     "inputSchema": _schema({"id": INTEGER, "datum": STRING, "wert": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+    {"name": "zaehlerstand_aendern", "description": "Zählerstand ändern: datum, wert, notiz (Zähler und Mietverhältnis sind fest). grund (Pflicht).",
+     "inputSchema": _schema({"id": INTEGER, "datum": STRING, "wert": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "zaehlerstand_loeschen", "description": "Zählerstand löschen (Grund Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "vertrag_neu", "description": "Vertrag an einem Objekt festhalten (reine Info-Liste, keine Erinnerung). Pflicht: objekt_id, "
@@ -206,10 +212,33 @@ TOOLS = [
      "inputSchema": _schema({"objekt_id": INTEGER, "art": STRING, "bezeichnung": STRING, "partner_kontakt_id": INTEGER,
                               "beginn": STRING, "ende": STRING, "kuendigungsfrist": STRING, "verweis": STRING, "notiz": STRING},
                              ("objekt_id", "art", "bezeichnung"))},
-    {"name": "vertrag_aendern", "description": "Vertrag ändern (nur angegebene Felder; leerer Text löscht ein Feld).",
+    {"name": "vertrag_aendern", "description": "Vertrag ändern (nur angegebene Felder; leerer Text löscht ein Feld). grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "art": STRING, "bezeichnung": STRING, "partner_kontakt_id": INTEGER, "beginn": STRING,
-                              "ende": STRING, "kuendigungsfrist": STRING, "verweis": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+                              "ende": STRING, "kuendigungsfrist": STRING, "verweis": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "vertrag_loeschen", "description": "Vertrag löschen (Grund Pflicht).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    # --- Löschen mit Schranke (0.7.0): alles löschbar, Kaskade + Grund, Verlauf je Zeile.
+    {"name": "kontakt_loeschen", "description": "Kontakt löschen (Grund Pflicht). Kaskade: alle Mietverhältnisse, in denen er Hauptmieter ist, "
+     "mit vollem Umfang (Sollstellungen, Buchungen, Zählerstände, Ereignisse, Personen); Verweise an Tickets/Verträgen/anderen Mietverhältnissen werden gelöst.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "objekt_loeschen", "description": "Objekt löschen (Grund Pflicht). Kaskade: alle Mietverhältnisse des Objekts (voller Umfang), "
+     "Zähler mit Zählerständen, Verträge, Objekt-Ereignisse; Verweise an Tickets/Dateizuordnungen werden gelöst.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "mietverhaeltnis_loeschen", "description": "Mietverhältnis löschen (Grund Pflicht). Kaskade: Mietanpassungen, Sollstellungen mit "
+     "Zuordnungen, Buchungen des Mietverhältnisses (mit Zuordnungen, Storno-Paare), Zählerstände, Ereignisse, Personen.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "mietanpassung_loeschen", "description": "Mietanpassung löschen (Grund Pflicht); Sollstellungen bleiben unverändert, "
+     "Ereignis-Verknüpfung wird gelöst.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "sollstellung_loeschen", "description": "Sollstellung löschen (Grund Pflicht). Kaskade: ihre Zuordnungen (Buchung bleibt).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "vorgang_loeschen", "description": "Ticket (Vorgang) löschen (Grund Pflicht). Kaskade: Einträge, Tags, Anhangsverknüpfungen "
+     "(Dateien bleiben); Verweise an Buchungen/Dateizuordnungen werden gelöst.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "eintrag_loeschen", "description": "Verlaufseintrag eines Tickets löschen (Grund Pflicht); Anhangsverknüpfungen werden mitgelöscht (Dateien bleiben).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "zahlung_loeschen", "description": "Buchung endgültig löschen (Grund Pflicht). Kaskade: Zuordnungen; eine stornierte Buchung "
+     "löscht das Storno-Paar mit. Summen ändern sich entsprechend.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
 ]
 _TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
@@ -296,6 +325,7 @@ def _dispatch(name, args, conn):
         data = {k: v for k, v in args.items() if k != "vorgang_id"}
         return vorgaenge.eintrag_anlegen(conn, args["vorgang_id"], data, wer="mcp")
     if name == "vorgang_aendern":
+        _grund(args)
         data = {k: v for k, v in args.items() if k not in ("id", "grund")}
         return vorgaenge.aendern(conn, args["id"], data, wer="mcp", grund=args.get("grund"))
     if name == "mieteingang_neu":
@@ -326,6 +356,14 @@ def _ok(r, **extra):
     return {"ok": True, "id": r.get("id") if isinstance(r, dict) else None, **extra}
 
 
+def _grund(args) -> str:
+    """Grund-Pflicht für alle ändernden MCP-Werkzeuge (B4)."""
+    g = (args.get("grund") or "").strip()
+    if not g:
+        raise Fehler("Änderung braucht einen Grund (Änderungsverlauf)")
+    return g
+
+
 def _schreiben(name, args, conn):
     """Schreibwerkzeuge: dünne Hüllen auf die Fachfunktionen (wer=mcp, knappe Rückgabe, nie Dateiinhalte)."""
     from . import core, dokumente, stammdaten, vorgaenge
@@ -333,28 +371,31 @@ def _schreiben(name, args, conn):
     if name == "kontakt_neu":
         return _ok(stammdaten.kontakt_anlegen(conn, args, wer=w))
     if name == "kontakt_aendern":
+        _grund(args)
         return _ok(stammdaten.kontakt_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
     if name == "objekt_neu":
         return _ok(stammdaten.objekt_anlegen(conn, args, wer=w))
     if name == "objekt_aendern":
+        _grund(args)
         return _ok(stammdaten.objekt_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
     if name == "mietverhaeltnis_neu":
         body = {**_ohne(args, "mieter_kontakt_ids"), "mieter": [{"kontakt_id": k} for k in args["mieter_kontakt_ids"]]}
         r = stammdaten.mv_neu(conn, body, wer=w)
         return _ok(r, mieter=r["mieter"], sollstellungen=len(r.get("sollstellungen") or []))
     if name == "mietverhaeltnis_aendern":
+        _grund(args)
         r = stammdaten.aendern(conn, args["id"], _ohne(args, "id"), wer=w)
         return _ok(r, mieter=r["mieter"])
     if name == "person_neu":
         r = stammdaten.person_neu(conn, args["mietverhaeltnis_id"], args["rolle"], _ohne(args, "mietverhaeltnis_id", "rolle"), wer=w)
         return _ok(r, personen=len(r["personen"]))
     if name == "person_aendern":
+        _grund(args)
         r = stammdaten.person_aendern(conn, args["mietverhaeltnis_id"], args["person_id"],
                                       _ohne(args, "mietverhaeltnis_id", "person_id"), wer=w)
         return _ok(r, personen=len(r["personen"]))
     if name == "person_loeschen":
-        r = stammdaten.person_entfernen(conn, args["mietverhaeltnis_id"], args["person_id"], args["grund"], wer=w)
-        return _ok(r, personen=len(r["personen"]))
+        return stammdaten.person_entfernen(conn, args["mietverhaeltnis_id"], args["person_id"], args["grund"], wer=w)
     if name == "mietanpassung_neu":
         r = stammdaten.mietanpassung_neu(conn, args["mietverhaeltnis_id"], _ohne(args, "mietverhaeltnis_id"), wer=w)
         return {"ok": True, "id": args["mietverhaeltnis_id"], "sollstellungen": r}
@@ -362,6 +403,7 @@ def _schreiben(name, args, conn):
         r = core.sollstellungen_erzeugen(conn, args["mietverhaeltnis_id"], bis=args.get("bis"), wer=w)
         return {"ok": True, "id": args["mietverhaeltnis_id"], "sollstellungen": r}
     if name == "eintrag_aendern":
+        _grund(args)
         r = vorgaenge.eintrag_aendern(conn, args["id"], _ohne(args, "id"), wer=w)
         return _ok(r, vorgang_id=r["vorgang_id"])
     if name == "anhang_loeschen":
@@ -380,9 +422,11 @@ def _schreiben(name, args, conn):
         r = core.storno(conn, args["id"], args["grund"], wer=w, datum=args.get("datum"))
         return {"ok": True, "id": args["id"], "storno_id": r["storno"]["id"]}
     if name == "zuordnung_setzen":
-        core.zuordnen(conn, args["zahlung_id"], args["zuordnungen"], wer=w)
+        _grund(args)
+        core.zuordnen(conn, args["zahlung_id"], args["zuordnungen"], wer=w, grund=args.get("grund"))
         return {"ok": True, "id": args["zahlung_id"], "zuordnungen": len(args["zuordnungen"])}
     if name == "vorgang_status_setzen":
+        _grund(args)
         r = vorgaenge.aendern(conn, args["id"], {"status": args["status"]}, wer=w, grund=args.get("grund"))
         return _ok(r, nummer=r["nummer"], status=r["status"])
     if name == "faelligkeitstag_setzen":
@@ -398,12 +442,14 @@ def _schreiben_p5(name, args, conn):
         extra = {k: r[k] for k in ("sollstellungen", "sollstellungen_fehler") if k in r}
         return _ok(r, art=r["art"], mietanpassung_id=r["mietanpassung_id"], **extra)
     if name == "ereignis_aendern":
+        _grund(args)
         return _ok(ereignisse.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
     if name == "ereignis_loeschen":
         return ereignisse.loeschen(conn, args["id"], args["grund"], wer=w)
     if name == "zaehler_neu":
         return _ok(zaehler.zaehler_anlegen(conn, args, wer=w))
     if name == "zaehler_aendern":
+        _grund(args)
         return _ok(zaehler.zaehler_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
     if name == "zaehler_loeschen":
         return zaehler.zaehler_loeschen(conn, args["id"], args["grund"], wer=w)
@@ -411,6 +457,7 @@ def _schreiben_p5(name, args, conn):
         r = zaehler.stand_anlegen(conn, args, wer=w)
         return _ok(r, verbrauch=r["verbrauch"])
     if name == "zaehlerstand_aendern":
+        _grund(args)
         r = zaehler.stand_aendern(conn, args["id"], _ohne(args, "id"), wer=w)
         return _ok(r, verbrauch=r["verbrauch"])
     if name == "zaehlerstand_loeschen":
@@ -418,9 +465,17 @@ def _schreiben_p5(name, args, conn):
     if name == "vertrag_neu":
         return _ok(vertraege.anlegen(conn, args, wer=w))
     if name == "vertrag_aendern":
+        _grund(args)
         return _ok(vertraege.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
     if name == "vertrag_loeschen":
         return vertraege.loeschen(conn, args["id"], args["grund"], wer=w)
+    loesch_tools = {"kontakt_loeschen": "kontakt", "objekt_loeschen": "objekt",
+                    "mietverhaeltnis_loeschen": "mietverhaeltnis", "mietanpassung_loeschen": "mietanpassung",
+                    "sollstellung_loeschen": "sollstellung", "vorgang_loeschen": "vorgang",
+                    "eintrag_loeschen": "eintrag", "zahlung_loeschen": "zahlung"}
+    if name in loesch_tools:
+        from . import loeschen
+        return loeschen.loeschen(conn, loesch_tools[name], args["id"], args["grund"], wer=w)
     raise LookupError("Unbekanntes Werkzeug")
 
 
