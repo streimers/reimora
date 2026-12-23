@@ -101,7 +101,7 @@ async function viewTickets() {
       api(`/vorgaenge?${alle ? "" : "offen=true&"}${kat ? "kategorie=" + encodeURIComponent(kat) + "&" : ""}${tag ? "tag=" + encodeURIComponent(tag) + "&" : ""}${suchtext ? "q=" + encodeURIComponent(suchtext) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`)]);
     const qf = h("input", { type: "search", class: "breit", placeholder: "In Tickets und Einträgen suchen …", value: suchtext, autocomplete: "off" });
     box.replaceChildren(
-      h("details", { class: "ticket-create", open: neu || (!liste.length && !suchtext && !alle) }, h("summary", {}, icon("plus"), h("span", {}, "Ticket erfassen")), ticketForm(o, kontakte, q.get("kontakt_id") || "")),
+      h("details", { class: "ticket-create", open: neu || (!liste.length && !suchtext && !alle) }, h("summary", {}, icon("plus"), h("span", {}, "Neues Ticket als Formular")), ticketForm(o, kontakte, q.get("kontakt_id") || "")),
       h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); go({ q: qf.value.trim() }); } }, qf, h("button", { type: "submit", class: "sek" }, icon("suche"), "Suchen")),
       h("div", { class: "ticket-filters" },
         h("select", { onchange: (e) => go({ alle: e.target.value }) }, opts([["", "offene"], ["1", "alle (auch erledigte)"]], alle ? "1" : "")),
@@ -167,7 +167,11 @@ async function viewTicket(id) {
 
 // ---------------------------------------------------------------- Neue Buchung (einzige Stelle: Ausgabe, Mieteingang, andere Einnahme)
 async function viewBuchungNeu(box, schliessen, wiederholen) {
-  await guard(box, async () => {
+  const kopf = h("div", { class: "booking-panel-head" }, h("div", {}, h("p", { class: "eyebrow" }, "ERFASSEN"), h("h2", { id: "buchungs-dialog-titel" }, wiederholen ? "Buchung wiederholen" : "Neue Buchung")),
+    h("button", { type: "button", class: "close-panel", "aria-label": "Buchungsformular schließen", onclick: schliessen }, icon("close")));
+  const inhalt = h("div", { class: "booking-form-body" }, h("p", { class: "muted" }, "Formulardaten werden geladen …"));
+  box.replaceChildren(kopf, inhalt);
+  await guard(inhalt, async () => {
     const [mvs, tickets, vs] = await Promise.all([api("/mietverhaeltnisse"), api("/vorgaenge?offen=true"), api("/zahlungen/vorschlaege")]);
     const ergebnis = h("div");
     const typ = h("select", {}, opts([["ausgabe", "Ausgabe"], ["mieteingang", "Mieteingang"], ["einnahme", "Andere Einnahme"]], mvs.length && hashQuery().get("typ") === "miete" ? "mieteingang" : "ausgabe"));
@@ -260,10 +264,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       vorlage.replaceChildren(`Vorbelegt aus „${quelle.verwendung || quelle.kategorie}“. Datum und Zahlungsstatus bitte prüfen.`);
     }
     zeige();
-    box.replaceChildren(
-      h("div", { class: "booking-panel-head" }, h("div", {}, h("p", { class: "eyebrow" }, "ERFASSEN"), h("h2", { id: "buchungs-dialog-titel" }, wiederholen ? "Buchung wiederholen" : "Neue Buchung")),
-        h("button", { type: "button", class: "close-panel", "aria-label": "Buchungsformular schließen", onclick: schliessen }, icon("close"))),
-      h("div", { class: "booking-form-body" }, h("div", { class: "row" }, fld("Art der Buchung", typ)), lists, ...Object.values(formen), ergebnis));
+    inhalt.replaceChildren(h("div", { class: "row booking-form-row" }, fld("Art der Buchung", typ)), lists, ...Object.values(formen), ergebnis);
   });
 }
 

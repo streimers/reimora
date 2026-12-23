@@ -315,7 +315,7 @@ async function viewBuchungen(oeffnen = false) {
         if (e.key !== "Tab") return;
         const ziel = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter((el) => !el.hidden && el.getClientRects().length);
         if (!ziel.length) { e.preventDefault(); panel.focus(); return; }
-        if (e.shiftKey && document.activeElement === ziel[0]) { e.preventDefault(); ziel[ziel.length - 1].focus(); }
+        if (e.shiftKey && (document.activeElement === panel || document.activeElement === ziel[0])) { e.preventDefault(); ziel[ziel.length - 1].focus(); }
         else if (!e.shiftKey && document.activeElement === ziel[ziel.length - 1]) { e.preventDefault(); ziel[0].focus(); }
       });
       await viewBuchungNeu(panel, schliessen, q.get("wiederholen"));
