@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360">
+  <g transform="translate(96.4,64.8) scale(0.45)">
+    <rect width="512" height="512" rx="108" fill="#132A2E"/>
+  <polygon points="141.75,126 193.75,92 193.75,118 141.75,152" fill="#FFFFFF"/>
+  <polygon points="141.75,242 193.75,208 193.75,424 141.75,424" fill="#FFFFFF"/>
+  <polygon points="109.25,188.4 129.25,175.2 129.25,235.2 109.25,248.4" fill="#2EC4B6"/>
+  <path d="M 141.75,167 L 255.75,92 L 369.75,168 C 415.75,199 415.75,263 369.75,294 L 255.75,370 L 207.75,338 L 207.75,278 L 255.75,310 L 331.75,259 C 353.75,244 353.75,218 331.75,203 L 255.75,152 L 141.75,227 Z" fill="#2EC4B6"/>
+  <polygon points="267.75,378 312.75,348 404.25,409 404.25,424 336.75,424" fill="#FFFFFF"/>
+  </g>
+  <text x="354.8" y="216" font-family="&#39;DejaVu Sans&#39;, Arial, Helvetica, sans-serif" font-size="100" font-weight="700" letter-spacing="-2" fill="#132A2E">Reimora</text>
+</svg>

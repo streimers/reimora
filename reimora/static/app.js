@@ -44,7 +44,7 @@ function showLogin() {
     e.preventDefault();
     try { await api("/login", { json: { passwort: pw.value } }); location.hash = "#/dashboard"; start(); }
     catch (err) { meldung(out, err.message); }
-  } }, h("h1", {}, "Reimora"), pw, h("button", { type: "submit" }, "Anmelden"), out);
+  } }, h("h1", {}, h("img", { class: "login-logo", src: "/logo-light.svg", alt: "Reimora", width: 250, height: 100 })), pw, h("button", { type: "submit" }, "Anmelden"), out);
   document.body.classList.remove("menu-offen", "hat-unter");
   $app.replaceChildren(form);
   pw.focus();
@@ -60,7 +60,7 @@ function rahmen(bereich, inhalt, titel, datenSeite) {
   const link = ([id, t, ic]) => h("a", { href: "#/" + id, class: id === bereich ? "aktiv" : "", onclick: zu }, h("span", { class: "ic" }, ic), t);
   const kopf = h("header", { class: "kopf" },
     h("button", { class: "menu-btn", type: "button", "aria-label": "Menü", onclick: () => document.body.classList.toggle("menu-offen") }, "☰"),
-    h("a", { class: "logo", href: "#/dashboard", onclick: zu }, "Reimora"), h("span", { class: "titel" }, titel || ""));
+    h("a", { class: "logo", href: "#/dashboard", onclick: zu }, h("img", { class: "mark", src: "/logo-mark.svg", alt: "", width: 21, height: 22 }), "Reimora"), h("span", { class: "titel" }, titel || ""));
   const seite = h("nav", { class: "seite" }, BEREICHE.map(link), h("div", { class: "trenner" }), BEREICHE_UNTEN.map(link));
   const unter = datenSeite ? h("nav", { class: "unter" }, DATEN_SEITEN.map(([id, t]) => h("a", { href: "#/daten/" + id, class: id === datenSeite ? "aktiv" : "" }, t))) : null;
   document.body.classList.remove("menu-offen");
