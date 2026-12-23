@@ -9,8 +9,10 @@ async function betriebBanner() {
     if (!s.fehler.length) return;
     const main = document.querySelector("main");
     if (!main) return;
-    main.prepend(h("a", { class: "err betriebsfehler", href: "#/admin" },
-      "⚠ Betrieb: ", s.fehler.map((f) => `${({ dump: "Dump", export: "Export" })[f.lauf] || f.lauf} fehlgeschlagen (${fmtZeit(f.zeit)}): ${f.meldung}`).join(" · ")));
+    const hinweis = h("a", { class: "err betriebsfehler", href: "#/admin", role: "alert" },
+      "Betrieb: ", s.fehler.map((f) => `${({ dump: "Dump", export: "Export" })[f.lauf] || f.lauf} fehlgeschlagen (${fmtZeit(f.zeit)}): ${f.meldung}`).join(" · "));
+    const titel = main.querySelector(".titleRow");
+    if (titel) titel.after(hinweis); else main.prepend(hinweis);
   } catch (e) { /* Banner darf nie stören */ }
 }
 const fmtZeit = (z) => z ? `${fmtD(z.slice(0, 10))} ${z.slice(11, 16)}` : "";
@@ -18,7 +20,7 @@ const fmtGroesse = (b) => b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", "
 
 // ---------------------------------------------------------------- Admin
 async function viewAdmin() {
-  const box = h("div"); rahmen("admin", box, "Admin");
+  const box = h("div"); rahmen("admin", box, "Admin", null, null, "Betrieb, Exporte und Sicherungen");
   const msg = h("div");
   const neu = () => viewAdmin();
   await guard(box, async () => {
@@ -95,10 +97,10 @@ async function viewAdmin() {
       h("button", { class: "sek", onclick: async () => { try { await api("/einstellungen/faelligkeitstag", { method: "PUT", json: { faelligkeitstag: +ftag.value } }); meldung(msg, "Gespeichert (gilt für neue Mietverhältnisse).", "ok"); } catch (e) { meldung(msg, e.message); } } }, "speichern"));
 
     box.replaceChildren(msg,
-      h("h2", {}, "Betrieb"), h("div", { class: "liste" }, ["dump", "export"].map(lauf)),
-      h("h2", {}, "Exporte"), exportBlock,
-      h("h2", {}, "Dump (Datenbank-Sicherung)"), dumpBlock,
-      h("h2", {}, "Einstellungen"), einstellungen,
+      h("section", { class: "admin-section" }, h("h2", {}, "Betrieb"), h("div", { class: "liste" }, ["dump", "export"].map(lauf))),
+      h("section", { class: "admin-section" }, h("h2", {}, "Exporte"), exportBlock),
+      h("section", { class: "admin-section" }, h("h2", {}, "Dump (Datenbank-Sicherung)"), dumpBlock),
+      h("section", { class: "admin-section" }, h("h2", {}, "Einstellungen"), einstellungen),
       h("p", { class: "muted" }, "Passwort und MCP-Token stehen in den Add-on-Optionen (Home Assistant), nicht in der App."));
   });
 }

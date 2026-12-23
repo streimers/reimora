@@ -18,7 +18,7 @@ const DATEN_TITEL = { mietverhaeltnisse: "Mietverhältnisse", objekte: "Objekte"
 
 async function viewDaten(seite) {
   if (!DATEN_TITEL[seite]) { location.replace("#/daten/mietverhaeltnisse"); return; }
-  const box = h("div"); rahmen("daten", box, DATEN_TITEL[seite], seite);
+  const box = h("div"); rahmen("daten", box, DATEN_TITEL[seite], seite, null, "Stammdaten der Vermietung");
   await guard(box, async () => {
     if (seite === "mietverhaeltnisse") return datenMietverhaeltnisse(box);
     if (seite === "objekte") return datenObjekte(box);
@@ -37,7 +37,7 @@ async function datenMietverhaeltnisse(box) {
     h("div", { class: "s" }, `${m.objekt} · ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""} · ${m.personen.length} Personen`),
     h("div", { class: "b" }, h("span", { class: "tag" + (aktiv(m) ? " blau" : "") }, aktiv(m) ? "aktiv" : m.beginn > heute ? "künftig" : "beendet")));
   box.replaceChildren(msg,
-    h("details", { open: !mvs.length }, h("summary", {}, "+ Neues Mietverhältnis"),
+    h("details", { open: !mvs.length }, h("summary", {}, icon("plus"), h("span", {}, "Neues Mietverhältnis")),
       objekte.length && kontakte.length ? mvForm(kontakte, objekte, msg) : h("p", { class: "muted" }, "Zuerst ein Objekt und mindestens einen Kontakt (Rolle Mieter) anlegen.")),
     filterListe(mvs, zeile, (m) => [m.mieter, ...m.mieter_namen, m.objekt, ...m.personen.map((p) => p.name), m.beginn, m.ende, m.notiz].filter(Boolean).join(" "), "Keine Mietverhältnisse."));
 }
@@ -61,7 +61,7 @@ async function datenObjekte(box) {
   } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, "Objekt anlegen")), msg);
   const zeile = (o) => h("a", { class: "item mit-av", href: "#/objekt/" + o.id }, avatar(o.bezeichnung), h("div", { class: "t" }, o.bezeichnung),
     h("div", { class: "s" }, [o.einheit, o.adresse, o.stellplatz && "Stellplatz " + o.stellplatz, o.keller && "Keller " + o.keller].filter(Boolean).join(" · ")), h("div", { class: "b" }, h("span", { class: "tag" }, o.typ)));
-  box.replaceChildren(h("details", { open: !objekte.length }, h("summary", {}, "+ Neues Objekt"), form),
+  box.replaceChildren(h("details", { open: !objekte.length }, h("summary", {}, icon("plus"), h("span", {}, "Neues Objekt")), form),
     filterListe(objekte, zeile, (o) => [o.bezeichnung, o.einheit, o.adresse, o.stellplatz, o.keller, o.notiz, o.typ].filter(Boolean).join(" "), "Keine Objekte."));
 }
 
@@ -90,7 +90,7 @@ async function viewObjekt(id) {
 function ticketListe(tickets, neuLink) {
   return h("div", {}, tickets.length ? h("div", { class: "liste" }, tickets.map((t) => h("a", { class: "item", href: "#/ticket/" + t.id },
     h("div", { class: "t" }, [h("span", { class: "muted" }, t.nummer + " "), t.titel]), h("div", { class: "s" }, [h("span", { class: "tag" }, t.status), t.frist ? `Frist ${fmtD(t.frist)}` : null])))) : h("p", { class: "muted" }, "Keine."),
-    h("p", {}, h("a", { href: neuLink }, "+ neues Ticket")));
+    h("p", {}, h("a", { href: neuLink, class: "text-action" }, icon("plus"), "Ticket erfassen")));
 }
 
 // ---------------------------------------------------------------- Kontakte / Handwerker
@@ -123,7 +123,7 @@ async function datenKontakte(box, nurHandwerker) {
     rolle.addEventListener("change", baue); baue();
     liste = h("div", {}, h("div", { class: "row" }, rolle), platz);
   }
-  box.replaceChildren(h("details", { open: !daten.length }, h("summary", {}, nurHandwerker ? "+ Neuer Handwerker" : "+ Neuer Kontakt"), form), liste);
+  box.replaceChildren(h("details", { open: !daten.length }, h("summary", {}, icon("plus"), h("span", {}, nurHandwerker ? "Neuer Handwerker" : "Neuer Kontakt")), form), liste);
 }
 
 async function viewKontakt(id) {
@@ -153,18 +153,18 @@ function mvForm(kontakte, objekte, msg) {
   const gm = h("input", { inputmode: "decimal", placeholder: "Grundmiete" }), sp = h("input", { inputmode: "decimal", placeholder: "Stellplatz" }), ku = h("input", { inputmode: "decimal", placeholder: "Küche" }),
     nk = h("input", { inputmode: "decimal", placeholder: "Nebenkosten-VZ" }), ka = h("input", { inputmode: "decimal", placeholder: "Kaution" });
   const mieterBox = h("div", { class: "voll" }), mitBox = h("div", { class: "voll" });
-  const addMieter = () => mieterBox.append(h("div", { class: "row mieter" }, h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Kontakt wählen –")), h("button", { type: "button", class: "sek", onclick: (e) => e.target.closest(".row").remove() }, "✕")));
-  const addMit = () => mitBox.append(h("div", { class: "row mit" }, h("input", { placeholder: "Name", class: "n" }), h("input", { placeholder: "Verhältnis (Partner, Kind …)", class: "v" }), h("button", { type: "button", class: "sek", onclick: (e) => e.target.closest(".row").remove() }, "✕")));
+  const addMieter = () => mieterBox.append(h("div", { class: "row mieter" }, h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Kontakt wählen –")), h("button", { type: "button", class: "sek", "aria-label": "Mieter entfernen", onclick: (e) => e.target.closest(".row").remove() }, icon("close"))));
+  const addMit = () => mitBox.append(h("div", { class: "row mit" }, h("input", { placeholder: "Name", class: "n" }), h("input", { placeholder: "Verhältnis (Partner, Kind …)", class: "v" }), h("button", { type: "button", class: "sek", "aria-label": "Mitbewohner entfernen", onclick: (e) => e.target.closest(".row").remove() }, icon("close"))));
   addMieter();
   return h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     const mieter = [...mieterBox.querySelectorAll(".mieter select")].filter((s) => s.value).map((s) => ({ kontakt_id: +s.value }));
     const mitbewohner = [...mitBox.querySelectorAll(".mit")].map((r) => ({ name: r.querySelector(".n").value, verhaeltnis: r.querySelector(".v").value })).filter((m) => m.name || m.verhaeltnis);
-    try { const m = await api("/mietverhaeltnisse", { json: { objekt_id: +obj.value, beginn: beginn.value, ende: ende.value, grundmiete: gm.value, stellplatz: sp.value, kueche: ku.value, nebenkosten_vz: nk.value, kaution: ka.value, mieter, mitbewohner } }); location.hash = "#/mietverhaeltnis/" + m.id; }
+    try { const m = await api("/mietverhaeltnisse", { json: { objekt_id: +obj.value, beginn: beginn.value, ende: ende.value, grundmiete: gm.value, stellplatz: sp.value, kueche: ku.value, nebenkosten_vz: nk.value, kaution: ka.value, mieter, mitbewohner } }); objektLabelPromise = null; location.hash = "#/mietverhaeltnis/" + m.id; }
     catch (err) { meldung(msg, err.message); }
   } }, fld("Objekt", obj, "voll"), fld("Beginn", beginn), fld("Ende (optional)", ende), fld("Grundmiete €", gm), fld("Stellplatz €", sp), fld("Küche €", ku), fld("Nebenkosten-VZ €", nk), fld("Kaution €", ka),
-    h("div", { class: "voll" }, h("strong", {}, "Mieter"), " (gleichberechtigt, je ein Kontakt) ", h("button", { type: "button", class: "sek", onclick: addMieter }, "+ Mieter"), mieterBox),
-    h("div", { class: "voll" }, h("strong", {}, "Mitbewohner"), " (Name + Verhältnis, kein Kontakt nötig) ", h("button", { type: "button", class: "sek", onclick: addMit }, "+ Mitbewohner"), mitBox),
+    h("div", { class: "voll" }, h("strong", {}, "Mieter"), " (gleichberechtigt, je ein Kontakt) ", h("button", { type: "button", class: "sek", onclick: addMieter }, icon("plus"), "Mieter hinzufügen"), mieterBox),
+    h("div", { class: "voll" }, h("strong", {}, "Mitbewohner"), " (Name + Verhältnis, kein Kontakt nötig) ", h("button", { type: "button", class: "sek", onclick: addMit }, icon("plus"), "Mitbewohner hinzufügen"), mitBox),
     h("div", { class: "voll" }, h("button", { type: "submit" }, "Mietverhältnis anlegen")));
 }
 

@@ -10,11 +10,13 @@ Element.prototype.replaceChildren = function (...kids) {
   return _replaceChildren.apply(this, kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
 };
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_TAGS = new Set(["svg", "path", "rect", "ellipse", "circle", "polygon"]);
 function h(tag, attrs, ...kids) {
-  const e = document.createElement(tag);
+  const e = SVG_TAGS.has(tag) ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === "class") e.className = v;
+    if (k === "class") e.setAttribute("class", v);
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (k === "value") e.value = v;
     else e.setAttribute(k, v === true ? "" : v);
@@ -44,44 +46,129 @@ function showLogin() {
     e.preventDefault();
     try { await api("/login", { json: { passwort: pw.value } }); location.hash = "#/dashboard"; start(); }
     catch (err) { meldung(out, err.message); }
-  } }, h("h1", {}, h("img", { class: "login-logo", src: "/logo-light.svg", alt: "Reimora", width: 250, height: 100 })), pw, h("button", { type: "submit" }, "Anmelden"), out);
-  document.body.classList.remove("menu-offen", "hat-unter");
+  } }, h("h1", { class: "login-brand" }, logoMark("login-mark"), h("span", {}, h("strong", {}, "Reimora"), h("small", {}, "Vermietung"))), pw, h("button", { type: "submit" }, "Anmelden"), out);
+  document.body.classList.remove("menu-offen", "hat-unter", "dialog-open");
   $app.replaceChildren(form);
   pw.focus();
 }
 
-// ---------------------------------------------------------------- Rahmen (Seitenliste / Schublade, Logo → Dashboard, Unterseiten-Leiste)
-const BEREICHE = [["dashboard", "Dashboard", "▦"], ["tickets", "Tickets", "✎"], ["buchungen", "Buchungen", "€"], ["auswertungen", "Auswertungen", "▤"], ["daten", "Daten", "⛁"]];
-const BEREICHE_UNTEN = [["suche", "Suche", "⌕"], ["admin", "Admin", "⚙"]];
+// ---------------------------------------------------------------- Icons und Split-Board-Rahmen
+const ICONS = {
+  dashboard: [["rect", { x: 3, y: 3, width: 7, height: 9, rx: 1.5 }], ["rect", { x: 14, y: 3, width: 7, height: 5, rx: 1.5 }], ["rect", { x: 14, y: 12, width: 7, height: 9, rx: 1.5 }], ["rect", { x: 3, y: 16, width: 7, height: 5, rx: 1.5 }]],
+  tickets: [["path", { d: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4V5z" }]],
+  buchungen: [["path", { d: "M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21V3z" }], ["path", { d: "M9 8h6M9 12h6" }]],
+  auswertungen: [["path", { d: "M4 20V10M10 20V4M16 20v-7M22 20H2" }]],
+  daten: [["ellipse", { cx: 12, cy: 5, rx: 8, ry: 3 }], ["path", { d: "M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }]],
+  suche: [["circle", { cx: 11, cy: 11, r: 7 }], ["path", { d: "m20 20-3.5-3.5" }]],
+  admin: [["circle", { cx: 12, cy: 12, r: 3 }], ["path", { d: "M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" }]],
+  sun: [["circle", { cx: 12, cy: 12, r: 4 }], ["path", { d: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" }]],
+  moon: [["path", { d: "M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z" }]],
+  plus: [["path", { d: "M12 5v14M5 12h14" }]],
+  close: [["path", { d: "m6 6 12 12M18 6 6 18" }]],
+  again: [["path", { d: "M3 12a9 9 0 1 0 3-6.7L3 8" }], ["path", { d: "M3 3v5h5" }]],
+  trend: [["path", { d: "M3 17l6-6 4 4 8-8" }], ["path", { d: "M14 7h7v7" }]],
+  card: [["rect", { x: 3, y: 5, width: 18, height: 14, rx: 2 }], ["path", { d: "M3 10h18" }]],
+  tool: [["path", { d: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.1-.7-.7-2.1 2.4-2.8z" }]],
+  paperclip: [["path", { d: "m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.9-9.9a4 4 0 0 1 5.66 5.66l-9.9 9.9a2 2 0 0 1-2.83-2.83l9.2-9.19" }]],
+  trash: [["path", { d: "M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" }]],
+  check: [["path", { d: "m5 12 4 4L19 6" }]],
+};
+function icon(name, cls = "") {
+  const svg = h("svg", { class: cls, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "aria-hidden": "true", focusable: "false" });
+  svg.replaceChildren(...(ICONS[name] || []).map(([tag, attrs]) => h(tag, attrs)));
+  return svg;
+}
+function logoMark(cls = "logoMark") {
+  return h("svg", { class: cls, viewBox: "99 82 328 352", "aria-hidden": "true", focusable: "false" },
+    h("polygon", { points: "141.75,126 193.75,92 193.75,118 141.75,152", fill: "var(--logo-light)" }),
+    h("polygon", { points: "141.75,242 193.75,208 193.75,424 141.75,424", fill: "var(--logo-light)" }),
+    h("polygon", { points: "109.25,188.4 129.25,175.2 129.25,235.2 109.25,248.4", fill: "var(--accent)" }),
+    h("path", { d: "M 141.75,167 L 255.75,92 L 369.75,168 C 415.75,199 415.75,263 369.75,294 L 255.75,370 L 207.75,338 L 207.75,278 L 255.75,310 L 331.75,259 C 353.75,244 353.75,218 331.75,203 L 255.75,152 L 141.75,227 Z", fill: "var(--accent)" }),
+    h("polygon", { points: "267.75,378 312.75,348 404.25,409 404.25,424 336.75,424", fill: "var(--logo-light)" }));
+}
+const BEREICHE = [["dashboard", "Dashboard", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertungen", "auswertungen"], ["daten", "Daten", "daten"]];
 const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse"], ["objekte", "Objekte"], ["kontakte", "Kontakte"], ["handwerker", "Handwerker"]];
-
-function rahmen(bereich, inhalt, titel, datenSeite) {
-  const zu = () => document.body.classList.remove("menu-offen");
-  const link = ([id, t, ic]) => h("a", { href: "#/" + id, class: id === bereich ? "aktiv" : "", onclick: zu }, h("span", { class: "ic" }, ic), t);
-  const kopf = h("header", { class: "kopf" },
-    h("button", { class: "menu-btn", type: "button", "aria-label": "Menü", onclick: () => document.body.classList.toggle("menu-offen") }, "☰"),
-    h("a", { class: "logo", href: "#/dashboard", onclick: zu }, h("img", { class: "mark", src: "/logo-mark.svg", alt: "", width: 21, height: 22 }), "Reimora"), h("span", { class: "titel" }, titel || ""));
-  const seite = h("nav", { class: "seite" }, BEREICHE.map(link), h("div", { class: "trenner" }), BEREICHE_UNTEN.map(link));
-  const unter = datenSeite ? h("nav", { class: "unter" }, DATEN_SEITEN.map(([id, t]) => h("a", { href: "#/daten/" + id, class: id === datenSeite ? "aktiv" : "" }, t))) : null;
-  document.body.classList.remove("menu-offen");
-  document.body.classList.toggle("hat-unter", !!unter);
-  $app.replaceChildren(kopf, h("div", { class: "rahmen" }, seite, h("div", { class: "schatten", onclick: zu }), h("main", {}, inhalt)), unter);
+let objektLabelPromise = null;
+async function objektLabel() {
+  if (!objektLabelPromise) objektLabelPromise = Promise.all([api("/mietverhaeltnisse"), api("/objekte")]).then(([mvs, objekte]) => {
+    const heute = lokalHeute();
+    const aktiv = mvs.find((m) => m.beginn <= heute && (!m.ende || m.ende >= heute));
+    const naechstes = mvs.find((m) => m.beginn > heute);
+    const mv = aktiv || naechstes || mvs[0];
+    if (!mv) return "Vermietung";
+    const objekt = objekte.find((o) => o.id === mv.objekt_id);
+    return `${objekt?.typ === "vermietet" ? "WOHNUNG" : "OBJEKT"} · ${objekt?.bezeichnung || mv.objekt}`;
+  }).catch(() => "Vermietung");
+  return objektLabelPromise;
+}
+function aktualisiereThemeKnopf() {
+  const dunkel = document.documentElement.dataset.theme === "dark";
+  document.querySelectorAll("[data-theme-toggle]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(dunkel));
+    b.setAttribute("aria-label", dunkel ? "Zum Tag-Thema wechseln" : "Zum Nacht-Thema wechseln");
+  });
+}
+function themeWechseln() {
+  const dunkel = document.documentElement.dataset.theme !== "dark";
+  document.documentElement.dataset.theme = dunkel ? "dark" : "light";
+  localStorage.setItem("reimora-theme", dunkel ? "dark" : "light");
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = dunkel ? "#0f1413" : "#1d2423";
+  aktualisiereThemeKnopf();
+}
+function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null) {
+  const aktuell = (id) => bereich === id;
+  const navLink = ([id, name, ico]) => h("a", {
+    href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id,
+    class: aktuell(id) ? "active" : "",
+    "aria-current": (aktuell(id) && !datenSeite) ? "page" : null,
+  }, icon(ico), h("span", {}, name));
+  const objekt = h("div", { class: "obj" }, "Vermietung");
+  objektLabel().then((label) => { if (objekt.isConnected) objekt.textContent = label; });
+  const themeDesktop = h("button", { class: "themeSwitch", type: "button", "data-theme-toggle": "", "aria-pressed": "false", onclick: themeWechseln },
+    h("span", {}, icon("sun"), "Darstellung"),
+    h("span", { class: "themePill", "aria-hidden": "true" }, h("i", {}, icon("sun")), h("i", {}, icon("moon"))));
+  const nav = h("nav", { class: "nav", "aria-label": "Hauptnavigation" },
+    BEREICHE.map(navLink),
+    h("div", { class: "sub" }, DATEN_SEITEN.map(([id, name]) => h("a", {
+      href: "#/daten/" + id,
+      class: datenSeite === id ? "active" : "",
+      "aria-current": datenSeite === id ? "page" : null,
+    }, name))));
+  const sidebar = h("aside", { class: "side" },
+    h("a", { class: "logoRow", href: "#/dashboard", "aria-label": "Reimora Startseite" },
+      logoMark(), h("span", { class: "brand" }, h("span", {}, "Reimora"), h("small", {}, objekt))),
+    nav,
+    h("div", { class: "sideFoot" }, themeDesktop,
+      h("a", { href: "#/suche", class: aktuell("suche") ? "active" : "", "aria-current": aktuell("suche") ? "page" : null }, icon("suche"), "Suche"),
+      h("a", { href: "#/admin", class: aktuell("admin") ? "active" : "", "aria-current": aktuell("admin") ? "page" : null }, icon("admin"), "Admin"),
+      h("div", { class: "user" }, h("span", { class: "avatar" }, "S"), h("span", {}, h("b", {}, "Sören Reimers"), h("small", {}, "Vermieter")))));
+  const mobileHead = h("header", { class: "mHead" }, logoMark(), h("b", {}, "Reimora", h("span", {}, ".")),
+    h("button", { class: "mobileTheme", type: "button", "data-theme-toggle": "", "aria-pressed": "false", onclick: themeWechseln }, icon("sun"), icon("moon")));
+  const main = h("main", { class: "main" }, mobileHead,
+    h("header", { class: "titleRow" }, h("div", { class: "title-group" }, h("h1", { class: "page-title" }, titel || "Reimora"), meta ? h("p", { class: "page-date" }, meta) : null), aktion), inhalt);
+  const tabbar = h("nav", { class: "tabbar", "aria-label": "Mobilnavigation" },
+    [["dashboard", "Start", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertung", "auswertungen"], ["daten", "Daten", "daten"]].map(([id, name, ico]) =>
+      h("a", { href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id, class: aktuell(id) ? "active" : "", "aria-current": (aktuell(id) && !datenSeite) ? "page" : null }, icon(ico), h("span", {}, name))));
+  const fab = h("a", { class: "fab", href: "#/buchungen/neu", "aria-label": "Buchung erfassen" }, icon("plus"));
+  $app.querySelectorAll("[inert]").forEach((el) => el.removeAttribute("inert"));
+  document.body.classList.remove("menu-offen", "dialog-open");
+  $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar, fab);
+  aktualisiereThemeKnopf();
   window.scrollTo(0, 0);
-  if (typeof betriebBanner === "function") betriebBanner();      // roter Hinweis bei fehlgeschlagenem Dump/Export (p3.js)
+  if (typeof betriebBanner === "function") betriebBanner();
 }
 
 function hashQuery() { return new URLSearchParams((location.hash.split("?")[1] || "")); }
 function hashPath() { return (location.hash.slice(2).split("?")[0] || "dashboard").split("/"); }
 
-function karte(label, wert, warn) { return h("div", { class: "card" + (warn ? " warn" : "") }, h("div", { class: "l" }, label), h("div", { class: "v" }, wert + " €")); }
-
-function lageKarten(w, mehr) {
-  const a = w.anzeige;
-  return h("div", { class: "cards" },
-    karte("bezahlt", a.bezahlt), karte("noch offen", a.offen, w.offen_cent > 0), karte("AfA Basis (inkl. offener Raten)", a.afa_wohnung_leitwert), karte("davon bezahlt", a.afa_wohnung_davon_bezahlt),
-    karte("Finanzierung", a.finanzierung), karte("Sofort", a.sofort), karte("Zinsen", a.zinsen), karte("Kredit Rest", a.kredit_rest), karte("Eigenkapital", a.eigenkapital),
-    mehr ? [karte("Gesamtkosten", a.gesamt), karte("AfA Küche (inkl. offener Raten)", a.afa_kueche_leitwert), karte("Tilgung", a.tilgung), karte("Rücklage", a.ruecklage)] : null);
+function zahlenZelle(label, wert, detail, punkt = "", warnung = false) {
+  return h("div", { class: "number-cell" },
+    h("div", { class: "number-label" }, punkt ? h("span", { class: "dot" + (punkt === "open" ? " open" : "") }) : null, label),
+    h("strong", { class: warnung ? "warn" : "" }, wert), h("small", {}, detail));
 }
+
+function zahlenReihe(...zellen) { return h("div", { class: "open-numbers" }, zellen); }
 
 function mieterKarte(m) {
   const rs = m.warnung_cent > 0 ? `Rückstand ${m.warnung} € (mahnreif)` : m.rueckstand_cent > 0 ? `fällig ${m.rueckstand} € (Warnung ab 15.)` : "kein Rückstand";
@@ -99,12 +186,22 @@ function ticketBlock(f) {
 
 // ---------------------------------------------------------------- Dashboard
 async function viewDashboard() {
-  const box = h("div"); rahmen("dashboard", box, "Dashboard");
+  const box = h("div");
+  const heute = new Date();
+  const meta = `${heute.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} · ${heute.toLocaleDateString("de-DE", { month: "long" })}`;
+  const aktion = h("a", { class: "title-action", href: "#/buchungen/neu" }, icon("plus"), "Buchung erfassen");
+  rahmen("dashboard", box, "Dashboard", null, aktion, meta);
   await guard(box, async () => {
     const u = await api("/uebersicht"); state.jahre = u.jahre; state.jahr = u.jahr;
+    const offeneZahlungen = await api(`/zahlungen?jahr=${u.jahr}&bezahlt=nein`);
+    const offen = offeneZahlungen.filter((x) => x.status === "aktiv" && x.bezahlt === "nein" && !x.storno_von_id && !x.storniert_durch_id);
+    const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const aktiv = u.mietverhaeltnisse.filter((m) => m.aktiv);
     const kuenftig = u.mietverhaeltnisse.filter((m) => m.status === "künftig" || (!m.status && !m.aktiv && m.beginn > u.heute));
-    box.replaceChildren(h("h2", {}, `Lage ${u.jahr}`), lageKarten(u.werte),
+    box.replaceChildren(h("h2", {}, `Lage ${u.jahr}`), zahlenReihe(
+      zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt"),
+      zahlenZelle("Offen", u.werte.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", u.werte.offen_cent > 0),
+      zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr")),
       h("p", {}, h("a", { href: "#/auswertungen" }, "alle Auswertungen →")),
       h("h2", {}, "Aktueller Mieter"),
       aktiv.length ? aktiv.map(mieterKarte)
@@ -119,17 +216,27 @@ async function viewDashboard() {
 
 // ---------------------------------------------------------------- Auswertungen
 async function viewAuswertungen() {
-  const box = h("div"); rahmen("auswertungen", box, "Auswertungen");
+  const box = h("div"); rahmen("auswertungen", box, "Auswertungen", null, null, "Jahreswerte der Vermietung");
   await guard(box, async () => {
     const q = hashQuery();
     const u = await api("/uebersicht"); state.jahre = u.jahre;
     const jahr = +(q.get("jahr") || state.jahr || u.jahr);
-    const w = await api("/auswertung/" + jahr);
+    const [w, offeneZahlungen] = await Promise.all([api("/auswertung/" + jahr), api(`/zahlungen?jahr=${jahr}&bezahlt=nein`)]);
+    const offen = offeneZahlungen.filter((x) => x.status === "aktiv" && x.bezahlt === "nein" && !x.storno_von_id && !x.storniert_durch_id);
     const msg = h("div");
     const sel = h("select", { onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: j === jahr }, j)));
-    box.replaceChildren(h("div", { class: "row" }, h("h2", {}, "Jahr "), sel), lageKarten(w, true),
+    const werte = [["Gesamtkosten", w.anzeige.gesamt], ["AfA Basis (inkl. offener Raten)", w.anzeige.afa_wohnung_leitwert], ["davon bezahlt", w.anzeige.afa_wohnung_davon_bezahlt],
+      ["AfA Küche (inkl. offener Raten)", w.anzeige.afa_kueche_leitwert], ["Finanzierung", w.anzeige.finanzierung], ["Sofort", w.anzeige.sofort], ["Zinsen", w.anzeige.zinsen],
+      ["Kredit Rest", w.anzeige.kredit_rest], ["Eigenkapital", w.anzeige.eigenkapital], ["Tilgung", w.anzeige.tilgung], ["Rücklage", w.anzeige.ruecklage]];
+    box.replaceChildren(h("div", { class: "year-picker" }, h("label", {}, "Steuerjahr", sel)),
+      zahlenReihe(
+        zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`),
+        zahlenZelle("Offen", w.anzeige.offen + " €", `im Steuerjahr ${jahr}`, "open", w.offen_cent > 0),
+        zahlenZelle("Offene Posten", String(offen.length), "unbezahlt im Steuerjahr")),
       h("p", { class: "muted" }, `${w.anzahl_zeilen} Buchungszeilen im Jahr ${jahr}. AfA hängt an den Anschaffungskosten (inkl. offener Raten), „davon bezahlt“ ist der Zahlungsstand.`),
+      h("section", { class: "year-values-section" }, h("div", { class: "listHead" }, h("h2", {}, "Weitere Jahreswerte"), h("span", {}, String(jahr))),
+        h("dl", { class: "year-values" }, werte.flatMap(([name, betrag]) => [h("dt", {}, name), h("dd", {}, betrag + " €")]))),
       h("h2", {}, "Export"),
       h("div", { class: "row" },
         h("button", { onclick: async () => { try { const r = await api("/exporte/finanz", { json: {} }); msg.replaceChildren(h("div", { class: "ok" }, "Finanz-Export erstellt: ", h("a", { href: r.download }, r.datei))); } catch (e) { meldung(msg, e.message); } } }, "Finanz-Export (Excel)"),
@@ -155,42 +262,87 @@ function filterListe(daten, zeile, suchtext, leer, vorbelegt) {
 const KAT = ["Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage", "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten", "Darlehensrückfluss", "Reparatur", "Versicherung", "Sonstiges"];
 const STEUER = ["keine", "AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort"];
 
-async function viewBuchungen() {
-  const box = h("div"); rahmen("buchungen", box, "Buchungen");
+async function viewBuchungen(oeffnen = false) {
+  const box = h("div");
   const q = hashQuery();
+  const [, unterseite] = hashPath();
+  const panelOffen = oeffnen || unterseite === "neu" || q.get("neu") === "1";
+  document.body.classList.remove("dialog-open");
+  const heute = new Date();
+  const datumZeile = `${heute.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} · ${heute.toLocaleDateString("de-DE", { month: "long" })}`;
+  const aktion = h("a", { class: "title-action", href: "#/buchungen/neu" }, icon("plus"), "Buchung erfassen");
+  rahmen("buchungen", box, "Buchungen", null, aktion, datumZeile);
   await guard(box, async () => {
     const u = await api("/uebersicht"); state.jahre = u.jahre;
     const jahr = q.get("jahr") || String(state.jahr || u.jahr);
     const kat = q.get("kategorie") || "", st = q.get("steuerart") || "", aus = q.get("aus") === "1";
     const go = (p) => { const n = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, aus: aus ? "1" : "", ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); location.hash = "#/buchungen?" + n; };
     const opt = (arr, cur, leer) => [h("option", { value: "" }, leer), ...arr.map((x) => h("option", { value: x, selected: String(x) === cur }, x))];
-    const z = await api(`/zahlungen?jahr=${jahr}${kat ? "&kategorie=" + encodeURIComponent(kat) : ""}${st ? "&steuerart=" + encodeURIComponent(st) : ""}${aus ? "&ausgeblendet=true" : ""}`);
-    const w = await api("/auswertung/" + jahr);
-    // neueste zuerst (Zahlungsdatum, sonst Rechnungsdatum), dann zuletzt angelegt
+    const [z, w, offeneZahlungen] = await Promise.all([
+      api(`/zahlungen?jahr=${jahr}${kat ? "&kategorie=" + encodeURIComponent(kat) : ""}${st ? "&steuerart=" + encodeURIComponent(st) : ""}${aus ? "&ausgeblendet=true" : ""}`),
+      api("/auswertung/" + jahr),
+      api(`/zahlungen?jahr=${jahr}&bezahlt=nein`),
+    ]);
     const datum = (x) => x.datum_zahlung || x.datum_rechnung || "";
     z.sort((a, b) => datum(b).localeCompare(datum(a)) || b.id - a.id);
+    const offen = offeneZahlungen.filter((x) => x.status === "aktiv" && x.bezahlt === "nein" && !x.storno_von_id && !x.storniert_durch_id);
+    const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const filter = filterListe(z, buchungZeile, (x) => [x.verwendung, x.empfaenger, x.kategorie, x.steuerart, x.betrag, x.rechnungsnr, x.notiz, x.datum_zahlung].filter(Boolean).join(" "), "Keine Buchungen.");
-    box.replaceChildren(
-      h("div", { class: "row" }, h("a", { class: "btn", href: "#/buchungen/neu" }, "+ Neue Buchung")),
-      h("div", { class: "row" },
-        h("select", { onchange: (e) => { state.jahr = +e.target.value; go({ jahr: e.target.value }); } }, (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j))),
-        h("select", { onchange: (e) => go({ kategorie: e.target.value }) }, opt(KAT, kat, "alle Kategorien")),
-        h("select", { onchange: (e) => go({ steuerart: e.target.value }) }, opt(STEUER.slice(1), st, "alle Steuerarten")),
-        h("label", {}, h("input", { type: "checkbox", checked: aus, onchange: (e) => go({ aus: e.target.checked ? "1" : "" }) }), " ausgeblendete")),
-      h("div", { class: "cards" }, karte("bezahlt", w.anzeige.bezahlt), karte("offen", w.anzeige.offen, w.offen_cent > 0), karte("gesamt", w.anzeige.gesamt)),
-      h("h2", {}, `Buchungen ${jahr} (neueste zuerst)`), filter);
+    const jahrSelect = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; go({ jahr: e.target.value }); } },
+      (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j)));
+    const filterControls = h("div", { class: "booking-filters" },
+      jahrSelect,
+      h("select", { "aria-label": "Kategorie filtern", onchange: (e) => go({ kategorie: e.target.value }) }, opt(KAT, kat, "alle Kategorien")),
+      h("select", { "aria-label": "Steuerart filtern", onchange: (e) => go({ steuerart: e.target.value }) }, opt(STEUER.slice(1), st, "alle Steuerarten")),
+      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: aus, onchange: (e) => go({ aus: e.target.checked ? "1" : "" }) }), "Ausgeblendete"));
+    const zahlen = h("div", { class: "open-numbers" },
+      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, h("span", { class: "dot" }), "Bezahlt"), h("strong", {}, w.anzeige.bezahlt + " €"), h("small", {}, jahr + " gesamt")),
+      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, h("span", { class: "dot open" }), "Offen"), h("strong", { class: w.offen_cent > 0 ? "warn" : "" }, w.anzeige.offen + " €"), h("small", {}, offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten")),
+      h("div", { class: "number-cell" }, h("div", { class: "number-label" }, "Offene Posten"), h("strong", {}, String(offen.length)), h("small", {}, naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr")));
+    const panel = h("section", { class: "booking-panel" + (panelOffen ? " open" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "buchungs-dialog-titel", tabindex: "-1", hidden: !panelOffen });
+    const dialogUmgebung = () => [document.querySelector(".side"), document.querySelector(".mHead"), document.querySelector(".titleRow"), ...[...panel.parentElement.children].filter((el) => el !== panel)].filter(Boolean);
+    const setDialogUmgebungInert = (inert) => dialogUmgebung().forEach((el) => inert ? el.setAttribute("inert", "") : el.removeAttribute("inert"));
+    const rueckweg = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, aus: aus ? "1" : "" });
+    for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
+    const schliessen = () => { setDialogUmgebungInert(false); document.body.classList.remove("dialog-open"); sessionStorage.setItem("reimora-focus-buchung-cta", "1"); location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : ""); };
+    box.replaceChildren(zahlen, filterControls, panel,
+      h("section", { class: "booking-section" },
+        h("div", { class: "listHead" }, h("h2", {}, "Zuletzt erfasst"), h("span", {}, new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" }).format(heute))),
+        filter));
+    if (panelOffen) {
+      panel.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { e.preventDefault(); schliessen(); return; }
+        if (e.key !== "Tab") return;
+        const ziel = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter((el) => !el.hidden && el.getClientRects().length);
+        if (!ziel.length) { e.preventDefault(); panel.focus(); return; }
+        if (e.shiftKey && document.activeElement === ziel[0]) { e.preventDefault(); ziel[ziel.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === ziel[ziel.length - 1]) { e.preventDefault(); ziel[0].focus(); }
+      });
+      await viewBuchungNeu(panel, schliessen, q.get("wiederholen"));
+      panel.scrollIntoView({ block: "start" });
+      setDialogUmgebungInert(true);
+      document.body.classList.add("dialog-open");
+      panel.querySelector("button:not(:disabled),input:not(:disabled),select:not(:disabled)")?.focus();
+    }
   });
+  if (!panelOffen && sessionStorage.getItem("reimora-focus-buchung-cta")) {
+    sessionStorage.removeItem("reimora-focus-buchung-cta");
+    requestAnimationFrame(() => document.querySelector(".title-action")?.focus());
+  }
 }
 
 function buchungZeile(z) {
-  const tags = [h("span", { class: "tag" }, z.kategorie)];
-  if (z.steuerart !== "keine") tags.push(h("span", { class: "tag" }, z.steuerart));
-  if (z.bezahlt !== "ja") tags.push(h("span", { class: "tag rot" }, z.bezahlt === "nein" ? "offen" : z.bezahlt));
-  if (z.storno_von_id) tags.push(h("span", { class: "tag rot" }, "Storno"));
-  if (z.storniert_durch_id) tags.push(h("span", { class: "tag rot" }, "storniert"));
-  return h("a", { class: "item" + (z.status !== "aktiv" ? " aus" : ""), href: "#/buchung/" + z.id },
-    h("div", { class: "t" }, z.verwendung), h("div", { class: "s" }, tags, [z.empfaenger, z.datum_zahlung].filter(Boolean).join(" · ")),
-    h("div", { class: "b" }, z.betrag + " €"));
+  const status = z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Bezahlt" : z.bezahlt === "nein" ? "Offen" : z.bezahlt;
+  const statusClass = z.bezahlt === "ja" && !z.storno_von_id && !z.storniert_durch_id ? "paid" : "openT";
+  const inaktiv = z.status !== "aktiv" || !!z.storniert_durch_id || !!z.storno_von_id;
+  const ico = z.kategorie === "Reparatur" ? "tool" : z.kategorie === "Miete" || z.richtung === "Einnahme" ? "card" : "trend";
+  const metadata = [z.kategorie, z.empfaenger, fmtD(z.datum_zahlung || z.datum_rechnung)].filter(Boolean).join(" · ");
+  return h("article", { class: "booking-row" },
+    h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
+      h("span", { class: "ic" }, icon(ico)),
+      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status)),
+      h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
+    h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen/neu?wiederholen=" + z.id, "aria-label": `Buchung „${z.verwendung}“ gleich nochmal erfassen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "gleich nochmal")));
 }
 
 async function viewBuchung(id) {
@@ -242,7 +394,7 @@ const TREFFER = { zahlung: ["Buchung", (x) => "#/buchung/" + x.id], vorgang: ["T
 async function viewSuche() {
   const q = hashQuery().get("q") || "";
   const box = h("div"); const feld = h("input", { type: "search", class: "breit", placeholder: "Buchungen, Tickets, Kontakte, Objekte, Mietverhältnisse, Ereignisse, Verträge …", value: q, autocomplete: "off" });
-  rahmen("suche", h("div", {}, h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); location.hash = "#/suche?q=" + encodeURIComponent(feld.value); } }, feld, h("button", { type: "submit" }, "Suchen")), box), "Suche");
+  rahmen("suche", h("div", {}, h("form", { class: "row search-form", onsubmit: (e) => { e.preventDefault(); location.hash = "#/suche?q=" + encodeURIComponent(feld.value); } }, feld, h("button", { type: "submit" }, icon("suche"), "Suchen")), box), "Suche", null, null, "App-Daten durchsuchen");
   if (!q.trim()) { feld.focus(); return box.replaceChildren(h("p", { class: "muted" }, "Suchbegriff eingeben — die Suche läuft lokal über die App-Daten.")); }
   await guard(box, async () => {
     const r = await api("/suche?q=" + encodeURIComponent(q));
@@ -264,7 +416,7 @@ function route() {
     case "tickets": return viewTickets();
     case "ticket": return a ? viewTicket(+a) : um("#/tickets");
     case "erfassen": return um("#/buchungen/neu");
-    case "buchungen": return a === "neu" ? viewBuchungNeu() : viewBuchungen();
+    case "buchungen": return viewBuchungen(a === "neu");
     case "buchung": return a ? viewBuchung(+a) : um("#/buchungen");
     case "auswertungen": return viewAuswertungen();
     case "mehr": return um("#/daten");

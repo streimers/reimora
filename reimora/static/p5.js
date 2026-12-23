@@ -161,9 +161,9 @@ function ereignisFormular(ctx, e, fertig) {
 function chronikBlock(ereignisse, tickets, ctx, neuladen, neuesTicketLink) {
   const msg = h("div");
   return h("div", {}, h("h2", {}, "Chronik"),
-    h("details", {}, h("summary", {}, "+ Ereignis"), ereignisFormular(ctx, null, neuladen)), msg,
+    h("details", {}, h("summary", {}, icon("plus"), h("span", {}, "Ereignis erfassen")), ereignisFormular(ctx, null, neuladen)), msg,
     chronikListe(ereignisse, tickets, neuladen, msg, ctx),
-    h("p", {}, h("a", { href: neuesTicketLink }, "+ neues Ticket")));
+    h("p", {}, h("a", { href: neuesTicketLink, class: "text-action" }, icon("plus"), "Ticket erfassen")));
 }
 
 // ---------------------------------------------------------------- Zählerstände (am Mietverhältnis)
@@ -184,7 +184,7 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
         h("button", { class: "sek", type: "button", onclick: () => loesche("zaehlerstand", s.id, "Zählerstand", neuladen, msg) }, "löschen")));
     return el;
   };
-  return h("div", {}, kopf, h("details", {}, h("summary", {}, "+ Zählerstand"), form), msg,
+  return h("div", {}, kopf, h("details", {}, h("summary", {}, icon("plus"), h("span", {}, "Zählerstand erfassen")), form), msg,
     m.zaehlerstaende.length ? h("div", { class: "liste" }, m.zaehlerstaende.map(zeile)) : h("p", { class: "muted" }, "Noch keine Zählerstände."),
     h("p", { class: "muted" }, "Der Verbrauch ist nur die Differenz zum vorherigen Stand desselben Zählers."));
 }
@@ -231,7 +231,7 @@ function zaehlerBlock(o, neuladen) {
         h("button", { class: "sek", type: "button", onclick: () => loesche("zaehler", z.id, "Zähler", neuladen, msg) }, "löschen")));
     return el;
   };
-  return h("div", {}, h("h2", {}, "Zähler"), h("details", {}, h("summary", {}, "+ Zähler"), form), msg,
+  return h("div", {}, h("h2", {}, "Zähler"), h("details", {}, h("summary", {}, icon("plus"), h("span", {}, "Zähler anlegen")), form), msg,
     o.zaehler.length ? h("div", { class: "liste" }, o.zaehler.map(zeile)) : h("p", { class: "muted" }, "Keine Zähler. Die Zählerstände werden im jeweiligen Mietverhältnis erfasst."));
 }
 
@@ -268,7 +268,7 @@ function vertragBlock(o, kontakte, neuladen) {
         h("button", { class: "sek", type: "button", onclick: () => loesche("vertrag", v.id, "Vertrag", neuladen, msg) }, "löschen")));
     return el;
   };
-  return h("div", {}, h("h2", {}, "Verträge"), h("details", {}, h("summary", {}, "+ Vertrag"), form), msg,
+  return h("div", {}, h("h2", {}, "Verträge"), h("details", {}, h("summary", {}, icon("plus"), h("span", {}, "Vertrag erfassen")), form), msg,
     o.vertraege.length ? h("div", { class: "liste" }, o.vertraege.map(zeile)) : h("p", { class: "muted" }, "Keine Verträge. Die Liste hält nur fest, welche Verträge bestehen (ohne Erinnerung, ohne Beträge)."));
 }
 

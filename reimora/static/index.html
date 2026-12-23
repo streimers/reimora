@@ -3,13 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#132A2E">
+<meta name="theme-color" content="#1d2423">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Reimora">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-k2.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-k2-180.png">
+<script>
+(() => {
+  const saved = localStorage.getItem("reimora-theme");
+  const theme = saved === "dark" || saved === "light" ? saved : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#0f1413" : "#1d2423";
+})();
+</script>
 <link rel="stylesheet" href="/style.css">
 <title>Reimora</title>
 </head>
