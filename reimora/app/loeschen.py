@@ -18,6 +18,13 @@ TABELLEN = {
     "zaehler": "Zähler", "zaehlerstand": "Zählerstand", "vertrag": "Vertrag", "ereignis": "Ereignis",
     "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung",
 }
+_MEHRZAHL = {
+    "kontakt": "Kontakte", "objekt": "Objekte", "mietverhaeltnis": "Mietverhältnisse",
+    "mietverhaeltnis_person": "Personen", "mietanpassung": "Mietanpassungen", "sollstellung": "Sollstellungen",
+    "vorgang": "Tickets", "eintrag": "Einträge", "zahlung": "Buchungen", "zuordnung": "Zuordnungen",
+    "zaehler": "Zähler", "zaehlerstand": "Zählerstände", "vertrag": "Verträge", "ereignis": "Ereignisse",
+    "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen",
+}
 LOESBAR = ("kontakt", "objekt", "mietverhaeltnis", "mietanpassung", "sollstellung", "vorgang", "eintrag",
            "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis")
 # Reihenfolge der DELETE-Anweisungen: Kind vor Elter (Foreign Keys in SQLite sind sofort gültig)
@@ -130,7 +137,8 @@ def vorschau(conn, tab, rid) -> dict:
             n = conn.execute(f"SELECT COUNT(*) FROM {t} WHERE {spalte} IN ({','.join('?' * len(ids))})", ids).fetchone()[0]
         else:
             n = len(ids)
-        kaskade.append({"tabelle": t, "label": TABELLEN.get(t, t), "anzahl": n, "ids": ids[:50]})
+        kaskade.append({"tabelle": t, "label": TABELLEN.get(t, t), "label_plural": _MEHRZAHL.get(t, t), "anzahl": n,
+                        "ids": ids[:50]})
     kaskade.sort(key=lambda x: -x["anzahl"])
     return {"tabelle": tab, "id": rid, "kaskade": kaskade}
 

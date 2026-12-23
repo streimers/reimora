@@ -26,12 +26,11 @@ const LOESCH_PFAD = {
   sollstellung: "/sollstellungen/", vorgang: "/vorgaenge/", eintrag: "/eintraege/", zahlung: "/zahlungen/",
   zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/",
 };
-const mitAnzahl = (n, label) => `${n} ${label}${n === 1 ? "" : (/nis$/.test(label) ? "se" : label.endsWith("s") ? "" : "e")}`;
-
 async function loesche(tabelle, id, was, nachher, msg) {
   try {
     const v = await api(`/loeschen/${tabelle}/${id}`);
-    const k = (v.kaskade || []).map((x) => mitAnzahl(x.anzahl, x.label));
+    const k = (v.kaskade || []).filter((x) => x.anzahl > 0)
+      .map((x) => `${x.anzahl} ${x.anzahl === 1 ? x.label : (x.label_plural || x.label)}`);
     if (!confirm(`${was} löschen?` + (k.length ? `\nMitgelöscht: ${k.join(", ")}.` : ""))) return;
     const grund = frageGrund(`${was} löschen`);
     if (!grund) return;

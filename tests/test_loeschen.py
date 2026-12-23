@@ -25,6 +25,8 @@ def test_grund_pflicht_und_vorschau(conn):
     v = loeschen.vorschau(conn, "objekt", o["id"])
     tabellen = {x["tabelle"]: x["anzahl"] for x in v["kaskade"]}
     assert tabellen["mietverhaeltnis"] == 1 and tabellen["sollstellung"] >= 6 and tabellen["mietverhaeltnis_person"] == 1
+    byt = {x["tabelle"]: x for x in v["kaskade"]}
+    assert byt["sollstellung"]["label_plural"] == "Sollstellungen" and byt["mietverhaeltnis"]["label_plural"] == "Mietverhältnisse"
     assert zaehle(conn, "objekt") == 1                      # Vorschau ändert nichts
     with pytest.raises(Fehler, match="nicht gefunden"):
         loeschen.loeschen(conn, "objekt", 999, "Test")
