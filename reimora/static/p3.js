@@ -83,7 +83,7 @@ async function viewAdmin() {
         : h("p", { class: "muted" }, "Noch keine Dumps."),
       h("h3", {}, "Dump einspielen"),
       h("p", { class: "warnbox" }, "Ersetzt die gesamte Datenbank durch den gewählten Dump. Vorher wird der Ist-Stand als „vor-restore-…“ im Backup-Ordner gesichert; Anhang-Dateien bleiben unverändert."),
-      dateiFeld("Dump-Datei (.sqlite)", datei),
+      dateiFeld("Dump-Datei (.sqlite)", datei, "", { knopf: "Dump wählen", leer: "keine Datei gewählt" }),
       h("div", { class: "row" }, h("button", { class: "gefahr", onclick: async () => {
         if (!datei.files[0]) return meldung(dumpMsg, "Bitte zuerst eine Dump-Datei wählen");
         if (!confirm(`Datenbank durch „${datei.files[0].name}“ ersetzen?\nVorher wird der Ist-Stand gesichert.`)) return;
@@ -92,7 +92,7 @@ async function viewAdmin() {
         catch (e) { meldung(dumpMsg, e.message); } } }, "Dump einspielen")));
 
     // Einstellungen
-    const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, style: "width:80px" });
+    const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, class: "num-kurz" });
     const einstellungen = h("div", { class: "row" }, "Miete fällig am ", ftag, ". des Monats ",
       h("button", { class: "sek", onclick: async () => { try { await api("/einstellungen/faelligkeitstag", { method: "PUT", json: { faelligkeitstag: +ftag.value } }); meldung(msg, "Gespeichert (gilt für neue Mietverhältnisse).", "ok"); } catch (e) { meldung(msg, e.message); } } }, "speichern"));
 

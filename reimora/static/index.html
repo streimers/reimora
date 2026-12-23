@@ -10,14 +10,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-k2.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-k2-180.png">
-<script>
-(() => {
-  const saved = localStorage.getItem("reimora-theme");
-  const theme = saved === "dark" || saved === "light" ? saved : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#0f1413" : "#1d2423";
-})();
-</script>
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css">
 <title>Reimora</title>
 </head>

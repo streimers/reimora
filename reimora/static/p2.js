@@ -3,19 +3,27 @@
 // Tickets heißen nur in der Oberfläche so; API und Datenbank behalten „vorgang“.
 const lokalHeute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fmtD = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s)) ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : (s || "");
+const fmtP = (p) => /^\d{4}-\d{2}$/.test(p || "") ? `${p.slice(5)}.${p.slice(0, 4)}` : (p || "");   // Periode/Monat 2026-12 → 12.2026
 const fld = (label, el, cls) => h("label", { class: cls || "" }, label, el);
-// Dateiauswahl: jede gewählte Datei steht einzeln darunter (A-086); ohne DataTransfer (alte Browser) leert x die ganze Auswahl.
-const dateiFeld = (label, el, cls) => {
+// Dateiauswahl: eigener Knopf mit deutschen Texten statt nativem „Choose File“; jede gewählte Datei steht einzeln darunter (A-086);
+// ohne DataTransfer (alte Browser) leert x die ganze Auswahl. texte: { knopf, leer }
+const dateiFeld = (label, el, cls, texte = {}) => {
+  const knopfText = texte.knopf || (el.multiple ? "Dateien wählen" : "Datei wählen");
+  const status = h("span", { class: "datei-status" }, texte.leer || "keine Datei gewählt");
   const liste = h("div", { class: "datei-liste" });
-  const sync = () => liste.replaceChildren(...[...(el.files || [])].map((f, i) =>
-    h("span", { class: "datei-chip" }, f.name, h("button", { type: "button", class: "sek datei-leeren", title: "Datei entfernen", "aria-label": `${f.name} entfernen`, onclick: () => entferne(i) }, icon("close")))));
+  const sync = () => {
+    const dateien = [...(el.files || [])];
+    status.hidden = dateien.length > 0;
+    liste.replaceChildren(...dateien.map((f, i) =>
+      h("span", { class: "datei-chip" }, f.name, h("button", { type: "button", class: "sek datei-leeren", title: "Datei entfernen", "aria-label": `${f.name} entfernen`, onclick: () => entferne(i) }, icon("close")))));
+  };
   const entferne = (i) => {
     try { const dt = new DataTransfer(); [...el.files].forEach((f, j) => { if (j !== i) dt.items.add(f); }); el.files = dt.files; }
     catch (_) { el.value = ""; }
     sync();
   };
   el.addEventListener("change", sync); sync();
-  return fld(label, h("div", { class: "datei-feld" }, el, liste), cls);
+  return fld(label, h("div", { class: "datei-feld" }, el, h("span", { class: "datei-zeile" }, h("span", { class: "datei-knopf" }, icon("paperclip"), knopfText), status), liste), cls);
 };
 const opts = (arr, cur, leer) => [leer !== undefined ? h("option", { value: "" }, leer) : null,
   ...arr.map((x) => (Array.isArray(x) ? h("option", { value: x[0], selected: String(x[0]) === String(cur) }, x[1]) : h("option", { value: x, selected: x === cur }, x)))];
@@ -83,7 +91,7 @@ function ticketForm(o, kontakte, vorKontakt) {
     catch (err) { meldung(msg, err.message); } finally { knopf.disabled = false; }
   } }, fld("Kontakt (Ansprechpartner)", kon, "voll kontakt"), fld("Titel", titel, "voll"), fld("Kategorie", kat), fld("Frist (manuell)", frist),
     fld("Tags", tags, "voll"), dl, fld("Beschreibung", besch, "voll"),
-    dateiFeld("Foto aufnehmen (Kamera)", kamera), dateiFeld("Dateien/Fotos wählen", dateien),
+    dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos wählen", dateien),
     h("div", { class: "voll" }, knopf), msg);
 }
 
@@ -91,26 +99,49 @@ async function viewTickets() {
   const box = h("div");
   const heute = new Date();
   const meta = `${heute.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} · ${heute.toLocaleDateString("de-DE", { month: "long" })}`;
-  const aktion = h("a", { class: "title-action", href: "#/tickets?neu=1" }, icon("plus"), "Ticket erfassen");
+  const aktion = h("a", { class: "title-action", href: "#/tickets?neu=1" }, "Ticket erfassen");
   rahmen("tickets", box, "Tickets", null, aktion, meta);
   await guard(box, async () => {
-    const q = hashQuery(); const alle = q.get("alle") === "1", kat = q.get("kategorie") || "", tag = q.get("tag") || "", ohne = q.get("ohne") === "1", suchtext = q.get("q") || "";
+    const q = hashQuery(); const alle = q.get("alle") === "1", kat = q.get("kategorie") || "", tag = q.get("tag") || "", ohne = q.get("ohne") === "1";
+    let suchtext = q.get("q") || "";
     const neu = q.get("neu") === "1";
-    const go = (p) => { const n = new URLSearchParams({ alle: alle ? "1" : "", kategorie: kat, tag, ohne: ohne ? "1" : "", q: suchtext, ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); location.hash = "#/tickets?" + n; };
-    const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"),
-      api(`/vorgaenge?${alle ? "" : "offen=true&"}${kat ? "kategorie=" + encodeURIComponent(kat) + "&" : ""}${tag ? "tag=" + encodeURIComponent(tag) + "&" : ""}${suchtext ? "q=" + encodeURIComponent(suchtext) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`)]);
-    const qf = h("input", { type: "search", class: "breit", placeholder: "In Tickets und Einträgen suchen …", value: suchtext, autocomplete: "off" });
+    const params = (p = {}) => { const n = new URLSearchParams({ alle: alle ? "1" : "", kategorie: kat, tag, ohne: ohne ? "1" : "", q: suchtext, ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); return n; };
+    const go = (p) => { location.hash = "#/tickets?" + params(p); };
+    const listeUrl = (text) => `/vorgaenge?${alle ? "" : "offen=true&"}${kat ? "kategorie=" + encodeURIComponent(kat) + "&" : ""}${tag ? "tag=" + encodeURIComponent(tag) + "&" : ""}${text ? "q=" + encodeURIComponent(text) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`;
+    const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"), api(listeUrl(suchtext))]);
+    const qf = h("input", { type: "search", class: "breit", placeholder: "Tickets durchsuchen …", value: suchtext, autocomplete: "off", "aria-label": "Tickets durchsuchen" });
+    const zaehler = h("span", {}, `${liste.length} Einträge`);
+    const listeBox = h("div", { class: "liste" });
+    const zeige = (l) => { listeBox.replaceChildren(l.length ? l.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine Tickets.")); zaehler.textContent = `${l.length} Einträge`; };
+    zeige(liste);
+    // Live-Suche: 300 ms nach dem letzten Tastendruck; nur die jüngste Antwort zählt, Enter/Knopf suchen sofort
+    let nr = 0, timer = null;
+    const suche = async () => {
+      clearTimeout(timer);
+      if (!listeBox.isConnected) return;
+      suchtext = qf.value.trim(); const mein = ++nr;
+      history.replaceState(null, "", "#/tickets" + (params().size ? "?" + params() : ""));
+      listeBox.setAttribute("aria-busy", "true"); zaehler.textContent = "Suche läuft …";
+      try { const l = await api(listeUrl(suchtext)); if (mein === nr) zeige(l); }
+      catch (e) { if (mein === nr && e.message !== "Anmeldung erforderlich") { listeBox.replaceChildren(h("div", { class: "err" }, e.message)); zaehler.textContent = "Fehler"; } }
+      finally { if (mein === nr) listeBox.removeAttribute("aria-busy"); }
+    };
+    qf.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suche, 300); });
+    // Ein Einstieg: Titel-Aktion „Ticket erfassen“ (?neu=1); ohne Tickets und ohne Suche öffnet das Formular von selbst
+    const zeigeForm = neu || (!liste.length && !suchtext && !alle);
+    const panel = zeigeForm ? h("section", { class: "neu-panel" }, h("div", { class: "listHead" }, h("h2", {}, "Neues Ticket"), neu ? h("a", { class: "btn sek", href: "#/tickets" + (params().size ? "?" + params() : "") }, "Abbrechen") : null), ticketForm(o, kontakte, q.get("kontakt_id") || "")) : null;
     box.replaceChildren(
-      h("details", { class: "ticket-create", open: neu || (!liste.length && !suchtext && !alle) }, h("summary", {}, icon("plus"), h("span", {}, "Neues Ticket als Formular")), ticketForm(o, kontakte, q.get("kontakt_id") || "")),
-      h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); go({ q: qf.value.trim() }); } }, qf, h("button", { type: "submit", class: "sek" }, icon("suche"), "Suchen")),
+      panel,
+      h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); suche(); } }, qf, h("button", { type: "submit", class: "sek" }, icon("suche"), "Suchen")),
       h("div", { class: "ticket-filters" },
-        h("select", { onchange: (e) => go({ alle: e.target.value }) }, opts([["", "offene"], ["1", "alle (auch erledigte)"]], alle ? "1" : "")),
-        h("select", { onchange: (e) => go({ kategorie: e.target.value }) }, opts(o.kategorien, kat, "alle Kategorien")),
-        h("select", { onchange: (e) => go({ tag: e.target.value }) }, opts(o.tags.map((t) => [t.tag, `#${t.tag} (${t.anzahl})`]), tag, "alle Tags")),
+        h("select", { "aria-label": "Status", onchange: (e) => go({ alle: e.target.value }) }, opts([["", "offene"], ["1", "alle (auch erledigte)"]], alle ? "1" : "")),
+        h("select", { "aria-label": "Kategorie", onchange: (e) => go({ kategorie: e.target.value }) }, opts(o.kategorien, kat, "alle Kategorien")),
+        h("select", { "aria-label": "Tag", onchange: (e) => go({ tag: e.target.value }) }, opts(o.tags.map((t) => [t.tag, `#${t.tag} (${t.anzahl})`]), tag, "alle Tags")),
         h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: ohne, onchange: (e) => go({ ohne: e.target.checked ? "1" : "" }) }), "Ohne Kontakt")),
       h("section", { class: "ticket-section" },
-        h("div", { class: "listHead" }, h("h2", {}, alle ? "Alle Tickets" : "Offene Tickets"), h("span", {}, `${liste.length} Einträge`)),
-        h("div", { class: "liste" }, liste.length ? liste.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine Tickets."))));
+        h("div", { class: "listHead" }, h("h2", {}, alle ? "Alle Tickets" : "Offene Tickets"), zaehler),
+        listeBox));
+    if (neu) panel?.querySelector("input,select,textarea")?.focus();
   });
 }
 
@@ -139,7 +170,7 @@ async function viewTicket(id) {
         viewTicket(id);
       } catch (err) { meldung(emsg, err.message); }
     } }, fld("Art", art), fld("Richtung", richt), fld("Datum", datum), fld("Text", text, "voll"),
-      dateiFeld("Foto aufnehmen (Kamera)", kamera), dateiFeld("Dateien/Fotos wählen", dateien),
+      dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos wählen", dateien),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Eintrag speichern")), emsg);
     const imEintrag = new Set(v.eintraege.flatMap((e) => e.anhaenge.map((a) => a.id)));
     const lose = (v.dokumente || []).filter((a) => !imEintrag.has(a.id));
@@ -147,7 +178,7 @@ async function viewTicket(id) {
     box.replaceChildren(h("a", { href: "#/tickets" }, "← Tickets"),
       h("h2", {}, [h("span", { class: "muted" }, v.nummer + " "), v.titel]),
       h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("vorgang", id, `Ticket ${v.nummer} „${v.titel}“`, () => { location.hash = "#/tickets"; }, msg) }, "Ticket löschen")),
-      h("div", { class: "kontaktbox" + (v.kontakt ? "" : " leer") }, h("div", { class: "l" }, "Kontakt"), v.kontakt_id ? h("a", { href: "#/kontakt/" + v.kontakt_id, style: "color:inherit;text-decoration:none" }, v.kontakt) : "ohne Kontakt"),
+      h("div", { class: "kontaktbox" + (v.kontakt ? "" : " leer") }, h("div", { class: "l" }, "Kontakt"), v.kontakt_id ? h("a", { href: "#/kontakt/" + v.kontakt_id }, v.kontakt) : "ohne Kontakt"),
       h("datalist", { id: "taglist" }, o.tags.map((t) => h("option", { value: t.tag }))),
       h("form", { class: "grid", onsubmit: (e) => e.preventDefault() }, fld("Status (nur von Hand)", status), fld("Kontakt", kon), fld("Frist", frist), fld("Tags", tags),
         v.kategorie ? fld("Kategorie", h("div", {}, v.kategorie)) : null, v.beschreibung ? fld("Beschreibung", h("div", {}, v.beschreibung), "voll") : null),
@@ -161,13 +192,13 @@ async function viewTicket(id) {
       lose.length ? [h("h2", {}, "Weitere Anhänge"), h("div", { class: "anhaenge" }, lose.map((a) => anhangEl(a, neuLaden)))] : null,
       h("h2", {}, "Neuer Eintrag"), eform,
       h("details", {}, h("summary", {}, "Änderungsverlauf"), h("div", { class: "liste" }, v.verlauf.map((x) =>
-        h("div", { class: "item" }, h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [x.zeit, x.wer, x.grund].filter(Boolean).join(" · ")))))));
+        h("div", { class: "item" }, h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [fmtZeit(x.zeit), x.wer, x.grund].filter(Boolean).join(" · ")))))));
   });
 }
 
 // ---------------------------------------------------------------- Neue Buchung (einzige Stelle: Ausgabe, Mieteingang, andere Einnahme)
 async function viewBuchungNeu(box, schliessen, wiederholen) {
-  const kopf = h("div", { class: "booking-panel-head" }, h("div", {}, h("p", { class: "eyebrow" }, "ERFASSEN"), h("h2", { id: "buchungs-dialog-titel" }, wiederholen ? "Buchung wiederholen" : "Neue Buchung")),
+  const kopf = h("div", { class: "booking-panel-head" }, h("div", {}, h("p", { class: "eyebrow" }, "ERFASSEN"), h("h2", { id: "buchungs-dialog-titel" }, wiederholen ? "Neue Buchung aus bestehender" : "Neue Buchung")),
     h("button", { type: "button", class: "close-panel", "aria-label": "Buchungsformular schließen", onclick: schliessen }, icon("close")));
   const inhalt = h("div", { class: "booking-form-body" }, h("p", { class: "muted" }, "Formulardaten werden geladen …"));
   box.replaceChildren(kopf, inhalt);
@@ -205,13 +236,28 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const beleg = h("input", { type: "file", accept: "image/*,.pdf" });
     const vorlage = h("div", { class: "hinweis voll", hidden: true });
     const setze = (sel, wert) => { if (wert && [...sel.options].some((o) => o.value === wert)) sel.value = wert; };
-    const uebernehmen = (x, text) => {
-      if (x.verwendung) vw.value = x.verwendung;
-      setze(kat, x.kategorie); setze(st, x.steuerart); if (x.empfaenger) emp.value = x.empfaenger;
+    // Felder, die von Hand geändert wurden: werden von Vorlagen nicht ungefragt überschrieben (programmatische Änderungen lösen kein Ereignis aus)
+    const angefasst = new Set();
+    for (const [name, el] of [["Verwendung", vw], ["Kategorie", kat], ["Steuerart", st], ["Empfänger", emp]]) { const merke = () => angefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
+    const vorlagenSelect = h("select", { "aria-label": "Vorlage: bestehende Buchung wählen" }, opts(vs.verwendungen, "", "– keine Vorlage –"));
+    const uebernehmen = (x, text, schonend = false) => {
+      const frei = (name) => !schonend || !angefasst.has(name);
+      if (x.verwendung && !schonend) vw.value = x.verwendung;
+      if (frei("Kategorie")) setze(kat, x.kategorie);
+      if (frei("Steuerart")) setze(st, x.steuerart);
+      if (x.empfaenger && frei("Empfänger")) emp.value = x.empfaenger;
       if (text) { vorlage.hidden = false; vorlage.replaceChildren(text, " ", h("button", { type: "button", class: "sek", onclick: () => { vw.value = ""; emp.value = ""; vorlage.hidden = true; } }, "leeren")); }
     };
     if (vs.letzte) uebernehmen(vs.letzte, `Vorbelegt aus der letzten Ausgabe „${vs.letzte.verwendung}“ (${vs.letzte.betrag} €) — Datum und Betrag eintragen.`);
-    vw.addEventListener("input", () => { const x = vs.vorlagen[vw.value]; if (x) uebernehmen({ ...x, verwendung: vw.value }, null); });   // Auswahl aus der Liste → Kategorie/Steuerart/Empfänger
+    // Vorlage wählen: Verwendung, Empfänger, Kategorie, Steuerart (nie Betrag/Datum); bereits Getipptes nur nach Rückfrage überschreiben
+    vorlagenSelect.addEventListener("change", () => {
+      const name = vorlagenSelect.value, x = vs.vorlagen[name];
+      if (!name || !x) return;
+      if (angefasst.size && !confirm("Bereits eingegebene Werte (" + [...angefasst].join(", ") + ") durch die Vorlage ersetzen?")) { vorlagenSelect.value = ""; return; }
+      uebernehmen({ ...x, verwendung: name }, `Vorlage „${name}“ übernommen — Betrag und Datum bitte selbst eintragen.`);
+      angefasst.clear();
+    });
+    vw.addEventListener("input", () => { const x = vs.vorlagen[vw.value]; if (x) uebernehmen({ ...x, verwendung: vw.value }, null, true); });   // exakte Verwendung getippt → nur noch leere/unberührte Felder vorbelegen
     const aform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -224,9 +270,9 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
           z.steuerjahr_hinweis ? steuerjahrWahl(z) : null);
         ab.value = ""; stOk.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
       } catch (err) { meldung(ergebnis, err.message); }
-    } }, vorlage, fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
-      fld("Kategorie", kat), fld("Steuerart (vorbelegt, bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"),
-      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll"),
+    } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
+      fld("Kategorie", kat), fld("Steuerart (bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"),
+      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
 
     // --- andere Einnahme (z. B. Darlehensrückfluss)
@@ -264,7 +310,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       vorlage.replaceChildren(`Vorbelegt aus „${quelle.verwendung || quelle.kategorie}“. Datum und Zahlungsstatus bitte prüfen.`);
     }
     zeige();
-    inhalt.replaceChildren(h("div", { class: "row booking-form-row" }, fld("Art der Buchung", typ)), lists, ...Object.values(formen), ergebnis);
+    inhalt.replaceChildren(h("div", { class: "grid-kopf" }, fld("Art der Buchung", typ)), lists, ...Object.values(formen), ergebnis);
   });
 }
 
