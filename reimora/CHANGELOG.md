@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.2 — IDs nicht mehr wiederverwendet (Migration 008)
+- Nach hartem Löschen vergab SQLite die höchste ID neu; der neue Datensatz erbte dann den Änderungsverlauf des gelöschten (z. B. Ticket 2026-003). Migration 008 baut die 15 Tabellen mit Nutzer-Löschung auf `id INTEGER PRIMARY KEY AUTOINCREMENT` um (Daten, Indizes, Fremdschlüssel unverändert, IDs bleiben; Umbau mit ausgesetzten Fremdschlüsseln + `foreign_key_check`).
+
 ## 0.7.1 — Löschdialog: Mehrzahl und nur echte Posten
 - Bestätigungstext nutzt Mehrzahl-Labels vom Backend (`label_plural` in der Vorschau) und blendet Posten mit 0 aus (vorher „22 Sollstellunge“, „0 Mietanpassunge“). `sw.js` v12.
 

@@ -56,6 +56,44 @@ def _nach_006(conn: sqlite3.Connection) -> None:
 
 NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
+# 008 baut Tabellen um (AUTOINCREMENT): braucht PRAGMA foreign_keys=OFF außerhalb der Transaktion
+OHNE_FK = {8}
+
+# Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
+# (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
+_AUTOINCREMENT_TABELLEN = (
+    "objekt", "kontakt", "mietverhaeltnis", "mietverhaeltnis_person", "mietanpassung", "sollstellung", "zahlung",
+    "zuordnung", "dokument", "vorgang", "eintrag", "zaehler", "zaehlerstand", "vertrag", "ereignis",
+)
+
+
+def _nach_008(conn: sqlite3.Connection) -> None:
+    """id INTEGER PRIMARY KEY → AUTOINCREMENT umbauen (SQLite kann das nur per Tabellen-Neubau).
+    Daten, Indizes und Fremdschlüssel bleiben; IDs und Zeilen unverändert."""
+    for t in _AUTOINCREMENT_TABELLEN:
+        r = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()
+        if not r:
+            continue
+        ddl = r["sql"]
+        if "AUTOINCREMENT" in ddl.upper():
+            continue
+        cols = [c["name"] for c in conn.execute(f"PRAGMA table_info({t})")]
+        idx = [x["sql"] for x in conn.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL", (t,))]
+        neu = ddl.replace("id INTEGER PRIMARY KEY", "id INTEGER PRIMARY KEY AUTOINCREMENT", 1)
+        if neu == ddl or "AUTOINCREMENT" not in neu.upper():
+            raise RuntimeError(f"Migration 008: kein id INTEGER PRIMARY KEY in {t}")
+        neu = neu.replace(f"CREATE TABLE {t} ", f"CREATE TABLE {t}_neu ", 1)
+        conn.execute(neu)
+        collist = ", ".join(cols)
+        conn.execute(f"INSERT INTO {t}_neu({collist}) SELECT {collist} FROM {t}")
+        conn.execute(f"DROP TABLE {t}")
+        conn.execute(f"ALTER TABLE {t}_neu RENAME TO {t}")
+        for s in idx:
+            conn.execute(s)
+
+
+NACH_MIGRATION[8] = _nach_008
+
 
 def neueste_version() -> int:
     return max(n for n, _ in _migrations())
@@ -67,6 +105,8 @@ def migrate(conn: sqlite3.Connection) -> int:
     for n, sql in _migrations():
         if n <= cur:
             continue
+        if n in OHNE_FK:
+            conn.execute("PRAGMA foreign_keys=OFF")          # nur außerhalb einer Transaktion wirksam
         conn.execute("BEGIN IMMEDIATE")
         try:
             for stmt in _split(sql):
@@ -76,8 +116,15 @@ def migrate(conn: sqlite3.Connection) -> int:
             conn.execute(f"PRAGMA user_version = {int(n)}")
         except BaseException:
             conn.execute("ROLLBACK")
+            if n in OHNE_FK:
+                conn.execute("PRAGMA foreign_keys=ON")
             raise
         conn.execute("COMMIT")
+        if n in OHNE_FK:
+            bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+            conn.execute("PRAGMA foreign_keys=ON")
+            if bad:
+                raise RuntimeError(f"Migration {n}: Fremdschlüsselprüfung fehlgeschlagen ({len(bad)} Zeilen)")
         cur = n
     return cur
 

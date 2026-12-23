@@ -486,14 +486,14 @@ def test_migration_6_auf_stand_5_mit_daten(tmp_path):
     tabellen = ["zahlung", "vorgang", "eintrag", "kontakt", "objekt", "mietverhaeltnis", "sollstellung", "mietanpassung", "aenderung"]
     vor = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen}
     assert c.execute("PRAGMA user_version").fetchone()[0] == 5
-    assert db.migrate(c) == 7 and db.migrate(c) == 7                  # idempotent
+    assert db.migrate(c) == 8 and db.migrate(c) == 8                  # idempotent
     assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen} == vor
     for t in ("ereignis", "zaehler", "zaehlerstand", "vertrag"):
         assert c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert not c.execute("SELECT 1 FROM suche WHERE typ='geist'").fetchone()                  # FTS neu aufgebaut
-    assert db.neueste_version() == 7 and db.NACH_MIGRATION[6] is db._nach_006
+    assert db.neueste_version() == 8 and db.NACH_MIGRATION[6] is db._nach_006
     with pytest.raises(sqlite3.IntegrityError):
         c.execute("INSERT INTO ereignis(art,datum) VALUES ('Einzug','2026-01-01')")
     with pytest.raises(sqlite3.IntegrityError):

@@ -144,3 +144,52 @@ def test_b1_doppelte_mietanpassung_klare_meldung(conn):
     stammdaten.mietanpassung_neu(conn, mv["id"], {"ab_monat": "2027-01", "grundmiete": "1050"})
     with pytest.raises(Fehler, match="Für 2027-01 gibt es schon eine Mietanpassung"):
         stammdaten.mietanpassung_neu(conn, mv["id"], {"ab_monat": "2027-01", "grundmiete": "1100"})
+
+
+def test_ids_werden_nicht_wiederverwendet(conn):
+    """Migration 008: AUTOINCREMENT — ein neuer Datensatz erbt nicht die ID/das Verlaufsgedächtnis des gelöschten."""
+    for t in db._AUTOINCREMENT_TABELLEN:
+        sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()["sql"]
+        assert "AUTOINCREMENT" in sql.upper(), t
+    v = vorgaenge.anlegen(conn, {"titel": "Erster QA"})
+    loeschen.loeschen(conn, "vorgang", v["id"], "weg")
+    v2 = vorgaenge.anlegen(conn, {"titel": "Zweiter QA"})
+    assert v2["id"] > v["id"]
+    akt = [r[0] for r in conn.execute("SELECT aktion FROM aenderung WHERE tabelle='vorgang' AND datensatz_id=?", (v2["id"],))]
+    assert akt == ["angelegt"]
+    d = vorgaenge.detail(conn, v2["id"])
+    assert [x["aktion"] for x in d["verlauf"]] == ["angelegt"]
+
+
+def test_migration_008_auf_daten(tmp_path, monkeypatch):
+    """Bestand auf Schema 7 (mit Daten, Indizes, Fremdschlüsseln) → 8 ohne Verlust."""
+    from pathlib import Path
+    from app import config
+    monkeypatch.setattr(config, "HERMES_DATA_DIR", tmp_path / "reimora", raising=False) if hasattr(config, "HERMES_DATA_DIR") else None
+    c = db.connect(tmp_path / "m.sqlite")
+    migs = db._migrations()
+    for n, sql in migs:
+        if n > 7:
+            break
+        c.execute("BEGIN IMMEDIATE")
+        for stmt in db._split(sql):
+            c.execute(stmt)
+        if n in (5, 6):
+            db.NACH_MIGRATION[n](c)
+        c.execute(f"PRAGMA user_version = {n}")
+        c.execute("COMMIT")
+    c.execute("INSERT INTO objekt(id,bezeichnung) VALUES (5,'Alt')")
+    c.execute("INSERT INTO kontakt(id,name) VALUES (7,'Alt Mieter')")
+    c.execute("INSERT INTO mietverhaeltnis(id,objekt_id,mieter_kontakt_id,beginn) VALUES (9,5,7,'2026-01-01')")
+    c.execute("INSERT INTO zahlung(id,jahr,verwendung,betrag_cent,richtung,mietverhaeltnis_id) VALUES (11,2026,'Miete',1000,'Einnahme',9)")
+    c.execute("INSERT INTO zaehler(id,objekt_id,bezeichnung,nummer) VALUES (3,5,'Strom','N-1')")
+    assert db.migrate(c) == 8
+    assert [r[0] for r in c.execute("SELECT id FROM zahlung")] == [11]
+    assert c.execute("SELECT mietverhaeltnis_id FROM zahlung").fetchone()[0] == 9
+    assert c.execute("SELECT nummer FROM zaehler WHERE id=3").fetchone()[0] == "N-1"
+    assert c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0].count("AUTOINCREMENT") == 1
+    assert c.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='zahlung' AND name='idx_zahlung_jahr'").fetchone()
+    assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert not c.execute("PRAGMA foreign_key_check").fetchall()
+    ins = c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung) VALUES (2026,'neu',1,'Ausgabe')").lastrowid
+    assert ins > 11
