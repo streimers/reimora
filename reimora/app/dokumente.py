@@ -1,4 +1,8 @@
-"""Dokumente: Upload mit sha256, Typprüfung (Endung + Magic Bytes), Ablage Dokumente/<sha256>.<ext>."""
+"""Anhänge: Kopien von Fotos/Dateien an Ticket-Einträgen und Buchungs-Belege (Drive bleibt das Dokumentenhirn).
+
+Upload mit sha256, Typprüfung (Endung + Magic Bytes), Ablage Anhaenge/<sha256>.<ext>. Die Tabelle heißt aus
+Historie weiter `dokument`; Titel/Kategorie sind nur noch Anzeigehilfen (kein Katalog, kein Index, keine Fakten).
+"""
 import hashlib
 import os
 import re
@@ -6,7 +10,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-from . import config, suche
+from . import config
 from .core import Fehler
 from .db import log_aenderung, tx
 
@@ -15,9 +19,8 @@ ERLAUBT = {
     ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
-KATEGORIEN = ("Mietvertrag", "Rechnung", "Beleg", "Kontoauszug", "Steuer", "Versicherung", "Finanzierung",
-              "WEG", "Nebenkosten", "Energieausweis", "Übergabe", "Korrespondenz", "Foto", "Sonstiges")
-ZUORDNUNGEN = ("vertrag", "mietverhaeltnis", "zahlung", "vorgang", "nebenkosten")
+BILD = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")
+ZUORDNUNGEN = ("mietverhaeltnis", "zahlung", "vorgang")
 
 
 def sanitize_name(name: str) -> str:
@@ -43,20 +46,20 @@ def _magic_ok(ext: str, head: bytes) -> bool:
     return False
 
 
-def speichern(conn, fileobj, dateiname, titel=None, kategorie="Sonstiges", datum=None,
-              zuordnung_typ=None, zuordnung_id=None, wer="App") -> dict:
+def _kategorie(ext: str, zuordnung_typ) -> str:
+    if ext in BILD:
+        return "Foto"
+    return "Beleg" if zuordnung_typ == "zahlung" else "Korrespondenz"
+
+
+def speichern(conn, fileobj, dateiname, zuordnung_typ=None, zuordnung_id=None, wer="App") -> dict:
     name = sanitize_name(dateiname)
     ext = Path(name).suffix.lower()
     if ext not in ERLAUBT:
         raise Fehler(f"Dateityp {ext or '(keine Endung)'} nicht erlaubt (PDF, JPG, PNG, WebP, HEIC, xlsx)")
-    if kategorie not in KATEGORIEN:
-        raise Fehler(f"kategorie: {KATEGORIEN}")
     if zuordnung_typ and zuordnung_typ not in ZUORDNUNGEN:
         raise Fehler(f"zuordnung_typ: {ZUORDNUNGEN}")
-    if datum:
-        from .core import _iso
-        datum = _iso(datum, "datum")
-    ziel_dir = config.dokumente_dir()
+    ziel_dir = config.anhaenge_dir()
     ziel_dir.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
     groesse = 0
@@ -69,7 +72,7 @@ def speichern(conn, fileobj, dateiname, titel=None, kategorie="Sonstiges", datum
                     head = chunk[:16]
                 groesse += len(chunk)
                 if groesse > config.MAX_UPLOAD_BYTES:
-                    raise Fehler("Datei größer als 25 MB")
+                    raise Fehler(f"Datei größer als {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
                 h.update(chunk)
                 out.write(chunk)
         if groesse == 0:
@@ -89,70 +92,32 @@ def speichern(conn, fileobj, dateiname, titel=None, kategorie="Sonstiges", datum
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    text_stand = None
-    if ext == ".pdf":              # nur Textebene prüfen (kein Modell, kein OCR); Fehler dürfen den Upload nie kippen
-        from . import fakten
-        text_stand = fakten.text_stand_ermitteln(endgueltig)[0]
     with tx(conn):
         cur = conn.execute(
-            "INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,datum,zuordnung_typ,zuordnung_id,text_stand) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (rel, name, sha, groesse, ERLAUBT[ext], (titel or Path(name).stem).strip(), kategorie, datum,
-             zuordnung_typ, zuordnung_id, text_stand))
+            "INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel,kategorie,zuordnung_typ,zuordnung_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (rel, name, sha, groesse, ERLAUBT[ext], Path(name).stem, _kategorie(ext, zuordnung_typ),
+             zuordnung_typ, zuordnung_id))
         log_aenderung(conn, "dokument", cur.lastrowid, wer, "hochgeladen", name)
-        suche.reindex_dokument(conn, cur.lastrowid)
     return {**dict(conn.execute("SELECT * FROM dokument WHERE id=?", (cur.lastrowid,)).fetchone()), "duplikat": False}
 
 
 def holen(conn, did):
     r = conn.execute("SELECT * FROM dokument WHERE id=?", (did,)).fetchone()
     if not r:
-        raise Fehler("Dokument nicht gefunden")
+        raise Fehler("Anhang nicht gefunden")
     return r
 
 
 def pfad(r) -> Path:
-    p = (config.dokumente_dir() / r["dateipfad"]).resolve()
-    if config.dokumente_dir().resolve() not in p.parents:
+    p = (config.anhaenge_dir() / r["dateipfad"]).resolve()
+    if config.anhaenge_dir().resolve() not in p.parents:
         raise Fehler("Ungültiger Dateipfad")
     return p
 
 
-def liste(conn, kategorie=None, ausgeblendet=False, limit=500, offset=0, mit_gesamt=False):
-    w, p = [], []
-    if kategorie:
-        w.append("kategorie=?"); p.append(kategorie)
-    if not ausgeblendet:
-        w.append("ausgeblendet=0")
-    from_sql = "FROM dokument" + (" WHERE " + " AND ".join(w) if w else "")
-    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, p).fetchone()[0] if mit_gesamt else None
-    sql = "SELECT * " + from_sql + " ORDER BY COALESCE(datum, erstellt) DESC, id DESC LIMIT ? OFFSET ?"
-    daten = [dict(r) for r in conn.execute(sql, (*p, limit, offset))]
-    return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten
-
-
-def ausblenden(conn, did, grund, wer="App"):
-    if not (grund or "").strip():
-        raise Fehler("Ausblenden braucht einen Grund")
-    holen(conn, did)
-    with tx(conn):
-        conn.execute("UPDATE dokument SET ausgeblendet=1 WHERE id=?", (did,))
-        log_aenderung(conn, "dokument", did, wer, "ausgeblendet", grund)
-        suche.reindex_dokument(conn, did)     # Datei bleibt im Ordner
-    return dict(holen(conn, did))
-
-
-def einblenden(conn, did, wer="App"):
-    r = holen(conn, did)
-    if r["ausgeblendet"]:
-        with tx(conn):
-            conn.execute("UPDATE dokument SET ausgeblendet=0 WHERE id=?", (did,))
-            log_aenderung(conn, "dokument", did, wer, "eingeblendet")
-            suche.reindex_dokument(conn, did)
-    return dict(holen(conn, did))
-
-
 def loeschen(conn, did, grund, wer="App"):
+    """Anhang echt löschen (Grund Pflicht). Die Datei geht nur weg, wenn keine andere Zeile denselben sha256 nutzt."""
     if not (grund or "").strip():
         raise Fehler("Löschen braucht einen Grund")
     r = holen(conn, did)
@@ -169,20 +134,14 @@ def loeschen(conn, did, grund, wer="App"):
         datei_entfernt = True
     try:
         with tx(conn):
-            eintraege = [x["eintrag_id"] for x in conn.execute(
-                "SELECT eintrag_id FROM eintrag_anhang WHERE dokument_id=?", (did,))]
-            for eid in eintraege:
-                log_aenderung(conn, "eintrag", eid, wer, "Dokument gelöscht", grund, {"dokument_id": did})
+            for x in conn.execute("SELECT eintrag_id FROM eintrag_anhang WHERE dokument_id=?", (did,)).fetchall():
+                log_aenderung(conn, "eintrag", x["eintrag_id"], wer, "Anhang gelöscht", grund, {"dokument_id": did})
             conn.execute("DELETE FROM eintrag_anhang WHERE dokument_id=?", (did,))
-            zahlungen = [x["id"] for x in conn.execute(
-                "SELECT id FROM zahlung WHERE beleg_dokument_id=?", (did,))]
-            for zid in zahlungen:
-                conn.execute("UPDATE zahlung SET beleg_dokument_id=NULL WHERE id=?", (zid,))
-                log_aenderung(conn, "zahlung", zid, wer, "Beleg gelöscht", grund, {"beleg_dokument_id": did})
-            conn.execute("DELETE FROM dokument_fakt WHERE dokument_id=?", (did,))
+            for x in conn.execute("SELECT id FROM zahlung WHERE beleg_dokument_id=?", (did,)).fetchall():
+                conn.execute("UPDATE zahlung SET beleg_dokument_id=NULL WHERE id=?", (x["id"],))
+                log_aenderung(conn, "zahlung", x["id"], wer, "Beleg gelöscht", grund, {"beleg_dokument_id": did})
             log_aenderung(conn, "dokument", did, wer, "gelöscht", grund, dict(r))
             conn.execute("DELETE FROM dokument WHERE id=?", (did,))
-            suche.reindex_dokument(conn, did)
     except BaseException:
         if temp and temp.exists():
             os.replace(temp, datei)

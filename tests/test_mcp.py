@@ -42,10 +42,15 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
     names = {t["name"] for t in r.json()["result"]["tools"]}
     assert names == {
         "suche", "uebersicht", "auswertung", "kontakte", "objekte", "mietverhaeltnisse",
-        "zahlungen", "zahlung_detail", "dokumente", "vorgaenge", "vorgang_detail", "eingang", "fakten",
+        "zahlungen", "zahlung_detail", "vorgaenge", "vorgang_detail",
         "vorgang_neu", "eintrag_neu", "vorgang_aendern", "mieteingang_neu", "ausgabe_neu",
-        "dokument_upload", "fakt_bestaetigen", "soll_aendern",
+        "soll_aendern", "finanz_export", "vollexport",
     }
+    assert len(r.json()["result"]["tools"]) == 18                      # 21 − 5 + 2
+    assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
+    beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
+    import re
+    assert not re.search(r"\b(dokument\w*|eingang|fakt\w*)\b", beschreibungen)             # „Mieteingang“ ist ein anderes Wort
 
 
 def test_mcp_lesewerkzeug_nutzt_backend_ohne_app_login(mcp_client):
@@ -81,29 +86,25 @@ def test_mcp_schreibwerkzeug_protokolliert_und_setzt_quelle(mcp_client, data_dir
     assert aenderung["wer"] == "mcp"
 
 
-def test_mcp_audit_speichert_keine_faktwerte_in_fehlermeldung(mcp_client, data_dir):
-    import io
-    from app import db, dokumente
+def test_mcp_audit_speichert_keine_inhalte_in_fehlermeldung(mcp_client, data_dir, monkeypatch):
+    from app import db, vorgaenge
     geheimnis = "SECRET-MIETBETRAG-4711"
-    c = db.connect()
-    d = dokumente.speichern(c, io.BytesIO(b"%PDF-1.4\\n%%EOF"), "fakt.pdf", kategorie="Rechnung")
-    c.execute("INSERT INTO dokument_fakt(dokument_id,art,feld,wert,beleg_seite,beleg_zitat,quelle) "
-              "VALUES (?,?,?,?,?,?,?)", (d["id"], "Rechnung/Beleg", "brutto", geheimnis, 1, "Betrag", "bestaetigt"))
-    c.execute("INSERT INTO dokument_fakt(dokument_id,art,feld,wert,beleg_seite,beleg_zitat,quelle) "
-              "VALUES (?,?,?,?,?,?,?)", (d["id"], "Rechnung/Beleg", "brutto", "9,90 €", 1, "Betrag", "vorschlag"))
-    c.close()
+
+    def boom(*a, **k):
+        raise ValueError(geheimnis)
+    monkeypatch.setattr(vorgaenge, "anlegen", boom)
     r = mcp_client.post("/mcp", headers={"Authorization": "Bearer mcp-test-token"}, json={
         "jsonrpc": "2.0", "id": 8, "method": "tools/call",
-        "params": {"name": "fakt_bestaetigen", "arguments": {"dokument_id": d["id"], "feld": "brutto", "wert": "9,90"}},
+        "params": {"name": "vorgang_neu", "arguments": {"titel": "x"}},
     })
     error = r.json()["error"]
-    assert error["code"] == -32000 and geheimnis in error["message"]
+    assert error["code"] == -32000 and geheimnis in error["message"]          # der Aufrufer sieht den Fehler …
     c = db.connect()
     try:
         message = c.execute("SELECT fehlermeldung FROM mcp_aufruf ORDER BY id DESC LIMIT 1").fetchone()[0]
     finally:
         c.close()
-    assert message and geheimnis not in message
+    assert message == "ValueError" and geheimnis not in message              # … das Protokoll nur den Typ
 
 
 def test_mcp_version_unknown_rejected_und_notification_204(mcp_client):
@@ -152,7 +153,6 @@ def test_mcp_antwort_bleibt_unter_64_kib(mcp_client):
 
 
 def test_mcp_alle_werkzeuge_ueber_gepruefte_backendfunktionen(mcp_client, data_dir):
-    import base64
     import json
     from app import db
 
@@ -197,22 +197,19 @@ def test_mcp_alle_werkzeuge_ueber_gepruefte_backendfunktionen(mcp_client, data_d
     assert call("vorgang_detail", {"id": vorgang["id"]})["titel"] == "MCP geändert"
     assert any(v["id"] == vorgang["id"] for v in call("vorgaenge", {})["daten"])
     assert call("suche", {"q": "MCP"})["daten"]
-    assert call("eingang", {"erledigt": False}) == []
 
-    pdf = b"%PDF-1.4\\n1 0 obj<<>>endobj\\ntrailer<<>>\\n%%EOF\\n"
-    dokument = call("dokument_upload", {"name": "mcp.pdf", "mime": "application/pdf",
-                                         "base64": base64.b64encode(pdf).decode(), "kategorie": "Rechnung"})
-    assert any(d["id"] == dokument["id"] for d in call("dokumente", {})["daten"])
+    from app import db
     c = db.connect()
     try:
-        c.execute("INSERT INTO dokument_fakt(dokument_id,art,feld,wert,beleg_seite,beleg_zitat,quelle) "
-                  "VALUES (?,?,?,?,?,?,?)", (dokument["id"], "Rechnung/Beleg", "brutto", "10,00", 1, "10,00", "vorschlag"))
         soll_id = c.execute("SELECT id FROM sollstellung WHERE mietverhaeltnis_id=? ORDER BY id LIMIT 1", (mv["id"],)).fetchone()[0]
     finally:
         c.close()
-    fakt = call("fakt_bestaetigen", {"dokument_id": dokument["id"], "feld": "brutto", "wert": "10,00"})
-    assert fakt["quelle"] == "bestaetigt"
-    assert call("fakten", {"dokument_id": dokument["id"]})["bestaetigt"]
+    fin = call("finanz_export", {})
+    voll = call("vollexport", {"von": "2026-01-01", "bis": "2026-12-31"})
+    from app import config
+    assert set(fin) == set(voll) == {"datei", "groesse", "zeilen"} and "base64" not in fin
+    assert fin["datei"].startswith("Reimora-Finanz-export-") and voll["datei"].startswith("Reimora-Vollexport-")
+    assert (config.exporte_dir() / fin["datei"]).stat().st_size == fin["groesse"] > 0 and voll["zeilen"] > 0
     assert call("soll_aendern", {"id": soll_id, "grund": "MCP Test", "betrag": "1200"})["manuell"] == 1
 
 
@@ -243,10 +240,8 @@ def test_mcp_fehlerantworten_bleiben_unter_64_kib(mcp_client):
 
 
 def test_mcp_grosse_listen_80_50_und_offset_50_gibt_rest(mcp_client, data_dir):
-    import io
     import json
-    from pypdf import PdfWriter
-    from app import core, db, dokumente, vorgaenge
+    from app import core, db, vorgaenge
 
     c = db.connect()
     try:
@@ -256,13 +251,6 @@ def test_mcp_grosse_listen_80_50_und_offset_50_gibt_rest(mcp_client, data_dir):
                 "verwendung": f"MCPLIST {i:03d}", "betrag": "1,00", "kategorie": "Sonstiges",
                 "steuerart": "keine", "datum_rechnung": "2026-01-01",
             })
-            writer = PdfWriter()
-            writer.add_blank_page(width=72, height=72)
-            writer.add_metadata({"/Title": f"Dokument {i:03d}"})
-            pdf = io.BytesIO()
-            writer.write(pdf)
-            pdf.seek(0)
-            dokumente.speichern(c, pdf, f"dokument-{i:03d}.pdf", kategorie="Rechnung")
     finally:
         c.close()
 
@@ -275,7 +263,7 @@ def test_mcp_grosse_listen_80_50_und_offset_50_gibt_rest(mcp_client, data_dir):
         assert r.status_code == 200 and "result" in r.json(), r.text
         return json.loads(r.json()["result"]["content"][0]["text"])
 
-    for name, filters in (("zahlungen", {}), ("dokumente", {}), ("suche", {"q": "MCPLIST"}), ("vorgaenge", {})):
+    for name, filters in (("zahlungen", {}), ("suche", {"q": "MCPLIST"}), ("vorgaenge", {})):
         erste, zweite = page(name, filters, 0), page(name, filters, 50)
         assert len(erste["daten"]) == 50, name
         assert erste["gesamt"] == zweite["gesamt"] == 80, name
@@ -292,7 +280,7 @@ def test_mcp_offset_schema_und_vielfaches_von_50(mcp_client):
     h = {"Authorization": "Bearer mcp-test-token"}
     r = mcp_client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 31, "method": "tools/list"})
     tools = {x["name"]: x for x in r.json()["result"]["tools"]}
-    for name in ("zahlungen", "dokumente", "suche", "vorgaenge"):
+    for name in ("zahlungen", "suche", "vorgaenge"):
         assert tools[name]["inputSchema"]["properties"]["offset"] == {
             "type": "integer", "minimum": 0, "multipleOf": 50,
         }

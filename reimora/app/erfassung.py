@@ -63,7 +63,7 @@ def beleg_hochladen(conn, zid, fileobj, dateiname, wer="App") -> dict:
     """Datei speichern und als Beleg verknüpfen. Zuordnung steckt schon im Dokument-INSERT (eine Transaktion);
     ein Duplikat, das anderswo hängt, wird vor jeder Änderung abgelehnt."""
     core.zahlung_holen(conn, zid)
-    dok = dokumente.speichern(conn, fileobj, dateiname, None, "Beleg", None, "zahlung", zid, wer)
+    dok = dokumente.speichern(conn, fileobj, dateiname, "zahlung", zid, wer)
     beleg_setzen(conn, zid, dok["id"], wer)
     return dok
 

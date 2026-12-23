@@ -30,11 +30,11 @@ def test_summe_ohne_float_drift():
 
 def test_migration_leer_und_restart(data_dir):
     c = db.connect()
-    assert db.migrate(c) == 4
+    assert db.migrate(c) == 5
     c.execute("INSERT INTO objekt(bezeichnung) VALUES ('A')")
     c.close()
     c = db.connect()
-    assert db.migrate(c) == 4                      # kein zweites Anlegen, Daten bleiben
+    assert db.migrate(c) == 5                      # kein zweites Anlegen, Daten bleiben
     assert c.execute("SELECT COUNT(*) FROM objekt").fetchone()[0] == 1
     c.close()
 

@@ -3,12 +3,13 @@ import json
 import os
 from pathlib import Path
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 SESSION_DAYS = 90            # gleitend (KONZEPT: Zugangsschutz, Sören 20.12.)
 LOGIN_MAX_FAILS = 5          # je IP und Minute
 LOGIN_WINDOW_S = 60
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024      # Anhänge (Ticket-Einträge, Beleg); Limit noch offen, Vorschlag 20 MB
+MAX_DUMP_BYTES = 200 * 1024 * 1024        # hochgeladener Dump zum Einspielen
 MIN_PASSWORD_LEN = 8
 KREDIT_SUMME_CENT = 45_500_000   # Darlehenssumme (Cent); per Einstellung änderbar
 OPTIONS_JSON = Path(os.environ.get("REIMORA_OPTIONS_JSON", "/data/options.json"))
@@ -22,16 +23,9 @@ def db_path() -> Path:
     return data_dir() / "Datenbank" / "reimora.sqlite"
 
 
-def dokumente_dir() -> Path:
-    return data_dir() / "Dokumente"
-
-
-def eingang_dir() -> Path:
-    return data_dir() / "Eingang"
-
-
-def fotos_dir() -> Path:
-    return data_dir() / "Fotos"
+def anhaenge_dir() -> Path:
+    """Kopien der Ticket-Anhänge und Belege (Drive bleibt das Dokumentenhirn, KONZEPT 22.12.)."""
+    return data_dir() / "Anhaenge"
 
 
 def exporte_dir() -> Path:
@@ -43,12 +37,12 @@ def backup_dir() -> Path:
 
 
 def geheim_dir() -> Path:
-    """Token, Client-Secret, Hermes-Zugang, Lauf-Status: nie in DB, Spiegel, Dump oder Repo."""
+    """Lauf-Status (kein Geheimnis im Repo/DB/Dump); Verzeichnis nur für den Eigentümer."""
     return data_dir() / ".geheim"
 
 
 def ensure_dirs() -> None:
-    for p in (db_path().parent, dokumente_dir(), eingang_dir(), fotos_dir(), exporte_dir(), backup_dir()):
+    for p in (db_path().parent, anhaenge_dir(), exporte_dir(), backup_dir()):
         p.mkdir(parents=True, exist_ok=True)
     g = geheim_dir()
     g.mkdir(parents=True, exist_ok=True)
@@ -89,16 +83,12 @@ def mcp_token() -> str:
     return str(_option("mcp_token", "") or "")
 
 
-def google_aktiv() -> bool:
-    return _bool_option("google_aktiv", False)
-
-
-def spiegel_aktiv() -> bool:
-    return _bool_option("spiegel_aktiv", True)
-
-
 def dump_aktiv() -> bool:
     return _bool_option("dump_aktiv", True)
+
+
+def export_aktiv() -> bool:
+    return _bool_option("export_aktiv", True)
 
 
 def ha_webhook_url() -> str:

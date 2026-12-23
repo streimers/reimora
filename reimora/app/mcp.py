@@ -1,13 +1,10 @@
 """MCP über JSON-RPC 2.0 und Streamable HTTP."""
-import base64
 import hashlib
 import hmac
 import json
 import logging
 import time
 from collections import defaultdict, deque
-from io import BytesIO
-from pathlib import Path
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
@@ -40,7 +37,7 @@ BOOLEAN = {"type": "boolean"}
 
 
 TOOLS = [
-    {"name": "suche", "description": "Lokale Volltextsuche über Reimora-Daten.",
+    {"name": "suche", "description": "Lokale Volltextsuche über Buchungen, Tickets und deren Einträge.",
      "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
@@ -53,23 +50,17 @@ TOOLS = [
      "inputSchema": _schema({"jahr": INTEGER, "kategorie": STRING, "steuerart": STRING, "offset": OFFSET})},
     {"name": "zahlung_detail", "description": "Eine Zahlung mit Änderungsverlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
-    {"name": "dokumente", "description": "Sichtbare Dokumente auflisten.",
-     "inputSchema": _schema({"kategorie": STRING, "offset": OFFSET})},
-    {"name": "vorgaenge", "description": "Vorgänge filtern und auflisten.",
+    {"name": "vorgaenge", "description": "Tickets (Vorgänge) filtern und auflisten.",
      "inputSchema": _schema({"status": STRING, "kategorie": STRING, "q": STRING, "offset": OFFSET})},
     {"name": "vorgang_detail", "description": "Einen Vorgang mit Einträgen und Verlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
-    {"name": "eingang", "description": "Dateien im Eingang auflisten.",
-     "inputSchema": _schema({"erledigt": BOOLEAN})},
-    {"name": "fakten", "description": "Faktenvorschläge und bestätigte Fakten eines Dokuments laden.",
-     "inputSchema": _schema({"dokument_id": INTEGER}, ("dokument_id",))},
     {"name": "vorgang_neu", "description": "Einen Vorgang anlegen.",
      "inputSchema": _schema({"titel": STRING, "kategorie": STRING, "frist": STRING, "fristhinweis": STRING,
                               "kontakt_id": INTEGER, "objekt_id": INTEGER, "beschreibung": STRING, "status": STRING,
                               "tags": {"type": "array", "items": STRING}}, ("titel",))},
     {"name": "eintrag_neu", "description": "Einen Verlaufseintrag an einen Vorgang anhängen.",
      "inputSchema": _schema({"vorgang_id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING,
-                              "richtung": STRING, "text": STRING, "dokument_ids": {"type": "array", "items": INTEGER}},
+                              "richtung": STRING, "text": STRING},
                              ("vorgang_id", "text"))},
     {"name": "vorgang_aendern", "description": "Einen Vorgang mit Änderungsverlauf aktualisieren.",
      "inputSchema": _schema({"id": INTEGER, "titel": STRING, "kategorie": STRING, "status": STRING,
@@ -84,16 +75,15 @@ TOOLS = [
                               "datum_rechnung": STRING, "rechnungsnr": STRING, "faellig": STRING, "bezahlt": STRING,
                               "datum_zahlung": STRING, "empfaenger": STRING, "notiz": STRING, "vorgang_id": INTEGER,
                               "steuerjahr": INTEGER, "quelle": STRING}, ("verwendung", "betrag", "kategorie", "steuerart"))},
-    {"name": "dokument_upload", "description": "Ein Dokument per Base64 hochladen und im Backend registrieren.",
-     "inputSchema": _schema({"name": STRING, "mime": STRING, "base64": STRING, "titel": STRING, "kategorie": STRING,
-                              "datum": STRING, "zuordnung_typ": STRING, "zuordnung_id": INTEGER},
-                             ("name", "mime", "base64", "kategorie"))},
-    {"name": "fakt_bestaetigen", "description": "Einen Faktvorschlag für ein Dokument bestätigen.",
-     "inputSchema": _schema({"dokument_id": INTEGER, "feld": STRING, "wert": STRING},
-                             ("dokument_id", "feld", "wert"))},
     {"name": "soll_aendern", "description": "Eine Sollstellung mit Grund als Betrag oder Prozent anpassen.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "betrag": STRING, "prozent": STRING},
                              ("id", "grund"))},
+    {"name": "finanz_export", "description": "Finanz-Export (Excel „Bücher“, für die Steuer) erzeugen; von/bis als JJJJ-MM-TT, "
+     "ohne Angabe alle Jahre. Antwort: Dateiname, Größe, Zeilen (Datei liegt im Exporte-Ordner).",
+     "inputSchema": _schema({"von": STRING, "bis": STRING})},
+    {"name": "vollexport", "description": "Vollexport (lesbares Backup aller App-Tabellen als Excel, inkl. Blatt Anhänge) "
+     "erzeugen; von/bis als JJJJ-MM-TT filtern datierte Zeilen. Antwort: Dateiname, Größe, Zeilen.",
+     "inputSchema": _schema({"von": STRING, "bis": STRING})},
 ]
 _TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
 
@@ -139,7 +129,7 @@ def _validate_args(schema, args):
 
 
 def _dispatch(name, args, conn):
-    from . import core, dokumente, eingang, erfassung, fakten, main, stammdaten, suche, vorgaenge
+    from . import core, erfassung, exporter, main, stammdaten, suche, vorgaenge
     offset = args.get("offset", 0)
 
     if name == "suche":
@@ -161,19 +151,12 @@ def _dispatch(name, args, conn):
         return _page_result(page, offset)
     if name == "zahlung_detail":
         return main.zahlung_detail(args["id"], conn)
-    if name == "dokumente":
-        page = dokumente.liste(conn, args.get("kategorie"), limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
-        return _page_result(page, offset)
     if name == "vorgaenge":
         page = vorgaenge.liste(conn, status=args.get("status"), kategorie=args.get("kategorie"), q=args.get("q"),
                                limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
         return _page_result(page, offset)
     if name == "vorgang_detail":
         return vorgaenge.detail(conn, args["id"])
-    if name == "eingang":
-        return eingang.liste(conn, "erledigt" if args.get("erledigt", False) else "offen")
-    if name == "fakten":
-        return fakten.liste(conn, args["dokument_id"])
     if name == "vorgang_neu":
         return vorgaenge.anlegen(conn, args, wer="mcp")
     if name == "eintrag_neu":
@@ -186,26 +169,15 @@ def _dispatch(name, args, conn):
         return erfassung.mieteingang(conn, args, wer="mcp")
     if name == "ausgabe_neu":
         return erfassung.ausgabe(conn, args, wer="mcp")
-    if name == "dokument_upload":
-        try:
-            data = base64.b64decode(args["base64"], validate=True)
-        except (ValueError, TypeError):
-            raise ValueError("base64 ist ungültig") from None
-        ext = Path(args["name"]).suffix.lower()
-        expected_mime = dokumente.ERLAUBT.get(ext)
-        if not expected_mime or args["mime"] != expected_mime:
-            raise ValueError("mime passt nicht zum Dateityp")
-        return dokumente.speichern(conn, BytesIO(data), args["name"], args.get("titel"), args["kategorie"],
-                                   args.get("datum"), args.get("zuordnung_typ"), args.get("zuordnung_id"), wer="mcp")
-    if name == "fakt_bestaetigen":
-        f = fakten.liste(conn, args["dokument_id"])
-        v = next((x for x in f["vorschlaege"] if x["feld"] == args["feld"]), None)
-        if not v:
-            raise ValueError("Kein offener Vorschlag für dieses Feld")
-        return fakten.bestaetigen(conn, args["dokument_id"], v["id"], args["wert"], wer="mcp")
     if name == "soll_aendern":
         return stammdaten.soll_aendern(conn, args["id"], args["grund"], args.get("betrag"),
                                        args.get("prozent"), wer="mcp")
+    if name == "finanz_export":
+        von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))
+        return exporter.finanz_export(conn, von=von, bis=bis)
+    if name == "vollexport":
+        von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))
+        return exporter.vollexport(conn, von=von, bis=bis)
     raise LookupError("Unbekanntes Werkzeug")
 
 

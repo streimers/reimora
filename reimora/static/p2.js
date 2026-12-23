@@ -1,5 +1,5 @@
 "use strict";
-// Reimora P2 — Vorgänge, Erfassen, Eingang, Stammdaten. Reine Anzeige/Eingabe; Logik und Beträge liegen im Backend.
+// Reimora P2 — Vorgänge, Erfassen, Stammdaten. Reine Anzeige/Eingabe; Logik und Beträge liegen im Backend.
 const lokalHeute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fmtD = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s)) ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : (s || "");
 const fld = (label, el, cls) => h("label", { class: cls || "" }, label, el);
@@ -72,8 +72,8 @@ async function viewVorgaenge() {
 }
 
 function anhangEl(a) {
-  if (/^image\/(jpeg|png|webp)$/.test(a.mime)) return h("a", { href: `/api/dokumente/${a.id}/download`, class: "foto" }, h("img", { src: `/api/dokumente/${a.id}/download?inline=1`, alt: a.titel, loading: "lazy" }));
-  return h("a", { class: "btn sek", href: `/api/dokumente/${a.id}/download` }, "📎 " + a.dateiname);
+  if (/^image\/(jpeg|png|webp)$/.test(a.mime)) return h("a", { href: `/api/anhaenge/${a.id}`, class: "foto" }, h("img", { src: `/api/anhaenge/${a.id}?inline=1`, alt: a.titel, loading: "lazy" }));
+  return h("a", { class: "btn sek", href: `/api/anhaenge/${a.id}` }, "📎 " + a.dateiname);
 }
 
 async function viewVorgang(id) {
@@ -180,38 +180,6 @@ function steuerjahrWahl(z) {   // 10-Tage-Regel: Entscheidung per Hand
     h("button", { class: "sek", onclick: () => setze(h2.standard) }, `Steuerjahr ${h2.standard} (Zahlung)`), h("button", { class: "sek", onclick: () => setze(h2.alternative) }, `Steuerjahr ${h2.alternative}`)), m);
 }
 
-// ---------------------------------------------------------------- Eingang
-async function viewEingang() {
-  const box = h("div"); rahmen("eingang", box);
-  await guard(box, async () => {
-    const [liste, kats, vorgaenge, o] = await Promise.all([api("/eingang"), api("/dokumente/kategorien"), api("/vorgaenge?offen=true"), api("/vorgaenge/optionen")]);
-    const msg = h("div");
-    const datei = h("input", { type: "file", multiple: true, accept: "image/*,.pdf,.xlsx" }), kamera = h("input", { type: "file", accept: "image/*", capture: "environment" });
-    const hoch = async (files) => { try { for (const f of files) { const fd = new FormData(); fd.append("datei", f); await api("/eingang", { method: "POST", body: fd }); } viewEingang(); } catch (e) { meldung(msg, e.message); } };
-    const karteFuer = (x) => {
-      const t = h("input", { value: x.anzeigename.replace(/\.[^.]+$/, "") }), k = h("select", {}, opts(kats, "Sonstiges"));
-      const vsel = h("select", {}, opts(vorgaenge.map((v) => [v.id, `${v.nummer} ${v.titel}`]))), vart = h("select", {}, opts(o.arten, "Dokument")), vtxt = h("input", { placeholder: "Text (optional)" });
-      const nt = h("input", { value: x.anzeigename.replace(/\.[^.]+$/, "") }), nk = h("select", {}, opts(o.kategorien, "", "– Kategorie –"));
-      const emsg = h("div");
-      const los = async (pfad, json) => { try { const r = await api(`/eingang/${x.id}/${pfad}`, { json }); if (r.vorgang) location.hash = "#/vorgang/" + r.vorgang.id; else if (r.eintrag) location.hash = "#/vorgang/" + r.eintrag.vorgang_id; else viewEingang(); } catch (e) { meldung(emsg, e.message); } };
-      const bildlink = /^image\/(jpeg|png|webp)$/.test(x.mime) ? h("a", { href: `/api/eingang/${x.id}/download?inline=1`, class: "foto" }, h("img", { src: `/api/eingang/${x.id}/download?inline=1`, loading: "lazy", alt: x.anzeigename })) : null;
-      const kopf = h("div", { class: "item" }, h("div", { class: "t" }, x.anzeigename),
-        h("div", { class: "s" }, [h("span", { class: "tag" + (x.herkunft === "Import" ? " gelb" : "") }, x.herkunft), `${fmtD(x.erstellt)} · ${Math.max(1, Math.round(x.groesse / 1024))} kB`]),
-        h("div", { class: "b" }, h("a", { class: "btn sek", href: `/api/eingang/${x.id}/download` }, "ansehen")));
-      if (x.herkunft === "Import") return h("div", { class: "card eing" }, kopf, h("p", { class: "muted" }, "Import-Datei: nur ansehen oder herunterladen."));
-      return h("div", { class: "card eing" }, kopf, bildlink,
-        h("details", {}, h("summary", {}, "Als Dokument ablegen"), h("div", { class: "grid" }, fld("Titel", t), fld("Kategorie", k), h("div", { class: "voll" }, h("button", { onclick: () => los("dokument", { titel: t.value, kategorie: k.value }) }, "Ablegen")))),
-        vorgaenge.length ? h("details", {}, h("summary", {}, "An Vorgang anhängen"), h("div", { class: "grid" }, fld("Vorgang", vsel, "voll"), fld("Art", vart), fld("Text", vtxt), h("div", { class: "voll" }, h("button", { onclick: () => los("vorgang", { vorgang_id: +vsel.value, art: vart.value, text: vtxt.value }) }, "Anhängen")))) : null,
-        h("details", {}, h("summary", {}, "Neuer Vorgang daraus"), h("div", { class: "grid" }, fld("Titel", nt, "voll"), fld("Kategorie", nk), h("div", { class: "voll" }, h("button", { onclick: () => los("neuer-vorgang", { titel: nt.value, kategorie: nk.value }) }, "Vorgang anlegen")))),
-        h("p", { class: "muted" }, "Oder einfach liegen lassen."), emsg);
-    };
-    box.replaceChildren(h("h2", {}, "Eingang"), h("p", { class: "muted" }, "Puffer für Unsortiertes: Foto oder Datei hochladen, später einordnen. Ein Eingang-Dokument wird erst nach dem Ablegen gespiegelt."),
-      h("div", { class: "grid" }, dateiFeld("Foto aufnehmen", kamera), dateiFeld("Dateien/Fotos wählen", datei),
-        h("div", { class: "voll" }, h("button", { onclick: () => hoch([...kamera.files, ...datei.files]) }, "In den Eingang hochladen"))), msg,
-      ...(liste.length ? liste.map(karteFuer) : [h("p", { class: "muted pad" }, "Der Eingang ist leer.")]));
-  });
-}
-
 // ---------------------------------------------------------------- Mehr / Stammdaten
 async function viewMehr() {
   const box = h("div"); rahmen("mehr", box);
@@ -232,7 +200,7 @@ async function viewMehr() {
     const mform = mvForm(kontakte, objekte, msg);
     const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, style: "width:80px" });
     box.replaceChildren(h("h2", {}, "Mehr"),
-      h("div", { class: "row" }, h("a", { class: "btn sek", href: "#/dokumente" }, "Dokumente"), h("a", { class: "btn sek", href: "#/buchungen" }, "Alle Buchungen / Excel"), h("a", { class: "btn sek", href: "#/admin" }, "Admin / Betrieb")), msg,
+      h("div", { class: "row" }, h("a", { class: "btn sek", href: "#/buchungen" }, "Alle Buchungen / Excel"), h("a", { class: "btn sek", href: "#/admin" }, "Admin / Betrieb")), msg,
       h("h2", {}, "Mietverhältnisse"),
       mvs.length ? h("div", { class: "liste" }, mvs.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id }, h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`),
         h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""} · ${m.personen.length} Personen`)))) : h("p", { class: "muted" }, "Noch keins."),

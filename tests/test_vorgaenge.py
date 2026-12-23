@@ -11,7 +11,7 @@ def test_migration_002_von_p1_db(data_dir):
     """P1-Stand (user_version 1) mit Daten → Migration vorwärts ohne Datenverlust."""
     c = db.connect()
     sql = db._migrations()
-    assert [n for n, _ in sql] == [1, 2, 3, 4]
+    assert [n for n, _ in sql] == [1, 2, 3, 4, 5]
     # nur v1 anwenden, Daten anlegen, dann v2
     c.execute("BEGIN IMMEDIATE")
     for stmt in db._split(sql[0][1]):
@@ -23,12 +23,12 @@ def test_migration_002_von_p1_db(data_dir):
     c.execute("INSERT INTO mietverhaeltnis(objekt_id,mieter_kontakt_id,beginn) VALUES (1,1,'2026-01-01')")
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,bezahlt) VALUES (2026,'x',1000,'Ausgabe','ja')")
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,bezahlt) VALUES (2026,'y',1000,'Ausgabe','nein')")
-    assert db.migrate(c) == 4
+    assert db.migrate(c) == 5
     p = c.execute("SELECT * FROM mietverhaeltnis_person").fetchall()
     assert len(p) == 1 and p[0]["rolle"] == "Mieter" and p[0]["name"] == "Max Mustermann" and p[0]["kontakt_id"] == 1
     assert [r["steuerjahr"] for r in c.execute("SELECT steuerjahr FROM zahlung ORDER BY id")] == [2026, None]
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert db.migrate(c) == 4        # idempotent
+    assert db.migrate(c) == 5        # idempotent
     c.close()
 
 

@@ -42,6 +42,19 @@ def _migrations() -> list[tuple[int, str]]:
     return out
 
 
+def _nach_005(conn: sqlite3.Connection) -> None:
+    """FTS-Index ohne Dokumenttexte komplett neu aufbauen (keine Geistertreffer)."""
+    from . import suche
+    suche.rebuild(conn)
+
+
+NACH_MIGRATION = {5: _nach_005}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
+
+
+def neueste_version() -> int:
+    return max(n for n, _ in _migrations())
+
+
 def migrate(conn: sqlite3.Connection) -> int:
     """Wendet fehlende Migrationen an (nur vorwärts). Gibt die Version zurück."""
     cur = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -52,6 +65,8 @@ def migrate(conn: sqlite3.Connection) -> int:
         try:
             for stmt in _split(sql):
                 conn.execute(stmt)
+            if n in NACH_MIGRATION:
+                NACH_MIGRATION[n](conn)
             conn.execute(f"PRAGMA user_version = {int(n)}")
         except BaseException:
             conn.execute("ROLLBACK")

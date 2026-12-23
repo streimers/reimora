@@ -17,7 +17,7 @@ then
   exit 1
 fi
 
-mkdir -p /share/reimora/Datenbank /share/reimora/Dokumente /share/reimora/Eingang /share/reimora/Fotos /share/reimora/Exporte /share/reimora/Backup
+mkdir -p /share/reimora/Datenbank /share/reimora/Anhaenge /share/reimora/Exporte /share/reimora/Backup
 mkdir -p /share/reimora/.geheim && chmod 700 /share/reimora/.geheim
 echo "Reimora startet auf Port 9130 …"
 exec python -m uvicorn app.main:app --host 0.0.0.0 --port 9130 --no-proxy-headers --no-server-header --log-level info

@@ -1,4 +1,4 @@
-"""FTS5-Suche über Zahlungstext und Dokument-Titel/Kategorie (Index per Python gepflegt)."""
+"""FTS5-Suche über Buchungen, Tickets (Vorgänge) und deren Einträge (Index per Python gepflegt)."""
 import re
 
 
@@ -16,22 +16,10 @@ def reindex_zahlung(conn, zid):
                  (str(zid), r["verwendung"], text))
 
 
-def reindex_dokument(conn, did):
-    _del(conn, "dokument", did)
-    r = conn.execute("SELECT * FROM dokument WHERE id=?", (did,)).fetchone()
-    if not r or r["ausgeblendet"]:
-        return
-    from . import fakten            # Volltext (PDF-Textebene) lokal in den Index, kein Modell
-    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('dokument',?,?,?)",
-                 (str(did), r["titel"], f'{r["kategorie"]} {r["dateiname"]} {fakten.fts_text(r)}'.strip()))
-
-
 def rebuild(conn):
     conn.execute("DELETE FROM suche")
     for r in conn.execute("SELECT id FROM zahlung WHERE status='aktiv'").fetchall():
         reindex_zahlung(conn, r["id"])
-    for r in conn.execute("SELECT id FROM dokument WHERE ausgeblendet=0").fetchall():
-        reindex_dokument(conn, r["id"])
     for r in conn.execute("SELECT id FROM vorgang").fetchall():
         reindex_vorgang(conn, r["id"])
 

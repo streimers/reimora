@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, fakten, google, hermes, importer, suche, vorgaenge, eingang, stammdaten, erfassung, mcp
+from . import auth, auswertung, betrieb, config, core, db, dokumente, exporter, suche, vorgaenge, stammdaten, erfassung, mcp
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -38,6 +38,10 @@ async def lifespan(app):
         log.info("Reimora %s gestartet, Schema v%s, Daten in %s", config.VERSION, v, config.data_dir())
     finally:
         c.close()
+    try:
+        betrieb.altlasten_bereinigen()      # Reste aus 0.3.x (Dokumente/, Eingang/, Google/Hermes in .geheim/)
+    except Exception:                       # noqa: BLE001 — Aufräumen darf den Start nie verhindern
+        log.exception("Altlasten-Bereinigung fehlgeschlagen")
     task = None
     if os.environ.get("REIMORA_SCHEDULER", "1") != "0":
         task = asyncio.create_task(betrieb.scheduler())
@@ -397,7 +401,6 @@ def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
                    "rueckstand_cent": a["rueckstand_cent"], "rueckstand": fmt_cent(a["rueckstand_cent"]),
                    "naechste_erwartete": a["naechste_erwartete"]})
     return {"jahr": jahr, "jahre": jahre, "werte": auswertung.jahreswerte(conn, jahr), "mietverhaeltnisse": mv,
-            "dokumente": conn.execute("SELECT COUNT(*) FROM dokument WHERE ausgeblendet=0").fetchone()[0],
             "vorgaenge": vorgaenge.fristen(conn)}
 
 
@@ -406,39 +409,23 @@ def suchen(q: str = "", conn=Depends(get_conn)):
     return suche.suchen(conn, q)
 
 
-# --- Import / Export
-def _limit_copy(upload: UploadFile, ziel: Path):
-    n = 0
-    with open(ziel, "wb") as out:
-        while chunk := upload.file.read(1 << 20):
-            n += len(chunk)
-            if n > config.MAX_UPLOAD_BYTES:
-                out.close()
-                ziel.unlink(missing_ok=True)
-                raise core.Fehler("Datei größer als 25 MB")
-            out.write(chunk)
+# --- Exporte (Finanz-Export, Vollexport)
+def _zeitraum_body(body):
+    return exporter.zeitraum(body.get("von"), body.get("bis"))
 
 
-@api.post("/import/excel")
-def import_excel(datei: UploadFile = File(...), conn=Depends(get_conn)):
-    if not (datei.filename or "").lower().endswith(".xlsx"):
-        raise core.Fehler("Nur .xlsx")
-    config.eingang_dir().mkdir(parents=True, exist_ok=True)
-    ziel = config.eingang_dir() / f"import-{int(time.time())}.xlsx"
-    _limit_copy(datei, ziel)
-    try:
-        return importer.excel_importieren(conn, ziel, wer="Import")
-    except core.Fehler:
-        raise
-    except Exception as e:                        # kaputte xlsx → verständliche Meldung
-        log.exception("Import fehlgeschlagen")
-        raise core.Fehler(f"Excel konnte nicht gelesen werden: {type(e).__name__}")
+@api.post("/exporte/finanz")
+def export_finanz(body: dict = Body(default={}), conn=Depends(get_conn)):
+    von, bis = _zeitraum_body(body)
+    r = exporter.finanz_export(conn, von=von, bis=bis)
+    return {**r, "download": f"/api/exporte/{r['datei']}"}
 
 
-@api.post("/export/excel")
-def export_excel(conn=Depends(get_conn)):
-    p = exporter.excel_exportieren(conn)
-    return {"datei": p.name, "groesse": p.stat().st_size, "download": f"/api/exporte/{p.name}"}
+@api.post("/exporte/vollexport")
+def export_voll(body: dict = Body(default={}), conn=Depends(get_conn)):
+    von, bis = _zeitraum_body(body)
+    r = exporter.vollexport(conn, von=von, bis=bis)
+    return {**r, "download": f"/api/exporte/{r['datei']}"}
 
 
 @api.get("/exporte")
@@ -458,38 +445,10 @@ def export_download(name: str):
     return FileResponse(p, filename=name, media_type=dokumente.ERLAUBT[".xlsx"], content_disposition_type="attachment")
 
 
-# --- Dokumente
-@api.get("/dokumente")
-def dokumente_liste(kategorie: str | None = None, ausgeblendet: bool = False, conn=Depends(get_conn)):
-    return dokumente.liste(conn, kategorie, ausgeblendet)
-
-
-@api.get("/dokumente/kategorien")
-def dokumente_kategorien():
-    return list(dokumente.KATEGORIEN)
-
-
-@api.post("/dokumente")
-def dokument_upload(datei: UploadFile = File(...), titel: str = Form(""), kategorie: str = Form("Sonstiges"),
-                    datum: str = Form(""), zuordnung_typ: str = Form(""), zuordnung_id: str = Form(""),
-                    conn=Depends(get_conn)):
-    return dokumente.speichern(conn, datei.file, datei.filename or "datei", titel or None, kategorie, datum or None,
-                               zuordnung_typ or None, int(zuordnung_id) if zuordnung_id else None)
-
-
-@api.get("/dokumente/{did}")
-def dokument_detail(did: int, ausgeblendet: bool = False, conn=Depends(get_conn)):
+# --- Anhänge (Kopien an Ticket-Einträgen und Buchungen)
+@api.get("/anhaenge/{did}")
+def anhang_lesen(did: int, inline: bool = False, conn=Depends(get_conn)):
     r = dokumente.holen(conn, did)
-    if r["ausgeblendet"] and not ausgeblendet:
-        raise core.Fehler("Dokument nicht gefunden (ausgeblendet)")
-    return dict(r)
-
-
-@api.get("/dokumente/{did}/download")
-def dokument_download(did: int, ausgeblendet: bool = False, inline: bool = False, conn=Depends(get_conn)):
-    r = dokumente.holen(conn, did)
-    if r["ausgeblendet"] and not ausgeblendet:
-        raise core.Fehler("Dokument nicht gefunden (ausgeblendet)")
     p = dokumente.pfad(r)
     if not p.is_file():
         raise core.Fehler("Datei nicht gefunden")
@@ -498,57 +457,12 @@ def dokument_download(did: int, ausgeblendet: bool = False, inline: bool = False
                         content_disposition_type="inline" if zeigen else "attachment")
 
 
-@api.post("/dokumente/{did}/ausblenden")
-def dokument_ausblenden(did: int, body: dict = Body(...), conn=Depends(get_conn)):
-    return dokumente.ausblenden(conn, did, body.get("grund"))
-
-
-@api.post("/dokumente/{did}/einblenden")
-def dokument_einblenden(did: int, conn=Depends(get_conn)):
-    return dokumente.einblenden(conn, did)
-
-
-@api.delete("/dokumente/{did}")
-def dokument_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
+@api.delete("/anhaenge/{did}")
+def anhang_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
     return dokumente.loeschen(conn, did, body.get("grund"))
 
 
-@api.post("/dokumente/{did}/art")
-def dokument_art(did: int, body: dict = Body(...)):
-    c = db.connect()
-    try:
-        return fakten.art_setzen(c, did, body.get("art"))
-    finally:
-        c.close()
-
-
-# --- Fakten (nur per Knopf; Vorschlag → bestätigen)
-@api.get("/fakten/katalog")
-def fakten_katalog():
-    return fakten.katalog_liste()
-
-
-@api.get("/dokumente/{did}/fakten")
-def fakten_liste(did: int, conn=Depends(get_conn)):
-    return fakten.liste(conn, did)
-
-
-@api.post("/dokumente/{did}/fakten/auslesen", status_code=202)
-def fakten_auslesen(did: int):
-    return fakten.starten(did)
-
-
-@api.post("/dokumente/{did}/fakten/{fid}/bestaetigen")
-def fakt_bestaetigen(did: int, fid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
-    return fakten.bestaetigen(conn, did, fid, body.get("wert"))
-
-
-@api.post("/dokumente/{did}/fakten/{fid}/verwerfen")
-def fakt_verwerfen(did: int, fid: int, conn=Depends(get_conn)):
-    return fakten.verwerfen(conn, did, fid)
-
-
-# --- Betrieb / Admin
+# --- Betrieb / Admin (Dump, Läufe)
 @api.get("/betrieb/status")
 def betrieb_status():
     return betrieb.betrieb_status()
@@ -559,42 +473,26 @@ def betrieb_lauf(body: dict = Body(...)):
     return betrieb.manuell_starten(str(body.get("lauf", "")))
 
 
-@api.get("/admin/google")
-def admin_google():
-    return google.status()
+@api.get("/admin/dump")
+def admin_dump_liste():
+    return betrieb.dump_liste()
 
 
-@api.post("/admin/google/url")
-def admin_google_url():
-    if not config.google_aktiv():
-        raise core.Fehler("Add-on-Option google_aktiv ist aus")
-    return {"url": google.auth_url()}
+@api.post("/admin/dump")
+def admin_dump_jetzt():
+    r = betrieb.dump_jetzt()
+    return {**r, "download": f"/api/admin/dump/{r['datei']}"}
 
 
-@api.post("/admin/google/code")
-def admin_google_code(body: dict = Body(...)):
-    return google.code_einloesen(str(body.get("code", "")))
+@api.post("/admin/dump/einspielen")
+def admin_dump_einspielen(datei: UploadFile = File(...)):
+    return betrieb.dump_einspielen(datei.file)
 
 
-@api.post("/admin/google/abmelden")
-def admin_google_abmelden():
-    return google.abmelden()
-
-
-@api.get("/admin/hermes")
-def admin_hermes():
-    return hermes.status()
-
-
-@api.put("/admin/hermes")
-def admin_hermes_setzen(body: dict = Body(...)):
-    hermes.speichern(body.get("url"), body.get("token"), body.get("ca_pem"))
-    return hermes.status()
-
-
-@api.post("/admin/hermes/pruefen")
-def admin_hermes_pruefen():
-    return hermes.pruefen()
+@api.get("/admin/dump/{name}")
+def admin_dump_download(name: str):
+    p = betrieb.dump_pfad(name)
+    return FileResponse(p, filename=name, media_type="application/vnd.sqlite3", content_disposition_type="attachment")
 
 
 # --- Vorgänge (Tickets)
@@ -638,13 +536,11 @@ def eintrag_neu(vid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 
 @api.post("/vorgaenge/{vid}/anhang")
-def vorgang_anhang(vid: int, datei: UploadFile = File(...), eintrag_id: str = Form(""), titel: str = Form(""),
-                   conn=Depends(get_conn)):
+def vorgang_anhang(vid: int, datei: UploadFile = File(...), eintrag_id: str = Form(""), conn=Depends(get_conn)):
     """Anhang/Foto hochladen (Zuordnung Vorgang); mit eintrag_id zusätzlich an den Eintrag hängen."""
     vorgaenge.holen(conn, vid)
     name = datei.filename or "datei"
-    kat = "Foto" if Path(name).suffix.lower() in eingang.BILD else "Korrespondenz"
-    dok = dokumente.speichern(conn, datei.file, name, titel or None, kat, None, "vorgang", vid)
+    dok = dokumente.speichern(conn, datei.file, name, "vorgang", vid)
     if eintrag_id:
         e = vorgaenge.eintrag_holen(conn, int(eintrag_id))
         if e["vorgang_id"] != vid:
@@ -656,45 +552,6 @@ def vorgang_anhang(vid: int, datei: UploadFile = File(...), eintrag_id: str = Fo
 @api.put("/eintraege/{eid}")
 def eintrag_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return vorgaenge.eintrag_aendern(conn, eid, body)
-
-
-# --- Eingang (Puffer)
-@api.get("/eingang")
-def eingang_liste(erledigt: bool = False, conn=Depends(get_conn)):
-    return eingang.liste(conn, "erledigt" if erledigt else "offen")
-
-
-@api.post("/eingang")
-def eingang_upload(datei: UploadFile = File(...), conn=Depends(get_conn)):
-    return eingang.hochladen(conn, datei.file, datei.filename or "datei")
-
-
-@api.get("/eingang/{eid}/download")
-def eingang_download(eid: int, inline: bool = False, conn=Depends(get_conn)):
-    r = eingang.holen(conn, eid)
-    p = eingang.pfad(r)
-    if not p.is_file():
-        raise core.Fehler("Datei nicht gefunden")
-    zeigen = inline and r["mime"] in ("image/jpeg", "image/png", "image/webp", "application/pdf")
-    return FileResponse(p, filename=r["anzeigename"], media_type=r["mime"],
-                        content_disposition_type="inline" if zeigen else "attachment")
-
-
-@api.post("/eingang/{eid}/dokument")
-def eingang_dokument(eid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
-    return eingang.als_dokument(conn, eid, body.get("titel"), body.get("kategorie") or "Sonstiges", body.get("datum"))
-
-
-@api.post("/eingang/{eid}/vorgang")
-def eingang_an_vorgang(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    if not body.get("vorgang_id"):
-        raise core.Fehler("vorgang_id fehlt")
-    return eingang.an_vorgang(conn, eid, int(body["vorgang_id"]), body.get("art"), body.get("richtung"), body.get("text"))
-
-
-@api.post("/eingang/{eid}/neuer-vorgang")
-def eingang_neuer_vorgang(eid: int, body: dict = Body(default={}), conn=Depends(get_conn)):
-    return eingang.neuer_vorgang(conn, eid, body)
 
 
 app.include_router(mcp.router)
