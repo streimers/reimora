@@ -576,8 +576,8 @@ async def endpoint(request: Request):
     if method == "notifications/initialized":
         return Response(status_code=204)
     if method == "initialize":
-        if params.get("protocolVersion") != PROTOCOL_VERSION:
-            return _error_response(rid, -32602, "Unsupported protocol version", status_code=400)
+        # MCP-Spec: eine angebotene Version, die der Server nicht kennt, wird nicht abgelehnt,
+        # sondern mit der eigenen unterstützten Version beantwortet (der Client entscheidet weiter).
         result = {"protocolVersion": PROTOCOL_VERSION, "capabilities": {"tools": {}},
                   "serverInfo": {"name": "reimora", "version": config.VERSION}}
     elif method == "ping":

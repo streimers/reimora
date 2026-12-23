@@ -10,6 +10,8 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.6.1:** MCP `initialize` beantwortet eine andere angebotene Protokollversion mit der eigenen (`2025-06-18`) statt abzulehnen — Hermes kann den Reimora-MCP-Server damit als regulären MCP-Server einbinden.
+
 **0.6.0 (P5):** Ereignisse (Chronik am Mietverhältnis/Objekt, Jahresabrechnung mit direkter Mietanpassung), Zähler/Zählerstände, Verträge als Info-Liste, Chronik in den Detailseiten, Suche und Vollexport erweitert, MCP mit 53 Werkzeugen. Migration 006. Details: `docs/NOTES-P5.md`.
 
 **0.5.0 (Umbau 2):** Neue Navigation (Seitenliste/Schublade, Logo → Dashboard, Unterseiten-Leiste), Tickets (statt „Vorgänge“, Anlegen mit Anhang in einem Schritt,

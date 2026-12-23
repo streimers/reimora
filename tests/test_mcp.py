@@ -117,13 +117,16 @@ def test_mcp_audit_speichert_keine_inhalte_in_fehlermeldung(mcp_client, data_dir
     assert message == "ValueError" and geheimnis not in message              # … das Protokoll nur den Typ
 
 
-def test_mcp_version_unknown_rejected_und_notification_204(mcp_client):
+def test_mcp_version_verhandelt_und_notification_204(mcp_client):
     h = {"Authorization": "Bearer mcp-test-token"}
-    bad = mcp_client.post("/mcp", headers=h, json={
-        "jsonrpc": "2.0", "id": 5, "method": "initialize",
-        "params": {"protocolVersion": "2024-11-05"},
-    })
-    assert bad.status_code == 400
+    # MCP-Spec: unbekannte/andere angebotene Version → Antwort nennt die eigene (2025-06-18), kein Fehler
+    for angeboten in ("2024-11-05", "2025-11-25"):
+        r = mcp_client.post("/mcp", headers=h, json={
+            "jsonrpc": "2.0", "id": 5, "method": "initialize",
+            "params": {"protocolVersion": angeboten},
+        })
+        assert r.status_code == 200
+        assert r.json()["result"]["protocolVersion"] == "2025-06-18"
     notice = mcp_client.post("/mcp", headers=h, json={
         "jsonrpc": "2.0", "method": "notifications/initialized", "params": {},
     })

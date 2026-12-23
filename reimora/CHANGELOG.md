@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1 — MCP-Versionsverhandlung
+- `initialize` lehnt eine angebotene Protokollversion nicht mehr mit `-32602` ab, sondern antwortet wie die MCP-Spezifikation verlangt mit der eigenen (`2025-06-18`); der Client entscheidet weiter. Damit verbinden sich auch Clients, die neuere Versionen anbieten (Hermes/MCP-SDK 2.3.0 bietet `2025-11-25` an). Kein anderes Verhalten geändert.
+
 ## 0.6.0 — P5: Ereignisse, Zähler, Verträge
 - Neu: **Ereignisse** (Chronik) am Mietverhältnis (Einzug, Jahresabrechnung, Auszug, Sonstiges) und am Objekt (Jahresversammlung); Eckdaten + Drive-Link, Änderungsverlauf, Löschen mit Grund. Keine Fristen.
 - **Jahresabrechnung** zeigt die aktuelle Miete; „Miete ab Monat anpassen“ legt in derselben Transaktion die Mietanpassung an und verknüpft sie, danach werden die Sollstellungen nachgezogen.
