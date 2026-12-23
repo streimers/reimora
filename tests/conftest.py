@@ -19,7 +19,16 @@ import tempfile
 os.environ["REIMORA_DATA_DIR"] = tempfile.mkdtemp(prefix="reimora-test-")
 os.environ.setdefault("REIMORA_ACCESS_PASSWORD", "test-passwort-123")
 os.environ.setdefault("REIMORA_SCHEDULER", "0")          # kein Scheduler in Tests
-os.environ.setdefault("REIMORA_OPT_GOOGLE_AKTIV", "false")
+
+
+@pytest.fixture(autouse=True)
+def _nie_share_reimora():
+    """Wachsam-Probe (Umbau 1: eine Suite schrieb einmal in /share/reimora): vor und nach jedem Test muss die
+    Datenquelle ein Temp-Verzeichnis sein."""
+    from app import config
+    assert not str(config.data_dir()).startswith("/share/reimora"), "Test würde in /share/reimora schreiben"
+    yield
+    assert not str(config.data_dir()).startswith("/share/reimora"), "Test hat /share/reimora als Datenquelle hinterlassen"
 
 
 @pytest.fixture

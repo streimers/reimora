@@ -3,7 +3,7 @@ import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from . import core
+from . import core, suche
 from .core import Fehler, _iso
 from .db import get_setting, log_aenderung, set_setting, tx
 from .money import parse_cent
@@ -111,7 +111,8 @@ def anlegen(conn, w: dict, mieter: list, mitbewohner: list, wer="App") -> dict:
                          "notiz,sortierung) VALUES (?,?,?,?,?,?,?,?,?)",
                          (mid, p["rolle"], p["kontakt_id"], p["name"], p["verhaeltnis"], p["einzug"], p["auszug"], p["notiz"], i))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "angelegt")
-    soll = core.sollstellungen_erzeugen(conn, mid)
+        suche.reindex_mv(conn, mid)
+    soll = core.sollstellungen_erzeugen(conn, mid, wer=wer)
     return {**detail(conn, mid), "sollstellungen": soll}
 
 
@@ -140,7 +141,8 @@ def aendern(conn, mid, felder: dict, wer="App") -> dict:
         with tx(conn):
             conn.execute(f"UPDATE mietverhaeltnis SET {', '.join(k + '=?' for k in neu)} WHERE id=?", (*neu.values(), mid))
             log_aenderung(conn, "mietverhaeltnis", mid, wer, "geändert", felder.get("grund"), vorher)
-        core.sollstellungen_erzeugen(conn, mid)
+            suche.reindex_mv(conn, mid)
+        core.sollstellungen_erzeugen(conn, mid, wer=wer)
     return detail(conn, mid)
 
 
@@ -159,6 +161,7 @@ def person_neu(conn, mid, rolle, p: dict, wer="App") -> dict:
                            "notiz,sortierung) VALUES (?,?,?,?,?,?,?,?,?)",
                            (mid, q["rolle"], q["kontakt_id"], q["name"], q["verhaeltnis"], q["einzug"], q["auszug"], q["notiz"], n))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, f"{rolle} hinzugefügt", q["name"])
+        suche.reindex_mv(conn, mid)
     return detail(conn, mid)
 
 
@@ -172,6 +175,7 @@ def person_aendern(conn, mid, pid, felder: dict, wer="App") -> dict:
                      (q["kontakt_id"], q["name"], q["verhaeltnis"], q["einzug"], q["auszug"], q["notiz"], pid))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person geändert", alt["name"], dict(alt))
         _altspalte(conn, mid)
+        suche.reindex_mv(conn, mid)
     return detail(conn, mid)
 
 
@@ -188,6 +192,7 @@ def person_entfernen(conn, mid, pid, grund, wer="App") -> dict:
         conn.execute("DELETE FROM mietverhaeltnis_person WHERE id=?", (pid,))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person entfernt", grund, dict(alt))
         _altspalte(conn, mid)
+        suche.reindex_mv(conn, mid)
     return detail(conn, mid)
 
 
@@ -226,3 +231,177 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App") -> dict
         log_aenderung(conn, "sollstellung", sid, wer, "Soll geändert", grund,
                       {"soll_cent": z["soll_cent"], "prozent": prozent})
     return dict(conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone())
+
+
+# ------------------------------------------------------------------ Kontakte und Objekte
+KON = ("name", "rolle", "email", "telefon", "adresse", "notiz")
+OBJ = ("typ", "bezeichnung", "einheit", "adresse", "stellplatz", "keller", "notiz")
+OBJEKT_TYPEN = ("vermietet", "selbstgenutzt")
+
+
+def _pick(body, felder):
+    return {k: body[k] for k in felder if k in body}
+
+
+def _text(werte: dict) -> dict:
+    return {k: (v.strip() or None if isinstance(v, str) and k not in ("name", "bezeichnung") else v) for k, v in werte.items()}
+
+
+def _holen(conn, tabelle, rid):
+    r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
+    if not r:
+        raise Fehler(f"{tabelle} nicht gefunden")
+    return dict(r)
+
+
+def _stamm_anlegen(conn, tabelle, werte, wer, reindex):
+    cols = ",".join(werte)
+    with tx(conn):
+        cur = conn.execute(f"INSERT INTO {tabelle}({cols}) VALUES ({','.join('?' * len(werte))})", tuple(werte.values()))
+        log_aenderung(conn, tabelle, cur.lastrowid, wer, "angelegt")
+        reindex(conn, cur.lastrowid)
+    return _holen(conn, tabelle, cur.lastrowid)
+
+
+def _stamm_aendern(conn, tabelle, rid, neu, grund, wer, reindex):
+    alt = _holen(conn, tabelle, rid)
+    neu = {k: v for k, v in neu.items() if alt[k] != v}
+    if neu:
+        with tx(conn):
+            conn.execute(f"UPDATE {tabelle} SET {', '.join(k + '=?' for k in neu)} WHERE id=?", (*neu.values(), rid))
+            log_aenderung(conn, tabelle, rid, wer, "geändert", grund, {k: alt[k] for k in neu})
+            reindex(conn, rid)
+    return _holen(conn, tabelle, rid)
+
+
+def _kontakt_nach(conn, kid):
+    """Mieter-Namen im Mietverhältnis sind Kopien des Kontaktnamens → bei Umbenennung mitziehen, dann Index."""
+    r = conn.execute("SELECT name FROM kontakt WHERE id=?", (kid,)).fetchone()
+    if r:
+        conn.execute("UPDATE mietverhaeltnis_person SET name=? WHERE kontakt_id=? AND rolle='Mieter' AND name<>?",
+                     (r["name"], kid, r["name"]))
+    suche.reindex_umfeld_kontakt(conn, kid)
+
+
+def kontakt_anlegen(conn, body: dict, wer="App") -> dict:
+    w = _text(_pick(body, KON))
+    if not (w.get("name") or "").strip():
+        raise Fehler("name fehlt")
+    if "rolle" in w and not w["rolle"]:
+        w.pop("rolle")                       # Spaltenvorgabe „Sonstiges“
+    return _stamm_anlegen(conn, "kontakt", w, wer, _kontakt_nach)
+
+
+def kontakt_aendern(conn, kid: int, body: dict, wer="App") -> dict:
+    neu = _text(_pick(body, KON))
+    if "name" in neu and not (neu["name"] or "").strip():
+        raise Fehler("name fehlt")
+    if "rolle" in neu and not neu["rolle"]:
+        raise Fehler("rolle fehlt")
+    return _stamm_aendern(conn, "kontakt", kid, neu, body.get("grund"), wer, _kontakt_nach)
+
+
+def _objekt_pruefen(w: dict) -> dict:
+    if "typ" in w and w["typ"] not in OBJEKT_TYPEN:
+        raise Fehler(f"typ: {OBJEKT_TYPEN}")
+    return w
+
+
+def objekt_anlegen(conn, body: dict, wer="App") -> dict:
+    w = _text(_pick(body, OBJ))
+    if "typ" in w and not w["typ"]:
+        w.pop("typ")                         # Spaltenvorgabe „vermietet“
+    _objekt_pruefen(w)
+    if not (w.get("bezeichnung") or "").strip():
+        raise Fehler("bezeichnung fehlt")
+    return _stamm_anlegen(conn, "objekt", w, wer, suche.reindex_umfeld_objekt)
+
+
+def objekt_aendern(conn, oid: int, body: dict, wer="App") -> dict:
+    neu = _objekt_pruefen(_text(_pick(body, OBJ)))
+    if "bezeichnung" in neu and not (neu["bezeichnung"] or "").strip():
+        raise Fehler("bezeichnung fehlt")
+    return _stamm_aendern(conn, "objekt", oid, neu, body.get("grund"), wer, suche.reindex_umfeld_objekt)
+
+
+def _mv_kurz(conn, where, par) -> list[dict]:
+    return [{"id": r["id"], "objekt": r["objekt"], "beginn": r["beginn"], "ende": r["ende"],
+             "mieter": anzeigename(personen(conn, r["id"])), "aktiv": _aktiv(r["beginn"], r["ende"])}
+            for r in conn.execute("SELECT DISTINCT m.id, m.beginn, m.ende, o.bezeichnung AS objekt FROM mietverhaeltnis m "
+                                  "JOIN objekt o ON o.id=m.objekt_id "
+                                  "LEFT JOIN mietverhaeltnis_person p ON p.mietverhaeltnis_id=m.id "
+                                  f"WHERE {where} ORDER BY m.beginn DESC, m.id DESC", par)]
+
+
+def _aktiv(beginn, ende, heute: date | None = None) -> bool:
+    from . import config
+    h = (heute or config.heute()).isoformat()
+    return beginn <= h and (not ende or ende >= h)
+
+
+def _tickets_kurz(conn, where, par) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        f"SELECT id, nummer, titel, status, frist FROM vorgang WHERE {where} ORDER BY id DESC", par)]
+
+
+def kontakt_detail(conn, kid: int) -> dict:
+    k = _holen(conn, "kontakt", kid)
+    k["mietverhaeltnisse"] = _mv_kurz(conn, "p.kontakt_id=?", (kid,))
+    k["tickets"] = _tickets_kurz(conn, "kontakt_id=?", (kid,))
+    return k
+
+
+def objekt_detail(conn, oid: int) -> dict:
+    o = _holen(conn, "objekt", oid)
+    o["mietverhaeltnisse"] = _mv_kurz(conn, "m.objekt_id=?", (oid,))
+    o["tickets"] = _tickets_kurz(conn, "objekt_id=?", (oid,))
+    return o
+
+
+# ------------------------------------------------------------------ Mietverhältnis aus Rohdaten, Mietanpassung
+def _cent_feld(body, feld, default=0):
+    v = body.get(feld)
+    if v in (None, ""):
+        return default
+    try:
+        return parse_cent(v)
+    except ValueError as e:
+        raise Fehler(f"{feld}: {e}")
+
+
+def mv_werte(body: dict) -> dict:
+    w = _pick(body, ("objekt_id", "kaution_anlage", "notiz"))
+    w["beginn"] = _iso(body.get("beginn"), "beginn", pflicht=True)
+    w["ende"] = _iso(body.get("ende"), "ende")
+    for f in ("grundmiete", "stellplatz", "kueche", "nebenkosten_vz", "kaution"):
+        w[f"{f}_cent"] = _cent_feld(body, f)
+    if body.get("faellig_tag"):
+        w["faellig_tag"] = int(body["faellig_tag"])
+    return w
+
+
+def mv_neu(conn, body: dict, wer="App") -> dict:
+    """mieter: [{kontakt_id}], mitbewohner: [{name, verhaeltnis, …}]; Altform mieter_kontakt_id wird akzeptiert."""
+    mieter = body.get("mieter") or ([{"kontakt_id": body["mieter_kontakt_id"]}] if body.get("mieter_kontakt_id") else [])
+    return anlegen(conn, mv_werte(body), mieter, body.get("mitbewohner") or [], wer=wer)
+
+
+def mietanpassung_neu(conn, mid: int, body: dict, wer="App") -> dict:
+    mv = conn.execute("SELECT * FROM mietverhaeltnis WHERE id=?", (mid,)).fetchone()
+    if not mv:
+        raise Fehler("Mietverhältnis nicht gefunden")
+    ab = (body.get("ab_monat") or "")[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", ab):
+        raise Fehler("ab_monat: YYYY-MM")
+    with tx(conn):
+        conn.execute(
+            "INSERT INTO mietanpassung(mietverhaeltnis_id,ab_monat,grundmiete_cent,stellplatz_cent,kueche_cent,"
+            "nebenkosten_vz_cent,grund) VALUES (?,?,?,?,?,?,?)",
+            (mid, ab,
+             _cent_feld(body, "grundmiete") if "grundmiete" in body else mv["grundmiete_cent"],
+             _cent_feld(body, "stellplatz") if "stellplatz" in body else mv["stellplatz_cent"],
+             _cent_feld(body, "kueche") if "kueche" in body else mv["kueche_cent"],
+             _cent_feld(body, "nebenkosten_vz") if "nebenkosten_vz" in body else mv["nebenkosten_vz_cent"],
+             body.get("grund")))
+        log_aenderung(conn, "mietverhaeltnis", mid, wer, "mietanpassung", body.get("grund"), {"ab_monat": ab})
+    return core.sollstellungen_erzeugen(conn, mid, wer=wer)

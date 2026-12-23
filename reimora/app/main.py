@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,6 +36,8 @@ async def lifespan(app):
     c = db.connect()
     try:
         v = db.migrate(c)
+        if suche.sicherstellen(c):
+            log.info("Suchindex neu aufgebaut (Kontakte/Objekte/Mietverhältnisse)")
         log.info("Reimora %s gestartet, Schema v%s, Daten in %s", config.VERSION, v, config.data_dir())
     finally:
         c.close()
@@ -130,26 +133,6 @@ def me(request: Request, conn=Depends(get_conn)):
 api = APIRouter(prefix="/api", dependencies=[Depends(require_login)])
 
 
-def _cent(body, feld, default=0):
-    v = body.get(feld)
-    if v in (None, ""):
-        return default
-    try:
-        return parse_cent(v)
-    except ValueError as e:
-        raise core.Fehler(f"{feld}: {e}")
-
-
-def _insert(conn, tabelle, werte: dict):
-    cols = ",".join(werte)
-    cur = conn.execute(f"INSERT INTO {tabelle}({cols}) VALUES ({','.join('?' * len(werte))})", tuple(werte.values()))
-    return cur.lastrowid
-
-
-def _pick(body, felder):
-    return {k: body[k] for k in felder if k in body}
-
-
 def _get(conn, tabelle, rid):
     r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
     if not r:
@@ -158,10 +141,6 @@ def _get(conn, tabelle, rid):
 
 
 # --- Objekt / Kontakt
-OBJ = ("typ", "bezeichnung", "einheit", "adresse", "stellplatz", "keller", "notiz")
-KON = ("name", "rolle", "email", "telefon", "adresse", "notiz")
-
-
 @api.get("/objekte")
 def objekte(conn=Depends(get_conn)):
     return [dict(r) for r in conn.execute("SELECT * FROM objekt ORDER BY id")]
@@ -169,23 +148,17 @@ def objekte(conn=Depends(get_conn)):
 
 @api.post("/objekte")
 def objekt_neu(body: dict = Body(...), conn=Depends(get_conn)):
-    if not (body.get("bezeichnung") or "").strip():
-        raise core.Fehler("bezeichnung fehlt")
-    with db.tx(conn):
-        oid = _insert(conn, "objekt", _pick(body, OBJ))
-        db.log_aenderung(conn, "objekt", oid, "App", "angelegt")
-    return _get(conn, "objekt", oid)
+    return stammdaten.objekt_anlegen(conn, body)
+
+
+@api.get("/objekte/{oid}")
+def objekt_detail(oid: int, conn=Depends(get_conn)):
+    return stammdaten.objekt_detail(conn, oid)
 
 
 @api.put("/objekte/{oid}")
 def objekt_aendern(oid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    alt = _get(conn, "objekt", oid)
-    neu = _pick(body, OBJ)
-    if neu:
-        with db.tx(conn):
-            conn.execute(f"UPDATE objekt SET {', '.join(k + '=?' for k in neu)} WHERE id=?", (*neu.values(), oid))
-            db.log_aenderung(conn, "objekt", oid, "App", "geändert", body.get("grund"), {k: alt[k] for k in neu})
-    return _get(conn, "objekt", oid)
+    return stammdaten.objekt_aendern(conn, oid, body)
 
 
 @api.get("/kontakte")
@@ -195,37 +168,20 @@ def kontakte(conn=Depends(get_conn)):
 
 @api.post("/kontakte")
 def kontakt_neu(body: dict = Body(...), conn=Depends(get_conn)):
-    if not (body.get("name") or "").strip():
-        raise core.Fehler("name fehlt")
-    with db.tx(conn):
-        kid = _insert(conn, "kontakt", _pick(body, KON))
-        db.log_aenderung(conn, "kontakt", kid, "App", "angelegt")
-    return _get(conn, "kontakt", kid)
+    return stammdaten.kontakt_anlegen(conn, body)
+
+
+@api.get("/kontakte/{kid}")
+def kontakt_detail(kid: int, conn=Depends(get_conn)):
+    return stammdaten.kontakt_detail(conn, kid)
 
 
 @api.put("/kontakte/{kid}")
 def kontakt_aendern(kid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    alt = _get(conn, "kontakt", kid)
-    neu = _pick(body, KON)
-    if neu:
-        with db.tx(conn):
-            conn.execute(f"UPDATE kontakt SET {', '.join(k + '=?' for k in neu)} WHERE id=?", (*neu.values(), kid))
-            db.log_aenderung(conn, "kontakt", kid, "App", "geändert", body.get("grund"), {k: alt[k] for k in neu})
-    return _get(conn, "kontakt", kid)
+    return stammdaten.kontakt_aendern(conn, kid, body)
 
 
 # --- Mietverhältnis / Sollstellungen / Abgleich
-def _mv_werte(body):
-    w = _pick(body, ("objekt_id", "kaution_anlage", "notiz"))
-    w["beginn"] = core._iso(body.get("beginn"), "beginn", pflicht=True)
-    w["ende"] = core._iso(body.get("ende"), "ende")
-    for f in ("grundmiete", "stellplatz", "kueche", "nebenkosten_vz", "kaution"):
-        w[f"{f}_cent"] = _cent(body, f)
-    if body.get("faellig_tag"):
-        w["faellig_tag"] = int(body["faellig_tag"])
-    return w
-
-
 @api.get("/mietverhaeltnisse")
 def mietverhaeltnisse(conn=Depends(get_conn)):
     return stammdaten.liste(conn)
@@ -239,8 +195,7 @@ def mv_detail(mid: int, conn=Depends(get_conn)):
 @api.post("/mietverhaeltnisse")
 def mv_neu(body: dict = Body(...), conn=Depends(get_conn)):
     """mieter: [{kontakt_id}], mitbewohner: [{name, verhaeltnis, …}]; Altform mieter_kontakt_id wird akzeptiert."""
-    mieter = body.get("mieter") or ([{"kontakt_id": body["mieter_kontakt_id"]}] if body.get("mieter_kontakt_id") else [])
-    return stammdaten.anlegen(conn, _mv_werte(body), mieter, body.get("mitbewohner") or [])
+    return stammdaten.mv_neu(conn, body)
 
 
 @api.put("/mietverhaeltnisse/{mid}")
@@ -296,20 +251,7 @@ def zahlung_beleg(zid: int, datei: UploadFile = File(...), conn=Depends(get_conn
 
 @api.post("/mietverhaeltnisse/{mid}/anpassungen")
 def mv_anpassung(mid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    mv = _get(conn, "mietverhaeltnis", mid)
-    ab = (body.get("ab_monat") or "")[:7]
-    if not re.fullmatch(r"\d{4}-\d{2}", ab):
-        raise core.Fehler("ab_monat: YYYY-MM")
-    with db.tx(conn):
-        _insert(conn, "mietanpassung", {
-            "mietverhaeltnis_id": mid, "ab_monat": ab,
-            "grundmiete_cent": _cent(body, "grundmiete") if "grundmiete" in body else mv["grundmiete_cent"],
-            "stellplatz_cent": _cent(body, "stellplatz") if "stellplatz" in body else mv["stellplatz_cent"],
-            "kueche_cent": _cent(body, "kueche") if "kueche" in body else mv["kueche_cent"],
-            "nebenkosten_vz_cent": _cent(body, "nebenkosten_vz") if "nebenkosten_vz" in body else mv["nebenkosten_vz_cent"],
-            "grund": body.get("grund")})
-        db.log_aenderung(conn, "mietverhaeltnis", mid, "App", "mietanpassung", body.get("grund"), {"ab_monat": ab})
-    return core.sollstellungen_erzeugen(conn, mid)
+    return stammdaten.mietanpassung_neu(conn, mid, body)
 
 
 @api.post("/mietverhaeltnisse/{mid}/sollstellungen")
@@ -338,6 +280,12 @@ def zahlung_neu(body: dict = Body(...), conn=Depends(get_conn)):
     return core.zahlung_anlegen(conn, body)
 
 
+@api.get("/zahlungen/vorschlaege")
+def zahlungen_vorschlaege(conn=Depends(get_conn)):
+    """Vor `/zahlungen/{zid}` registrieren, sonst fängt die Pfadvariable den Namen ab."""
+    return erfassung.vorschlaege(conn)
+
+
 @api.get("/zahlungen/{zid}")
 def zahlung_detail(zid: int, conn=Depends(get_conn)):
     z = core._zahlung_dict(core.zahlung_holen(conn, zid))
@@ -345,7 +293,7 @@ def zahlung_detail(zid: int, conn=Depends(get_conn)):
     z["zuordnungen"] = [dict(r) for r in conn.execute(
         "SELECT u.*, s.periode, s.art FROM zuordnung u JOIN sollstellung s ON s.id=u.sollstellung_id WHERE u.zahlung_id=?", (zid,))]
     z["dokumente"] = [dict(r) for r in conn.execute(
-        "SELECT id,titel,dateiname FROM dokument WHERE zuordnung_typ='zahlung' AND zuordnung_id=? AND ausgeblendet=0", (zid,))]
+        "SELECT id,titel,dateiname,mime FROM dokument WHERE zuordnung_typ='zahlung' AND zuordnung_id=? AND ausgeblendet=0", (zid,))]
     return z
 
 
@@ -394,13 +342,16 @@ def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
         heute = config.heute().year
         jahr = heute if heute in jahre else (jahre[-1] if jahre else heute)
     mv = []
-    for r in conn.execute("SELECT m.id, o.bezeichnung AS objekt FROM mietverhaeltnis m JOIN objekt o ON o.id=m.objekt_id"):
+    for r in conn.execute("SELECT m.id, m.beginn, m.ende, m.faellig_tag, o.bezeichnung AS objekt FROM mietverhaeltnis m "
+                          "JOIN objekt o ON o.id=m.objekt_id ORDER BY m.beginn DESC, m.id DESC"):
         a = core.abgleich(conn, r["id"])
         mv.append({"id": r["id"], "mieter": stammdaten.detail(conn, r["id"])["mieter"], "objekt": r["objekt"],
+                   "beginn": r["beginn"], "ende": r["ende"], "faellig_tag": r["faellig_tag"],
+                   "aktiv": stammdaten._aktiv(r["beginn"], r["ende"]),
                    "warnung_cent": a["warnung_cent"], "warnung": fmt_cent(a["warnung_cent"]),
                    "rueckstand_cent": a["rueckstand_cent"], "rueckstand": fmt_cent(a["rueckstand_cent"]),
                    "naechste_erwartete": a["naechste_erwartete"]})
-    return {"jahr": jahr, "jahre": jahre, "werte": auswertung.jahreswerte(conn, jahr), "mietverhaeltnisse": mv,
+    return {"jahr": jahr, "jahre": jahre, "heute": config.heute().isoformat(), "werte": auswertung.jahreswerte(conn, jahr), "mietverhaeltnisse": mv,
             "vorgaenge": vorgaenge.fristen(conn)}
 
 
@@ -516,7 +467,24 @@ def vorgaenge_fristen(stand: str | None = None, conn=Depends(get_conn)):
 
 
 @api.post("/vorgaenge")
-def vorgang_neu(body: dict = Body(...), conn=Depends(get_conn)):
+async def vorgang_neu(request: Request, conn=Depends(get_conn)):
+    """JSON wie bisher; multipart/form-data mit Feldern + `datei` (mehrfach) legt Ticket und Anhänge in einem Schritt an."""
+    ctype = request.headers.get("content-type", "")
+    if "multipart/form-data" in ctype or "application/x-www-form-urlencoded" in ctype:
+        form = await request.form()
+        body = {k: form.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "beschreibung", "tags", "status")
+                if form.get(k) not in (None, "")}
+        for k in ("kontakt_id", "objekt_id"):
+            if form.get(k) not in (None, ""):
+                body[k] = form.get(k)
+        dateien = [(f.file, f.filename or "datei") for f in form.getlist("datei") if getattr(f, "filename", None)]
+        return await run_in_threadpool(vorgaenge.anlegen_mit_dateien, conn, body, dateien)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise core.Fehler("JSON-Body erwartet")
+    if not isinstance(body, dict):
+        raise core.Fehler("JSON-Objekt erwartet")
     return vorgaenge.anlegen(conn, body)
 
 
@@ -544,7 +512,7 @@ def vorgang_anhang(vid: int, datei: UploadFile = File(...), eintrag_id: str = Fo
     if eintrag_id:
         e = vorgaenge.eintrag_holen(conn, int(eintrag_id))
         if e["vorgang_id"] != vid:
-            raise core.Fehler("Eintrag gehört zu einem anderen Vorgang")
+            raise core.Fehler("Eintrag gehört zu einem anderen Ticket")
         vorgaenge.anhang_zuordnen(conn, e["id"], dok["id"])
     return dok
 

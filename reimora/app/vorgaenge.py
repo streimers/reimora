@@ -74,12 +74,11 @@ def _tags_setzen(conn, vid, tags):
 def holen(conn, vid):
     r = conn.execute("SELECT * FROM vorgang WHERE id=?", (vid,)).fetchone()
     if not r:
-        raise Fehler("Vorgang nicht gefunden")
+        raise Fehler("Ticket nicht gefunden")
     return r
 
 
-def anlegen(conn, d: dict, wer="App", heute: date | None = None) -> dict:
-    heute = heute or config.heute()
+def _anlegen_pruefen(conn, d: dict):
     f = _pruefen(conn, {k: d.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "kontakt_id",
                                                 "objekt_id", "beschreibung") if k in d})
     if "titel" not in f:
@@ -87,7 +86,17 @@ def anlegen(conn, d: dict, wer="App", heute: date | None = None) -> dict:
     status = d.get("status") or "neu"
     if status not in STATUS:
         raise Fehler(f"status: {STATUS}")
-    tags = normalisiere_tags(d.get("tags"))
+    return f, status, normalisiere_tags(d.get("tags"))
+
+
+def anlegen(conn, d: dict, wer="App", heute: date | None = None, dokument_ids=None, jetzt: datetime | None = None) -> dict:
+    """Ticket anlegen. Mit `dokument_ids` entsteht in derselben Transaktion ein erster Eintrag mit diesen Anhängen."""
+    heute = heute or config.heute()
+    f, status, tags = _anlegen_pruefen(conn, d)
+    dok_ids = [int(x) for x in (dokument_ids or [])]
+    for did in dok_ids:
+        if not conn.execute("SELECT 1 FROM dokument WHERE id=?", (did,)).fetchone():
+            raise Fehler("Dokument nicht gefunden")
     with tx(conn):
         cols = {**f, "status": status, "nummer": _nummer(conn, heute.year), "erstellt_von": wer,
                 "geaendert": _jetzt()}
@@ -96,8 +105,41 @@ def anlegen(conn, d: dict, wer="App", heute: date | None = None) -> dict:
         vid = cur.lastrowid
         _tags_setzen(conn, vid, tags)
         log_aenderung(conn, "vorgang", vid, wer, "angelegt")
+        if dok_ids:
+            jetzt = jetzt or config.jetzt()
+            e = conn.execute("INSERT INTO eintrag(vorgang_id,datum,zeit,art,richtung,text,erstellt) VALUES (?,?,?,?,?,?,?)",
+                             (vid, heute.isoformat(), jetzt.strftime("%H:%M"), "Notiz", None,
+                              "Anhang beim Anlegen", _jetzt())).lastrowid
+            for did in dok_ids:
+                conn.execute("INSERT OR IGNORE INTO eintrag_anhang(eintrag_id,dokument_id) VALUES (?,?)", (e, did))
+                conn.execute("UPDATE dokument SET zuordnung_typ='vorgang', zuordnung_id=? WHERE id=? AND zuordnung_typ IS NULL",
+                             (vid, did))
+            log_aenderung(conn, "eintrag", e, wer, "angelegt", None)
         suche.reindex_vorgang(conn, vid)
     return detail(conn, vid, heute)
+
+
+def anlegen_mit_dateien(conn, d: dict, dateien, wer="App", heute: date | None = None) -> dict:
+    """Ticket und Anhänge in einem Schritt (A-094). `dateien`: Liste von (fileobj, dateiname).
+    Erst prüfen, dann Dateien speichern, dann Ticket + Eintrag + Verknüpfung in einer Transaktion;
+    scheitert ein Schritt, werden neu gespeicherte Dateien wieder entfernt (kein Rest ohne Ticket)."""
+    from . import dokumente
+    _anlegen_pruefen(conn, d)
+    neu, ids = [], []
+    try:
+        for fo, name in dateien:
+            dok = dokumente.speichern(conn, fo, name, None, None, wer)
+            ids.append(dok["id"])
+            if not dok.get("duplikat"):
+                neu.append(dok["id"])
+        return anlegen(conn, d, wer=wer, heute=heute, dokument_ids=ids)
+    except BaseException:
+        for did in neu:
+            try:
+                dokumente.loeschen(conn, did, "Abbruch beim Anlegen des Tickets", wer)
+            except Exception:                                  # noqa: BLE001 — Aufräumen darf den Fehler nicht überdecken
+                pass
+        raise
 
 
 def aendern(conn, vid, felder: dict, wer="App", grund=None, heute: date | None = None) -> dict:
@@ -234,7 +276,7 @@ def detail(conn, vid, heute: date | None = None) -> dict:
     r = conn.execute("SELECT v.*, k.name AS kontakt FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id "
                      "WHERE v.id=?", (vid,)).fetchone()
     if not r:
-        raise Fehler("Vorgang nicht gefunden")
+        raise Fehler("Ticket nicht gefunden")
     d = _zeile(conn, r, heute)
     d["eintraege"] = [eintrag_holen(conn, e["id"]) for e in conn.execute(
         "SELECT id FROM eintrag WHERE vorgang_id=? ORDER BY datum, zeit, id", (vid,))]
@@ -267,8 +309,7 @@ def liste(conn, status=None, kategorie=None, kontakt_id=None, tag=None, q=None, 
         w.append("EXISTS (SELECT 1 FROM vorgang_tag t WHERE t.vorgang_id=v.id AND t.tag=?)"); p.append(tag.strip().lower())
     if q and q.strip():
         treffer = {t["vorgang_id"] if t["typ"] == "eintrag" else t["id"]
-                   for t in suche.suchen(conn, q, limit=None if mit_gesamt else 500)
-                   if t["typ"] in ("vorgang", "eintrag")}
+                   for t in suche.suchen(conn, q, limit=None, typen=("vorgang", "eintrag"))}
         treffer.discard(None)
         if not treffer:
             return {"daten": [], "gesamt": 0} if mit_gesamt else []

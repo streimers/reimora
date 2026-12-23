@@ -1,14 +1,21 @@
 "use strict";
-// Reimora P2 — Vorgänge, Erfassen, Stammdaten. Reine Anzeige/Eingabe; Logik und Beträge liegen im Backend.
+// Reimora P2 — Tickets, Neue Buchung (Ausgabe / Mieteingang / andere Einnahme). Reine Anzeige/Eingabe; Logik und Beträge liegen im Backend.
+// Tickets heißen nur in der Oberfläche so; API und Datenbank behalten „vorgang“.
 const lokalHeute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fmtD = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s)) ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : (s || "");
 const fld = (label, el, cls) => h("label", { class: cls || "" }, label, el);
-// Dateiauswahl mit Knopf zum Leeren (sonst bleibt die Auswahl bis zum Tabwechsel stehen)
+// Dateiauswahl: jede gewählte Datei steht einzeln mit ✕ darunter (A-086); ohne DataTransfer (alte Browser) leert ✕ die ganze Auswahl.
 const dateiFeld = (label, el, cls) => {
-  const sync = () => { knopf.hidden = !(el.files && el.files.length); };
-  const knopf = h("button", { type: "button", class: "sek datei-leeren", title: "Auswahl leeren", onclick: () => { el.value = ""; sync(); } }, "✕");
+  const liste = h("div", { class: "datei-liste" });
+  const sync = () => liste.replaceChildren(...[...(el.files || [])].map((f, i) =>
+    h("span", { class: "datei-chip" }, f.name, h("button", { type: "button", class: "sek datei-leeren", title: "Datei entfernen", "aria-label": `${f.name} entfernen`, onclick: () => entferne(i) }, "✕"))));
+  const entferne = (i) => {
+    try { const dt = new DataTransfer(); [...el.files].forEach((f, j) => { if (j !== i) dt.items.add(f); }); el.files = dt.files; }
+    catch (_) { el.value = ""; }
+    sync();
+  };
   el.addEventListener("change", sync); sync();
-  return fld(label, h("div", { class: "datei-feld" }, el, knopf), cls);
+  return fld(label, h("div", { class: "datei-feld" }, el, liste), cls);
 };
 const opts = (arr, cur, leer) => [leer !== undefined ? h("option", { value: "" }, leer) : null,
   ...arr.map((x) => (Array.isArray(x) ? h("option", { value: x[0], selected: String(x[0]) === String(cur) }, x[1]) : h("option", { value: x, selected: x === cur }, x)))];
@@ -16,7 +23,7 @@ const guard = (box, fn) => fn().catch((e) => { if (e.message !== "Anmeldung erfo
 const fristTag = (v) => v.frist ? h("span", { class: "tag" + (v.frist_status === "überfällig" ? " rot" : v.frist_status === "bald fällig" ? " gelb" : "") },
   `Frist ${fmtD(v.frist)}` + (v.frist_status === "überfällig" ? " · überfällig" : v.frist_status === "bald fällig" ? " · bald" : "")) : null;
 
-async function lade(vid, files, eid) {          // Anhänge/Fotos hochladen → Dokument-IDs
+async function lade(vid, files, eid) {          // Anhänge/Fotos an ein Ticket hochladen → Dokument-IDs
   const ids = [];
   for (const f of files) {
     const fd = new FormData(); fd.append("datei", f); if (eid) fd.append("eintrag_id", eid);
@@ -25,9 +32,23 @@ async function lade(vid, files, eid) {          // Anhänge/Fotos hochladen → 
   return ids;
 }
 
-// ---------------------------------------------------------------- Vorgänge
-function vorgangZeile(v) {
-  return h("a", { class: "item", href: "#/vorgang/" + v.id },
+// Anhang anzeigen; mit `nachLoeschen` zusätzlich Löschknopf (Grund-Abfrage → Datei, Zeile und Verlauf)
+function anhangEl(a, nachLoeschen) {
+  const el = /^image\/(jpeg|png|webp)$/.test(a.mime)
+    ? h("a", { href: `/api/anhaenge/${a.id}`, class: "foto" }, h("img", { src: `/api/anhaenge/${a.id}?inline=1`, alt: a.titel, loading: "lazy" }))
+    : h("a", { class: "btn sek", href: `/api/anhaenge/${a.id}` }, "📎 " + a.dateiname);
+  if (!nachLoeschen) return el;
+  const meld = h("div");
+  return h("div", { class: "anhang" }, el, h("button", { type: "button", class: "sek", title: "Anhang endgültig löschen", onclick: async () => {
+    const grund = prompt(`„${a.dateiname}“ löschen — Grund:`, "aus UI");
+    if (!grund || !grund.trim()) return;
+    try { await api("/anhaenge/" + a.id, { method: "DELETE", json: { grund: grund.trim() } }); nachLoeschen(); } catch (e) { meldung(meld, e.message); }
+  } }, "🗑 löschen"), meld);
+}
+
+// ---------------------------------------------------------------- Tickets
+function ticketZeile(v) {
+  return h("a", { class: "item", href: "#/ticket/" + v.id },
     h("div", { class: "t" }, [h("span", { class: "muted" }, v.nummer + " "), v.titel]),
     h("div", { class: "s" }, [h("span", { class: "tag" + (v.status === "erledigt" || v.status === "geschlossen" ? "" : " blau") }, v.status), fristTag(v),
       v.kategorie ? h("span", { class: "tag" }, v.kategorie) : null, v.tags.map((t) => h("span", { class: "tag" }, "#" + t)),
@@ -35,53 +56,62 @@ function vorgangZeile(v) {
     h("div", { class: "b" }, ""));
 }
 
-function vorgangForm(o, kontakte, fertig) {
-  const kon = h("select", { name: "kontakt_id" }, opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), "", "– ohne Kontakt –"));
+// Neues Ticket — Anhang/Foto direkt im selben Schritt (A-094)
+function ticketForm(o, kontakte, vorKontakt) {
+  const kon = h("select", { name: "kontakt_id" }, opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), vorKontakt || "", "– ohne Kontakt –"));
   const titel = h("input", { required: true, placeholder: "z. B. Heizung im Bad kalt" });
   const kat = h("select", {}, opts(o.kategorien, "", "– Kategorie –"));
   const frist = h("input", { type: "date" });
   const tags = h("input", { placeholder: "kommagetrennt, z. B. heizung, akut", list: "taglist" });
   const dl = h("datalist", { id: "taglist" }, o.tags.map((t) => h("option", { value: t.tag })));
   const besch = h("textarea", { rows: 3 });
+  const dateien = h("input", { type: "file", multiple: true, accept: "image/*,.pdf,.xlsx" });
+  const kamera = h("input", { type: "file", accept: "image/*", capture: "environment" });
   const msg = h("div", { class: "voll" });
+  const knopf = h("button", { type: "submit" }, "Ticket anlegen");
   return h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
-    const body = { titel: titel.value, kategorie: kat.value, frist: frist.value, tags: tags.value, beschreibung: besch.value };
-    if (kon.value) body.kontakt_id = +kon.value;
-    try { const v = await api("/vorgaenge", { json: body }); location.hash = "#/vorgang/" + v.id; } catch (err) { meldung(msg, err.message); }
+    const fd = new FormData();
+    fd.append("titel", titel.value); fd.append("kategorie", kat.value); fd.append("frist", frist.value); fd.append("tags", tags.value); fd.append("beschreibung", besch.value);
+    if (kon.value) fd.append("kontakt_id", kon.value);
+    for (const f of [...kamera.files, ...dateien.files]) fd.append("datei", f);
+    knopf.disabled = true;
+    try { const v = await api("/vorgaenge", { method: "POST", body: fd }); location.hash = "#/ticket/" + v.id; }
+    catch (err) { meldung(msg, err.message); } finally { knopf.disabled = false; }
   } }, fld("Kontakt (Ansprechpartner)", kon, "voll kontakt"), fld("Titel", titel, "voll"), fld("Kategorie", kat), fld("Frist (manuell)", frist),
-    fld("Tags", tags, "voll"), dl, fld("Beschreibung", besch, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Vorgang anlegen")), msg);
+    fld("Tags", tags, "voll"), dl, fld("Beschreibung", besch, "voll"),
+    dateiFeld("Foto aufnehmen (Kamera)", kamera), dateiFeld("Dateien/Fotos wählen", dateien),
+    h("div", { class: "voll" }, knopf), msg);
 }
 
-async function viewVorgaenge() {
-  const box = h("div"); rahmen("vorgaenge", box);
+async function viewTickets() {
+  const box = h("div"); rahmen("tickets", box, "Tickets");
   await guard(box, async () => {
-    const q = hashQuery(); const alle = q.get("alle") === "1", kat = q.get("kategorie") || "", tag = q.get("tag") || "", ohne = q.get("ohne") === "1";
-    const go = (p) => { const n = new URLSearchParams({ alle: alle ? "1" : "", kategorie: kat, tag, ohne: ohne ? "1" : "", ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); location.hash = "#/vorgaenge?" + n; };
+    const q = hashQuery(); const alle = q.get("alle") === "1", kat = q.get("kategorie") || "", tag = q.get("tag") || "", ohne = q.get("ohne") === "1", suchtext = q.get("q") || "";
+    const neu = q.get("neu") === "1";
+    const go = (p) => { const n = new URLSearchParams({ alle: alle ? "1" : "", kategorie: kat, tag, ohne: ohne ? "1" : "", q: suchtext, ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); location.hash = "#/tickets?" + n; };
     const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"),
-      api(`/vorgaenge?${alle ? "" : "offen=true&"}${kat ? "kategorie=" + encodeURIComponent(kat) + "&" : ""}${tag ? "tag=" + encodeURIComponent(tag) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`)]);
-    box.replaceChildren(h("h2", {}, "Vorgänge"),
-      h("details", { open: !liste.length }, h("summary", {}, "Neuer Vorgang"), vorgangForm(o, kontakte)),
+      api(`/vorgaenge?${alle ? "" : "offen=true&"}${kat ? "kategorie=" + encodeURIComponent(kat) + "&" : ""}${tag ? "tag=" + encodeURIComponent(tag) + "&" : ""}${suchtext ? "q=" + encodeURIComponent(suchtext) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`)]);
+    const qf = h("input", { type: "search", class: "breit", placeholder: "In Tickets und Einträgen suchen …", value: suchtext, autocomplete: "off" });
+    box.replaceChildren(
+      h("details", { open: neu || (!liste.length && !suchtext && !alle) }, h("summary", {}, "+ Neues Ticket"), ticketForm(o, kontakte, q.get("kontakt_id") || "")),
+      h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); go({ q: qf.value.trim() }); } }, qf, h("button", { type: "submit", class: "sek" }, "Suchen")),
       h("div", { class: "row" },
         h("select", { onchange: (e) => go({ alle: e.target.value }) }, opts([["", "offene"], ["1", "alle (auch erledigte)"]], alle ? "1" : "")),
         h("select", { onchange: (e) => go({ kategorie: e.target.value }) }, opts(o.kategorien, kat, "alle Kategorien")),
         h("select", { onchange: (e) => go({ tag: e.target.value }) }, opts(o.tags.map((t) => [t.tag, `#${t.tag} (${t.anzahl})`]), tag, "alle Tags")),
         h("label", {}, h("input", { type: "checkbox", checked: ohne, onchange: (e) => go({ ohne: e.target.checked ? "1" : "" }) }), " ohne Kontakt")),
-      h("div", { class: "liste" }, liste.length ? liste.map(vorgangZeile) : h("p", { class: "muted pad" }, "Keine Vorgänge.")));
+      h("p", { class: "muted zaehler" }, `${liste.length} Tickets`),
+      h("div", { class: "liste" }, liste.length ? liste.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine Tickets.")));
   });
 }
 
-function anhangEl(a) {
-  if (/^image\/(jpeg|png|webp)$/.test(a.mime)) return h("a", { href: `/api/anhaenge/${a.id}`, class: "foto" }, h("img", { src: `/api/anhaenge/${a.id}?inline=1`, alt: a.titel, loading: "lazy" }));
-  return h("a", { class: "btn sek", href: `/api/anhaenge/${a.id}` }, "📎 " + a.dateiname);
-}
-
-async function viewVorgang(id) {
-  const box = h("div"); rahmen("vorgaenge", box);
+async function viewTicket(id) {
+  const box = h("div"); rahmen("tickets", box, "Ticket");
   await guard(box, async () => {
     const [v, o, kontakte] = await Promise.all([api("/vorgaenge/" + id), api("/vorgaenge/optionen"), api("/kontakte")]);
     const msg = h("div");
-    const speichern = async (felder, grund) => { try { await api("/vorgaenge/" + id, { method: "PUT", json: { ...felder, grund } }); viewVorgang(id); } catch (e) { meldung(msg, e.message); } };
+    const speichern = async (felder, grund) => { try { await api("/vorgaenge/" + id, { method: "PUT", json: { ...felder, grund } }); viewTicket(id); } catch (e) { meldung(msg, e.message); } };
     const status = h("select", { onchange: (e) => speichern({ status: e.target.value }) }, opts(o.status, v.status));
     const kon = h("select", { onchange: (e) => speichern({ kontakt_id: e.target.value ? +e.target.value : null }) },
       opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), v.kontakt_id || "", "– ohne Kontakt –"));
@@ -96,17 +126,19 @@ async function viewVorgang(id) {
     const eform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
-        const dateienListe = [...dateien.files, ...kamera.files];
-        const ids = await lade(id, dateienListe);
+        const ids = await lade(id, [...kamera.files, ...dateien.files]);
         await api(`/vorgaenge/${id}/eintraege`, { json: { art: art.value, richtung: richt.value, datum: datum.value, text: text.value, dokument_ids: ids } });
-        viewVorgang(id);
+        viewTicket(id);
       } catch (err) { meldung(emsg, err.message); }
     } }, fld("Art", art), fld("Richtung", richt), fld("Datum", datum), fld("Text", text, "voll"),
       dateiFeld("Foto aufnehmen (Kamera)", kamera), dateiFeld("Dateien/Fotos wählen", dateien),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Eintrag speichern")), emsg);
-    box.replaceChildren(h("a", { href: "#/vorgaenge" }, "← Vorgänge"),
+    const imEintrag = new Set(v.eintraege.flatMap((e) => e.anhaenge.map((a) => a.id)));
+    const lose = (v.dokumente || []).filter((a) => !imEintrag.has(a.id));
+    const neuLaden = () => viewTicket(id);
+    box.replaceChildren(h("a", { href: "#/tickets" }, "← Tickets"),
       h("h2", {}, [h("span", { class: "muted" }, v.nummer + " "), v.titel]),
-      h("div", { class: "kontaktbox" + (v.kontakt ? "" : " leer") }, h("div", { class: "l" }, "Kontakt"), v.kontakt || "ohne Kontakt"),
+      h("div", { class: "kontaktbox" + (v.kontakt ? "" : " leer") }, h("div", { class: "l" }, "Kontakt"), v.kontakt_id ? h("a", { href: "#/kontakt/" + v.kontakt_id, style: "color:inherit;text-decoration:none" }, v.kontakt) : "ohne Kontakt"),
       h("datalist", { id: "taglist" }, o.tags.map((t) => h("option", { value: t.tag }))),
       h("form", { class: "grid", onsubmit: (e) => e.preventDefault() }, fld("Status (nur von Hand)", status), fld("Kontakt", kon), fld("Frist", frist), fld("Tags", tags),
         v.kategorie ? fld("Kategorie", h("div", {}, v.kategorie)) : null, v.beschreibung ? fld("Beschreibung", h("div", {}, v.beschreibung), "voll") : null),
@@ -114,44 +146,59 @@ async function viewVorgang(id) {
       h("h2", {}, "Verlauf"),
       v.eintraege.length ? h("div", { class: "liste" }, v.eintraege.map((e) => h("div", { class: "item eintrag" },
         h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.richtung ? h("span", { class: "tag" }, e.richtung === "ein" ? "← ein" : "→ aus") : null, e.text]),
-        h("div", { class: "s" }, `${fmtD(e.datum)} ${e.zeit || ""}`), e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map(anhangEl)) : null)))
+        h("div", { class: "s" }, `${fmtD(e.datum)} ${e.zeit || ""}`), e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map((a) => anhangEl(a, neuLaden))) : null)))
         : h("p", { class: "muted" }, "Noch keine Einträge."),
+      lose.length ? [h("h2", {}, "Weitere Anhänge"), h("div", { class: "anhaenge" }, lose.map((a) => anhangEl(a, neuLaden)))] : null,
       h("h2", {}, "Neuer Eintrag"), eform,
       h("details", {}, h("summary", {}, "Änderungsverlauf"), h("div", { class: "liste" }, v.verlauf.map((x) =>
         h("div", { class: "item" }, h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [x.zeit, x.wer, x.grund].filter(Boolean).join(" · ")))))));
   });
 }
 
-// ---------------------------------------------------------------- Erfassen (Mieteingang / Ausgabe)
-async function viewErfassen() {
-  const box = h("div"); rahmen("erfassen", box);
+// ---------------------------------------------------------------- Neue Buchung (einzige Stelle: Ausgabe, Mieteingang, andere Einnahme)
+async function viewBuchungNeu() {
+  const box = h("div"); rahmen("buchungen", box, "Neue Buchung");
   await guard(box, async () => {
-    const [mvs, vorgaenge] = await Promise.all([api("/mietverhaeltnisse"), api("/vorgaenge?offen=true")]);
+    const [mvs, tickets, vs] = await Promise.all([api("/mietverhaeltnisse"), api("/vorgaenge?offen=true"), api("/zahlungen/vorschlaege")]);
     const ergebnis = h("div");
+    const typ = h("select", {}, opts([["ausgabe", "Ausgabe"], ["mieteingang", "Mieteingang"], ["einnahme", "Andere Einnahme"]], mvs.length && hashQuery().get("typ") === "miete" ? "mieteingang" : "ausgabe"));
+    const lists = [h("datalist", { id: "vwlist" }, vs.verwendungen.map((x) => h("option", { value: x }))), h("datalist", { id: "emplist" }, vs.empfaenger.map((x) => h("option", { value: x })))];
+
     // --- Mieteingang
     const mv = h("select", {}, opts(mvs.map((m) => [m.id, `${m.mieter} · ${m.objekt}`])));
-    const datum = h("input", { type: "date", value: lokalHeute(), required: true });
-    const betrag = h("input", { inputmode: "decimal", placeholder: "1.480,00", required: true });
-    const von = h("input", { placeholder: "optional: z. B. Max M." }), notiz = h("input", { placeholder: "optional" });
+    const mdatum = h("input", { type: "date", value: lokalHeute(), required: true });
+    const mbetrag = h("input", { inputmode: "decimal", placeholder: "1.480,00", required: true });
+    const von = h("input", { placeholder: "optional: z. B. Max M.", list: "emplist" }), mnotiz = h("input", { placeholder: "optional" });
     const mform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
-        const z = await api("/mieteingaenge", { json: { datum: datum.value, betrag: betrag.value, von: von.value, notiz: notiz.value, mietverhaeltnis_id: +mv.value } });
+        const z = await api("/mieteingaenge", { json: { datum: mdatum.value, betrag: mbetrag.value, von: von.value, notiz: mnotiz.value, mietverhaeltnis_id: +mv.value } });
         const zu = z.zuordnung && z.zuordnung.zugeordnet;
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${z.betrag.replace("-", "")} € gebucht — ${zu ? "automatisch zugeordnet" : "noch nicht zugeordnet (Vorschlag in der Buchung)"}. `,
           h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
-        betrag.value = ""; von.value = ""; notiz.value = "";
+        mbetrag.value = ""; von.value = ""; mnotiz.value = "";
       } catch (err) { meldung(ergebnis, err.message); }
-    } }, mvs.length > 1 ? fld("Mietverhältnis", mv, "voll") : null, fld("Eingangsdatum", datum), fld("Betrag (€)", betrag), fld("von", von), fld("Notiz", notiz),
+    } }, mvs.length > 1 ? fld("Mietverhältnis", mv, "voll") : null, fld("Eingangsdatum", mdatum), fld("Betrag (€)", mbetrag), fld("von", von), fld("Notiz", mnotiz),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen")));
-    // --- Ausgabe
-    const vw = h("input", { required: true, placeholder: "Verwendung" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
+
+    // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
+    const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
     const dr = h("input", { type: "date", value: lokalHeute() }), bez = h("select", {}, opts(["ja", "nein"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
-    const kat = h("select", {}, opts(["Reparatur", "Hausgeld", "Versicherung", "Vermietungskosten", "Erwerbsnebenkosten", "Zinsen", "Tilgung", "Kaufpreis", "Küche", "Erhaltungsrücklage", "Sonstiges"], "Reparatur"));
+    const AKAT = ["Reparatur", "Hausgeld", "Versicherung", "Vermietungskosten", "Erwerbsnebenkosten", "Zinsen", "Tilgung", "Kaufpreis", "Küche", "Erhaltungsrücklage", "Sonstiges"];
+    const kat = h("select", {}, opts(AKAT, "Reparatur"));
     const st = h("select", {}, opts(["Sofort", "AfA Wohnung", "AfA Küche", "Finanzierung", "keine"], "Sofort"));
     const stOk = h("input", { type: "checkbox", required: true });
-    const emp = h("input"), rnr = h("input"), vg = h("select", {}, opts(vorgaenge.map((v) => [v.id, `${v.nummer} ${v.titel}`]), "", "– ohne Vorgang –"));
+    const emp = h("input", { list: "emplist", autocomplete: "off" }), rnr = h("input"), vg = h("select", {}, opts(tickets.map((v) => [v.id, `${v.nummer} ${v.titel}`]), "", "– ohne Ticket –"));
     const beleg = h("input", { type: "file", accept: "image/*,.pdf" });
+    const vorlage = h("div", { class: "hinweis voll", hidden: true });
+    const setze = (sel, wert) => { if (wert && [...sel.options].some((o) => o.value === wert)) sel.value = wert; };
+    const uebernehmen = (x, text) => {
+      if (x.verwendung) vw.value = x.verwendung;
+      setze(kat, x.kategorie); setze(st, x.steuerart); if (x.empfaenger) emp.value = x.empfaenger;
+      if (text) { vorlage.hidden = false; vorlage.replaceChildren(text, " ", h("button", { type: "button", class: "sek", onclick: () => { vw.value = ""; emp.value = ""; vorlage.hidden = true; } }, "leeren")); }
+    };
+    if (vs.letzte) uebernehmen(vs.letzte, `Vorbelegt aus der letzten Ausgabe „${vs.letzte.verwendung}“ (${vs.letzte.betrag} €) — Datum und Betrag eintragen.`);
+    vw.addEventListener("input", () => { const x = vs.vorlagen[vw.value]; if (x) uebernehmen({ ...x, verwendung: vw.value }, null); });   // Auswahl aus der Liste → Kategorie/Steuerart/Empfänger
     const aform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -162,14 +209,30 @@ async function viewErfassen() {
         if (beleg.files[0]) { const fd = new FormData(); fd.append("datei", beleg.files[0]); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Ausgabe ${z.betrag} € gebucht (${z.steuerart}${z.steuerjahr ? ", Steuerjahr " + z.steuerjahr : ", offen"}). `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")),
           z.steuerjahr_hinweis ? steuerjahrWahl(z) : null);
-        vw.value = ""; ab.value = ""; stOk.checked = false; beleg.value = "";
+        ab.value = ""; stOk.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
       } catch (err) { meldung(ergebnis, err.message); }
-    } }, fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
+    } }, vorlage, fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
       fld("Kategorie", kat), fld("Steuerart (vorbelegt, bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"),
-      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Vorgang (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll"),
+      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
-    box.replaceChildren(h("h2", {}, "Mieteingang"), mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter „Mehr“ Objekt, Kontakt und Mietverhältnis anlegen."),
-      h("h2", {}, "Ausgabe"), aform, ergebnis);
+
+    // --- andere Einnahme (z. B. Darlehensrückfluss)
+    const ev = h("input", { required: true, placeholder: "Verwendung", list: "vwlist" }), eb = h("input", { inputmode: "decimal", required: true }), ed = h("input", { type: "date", value: lokalHeute(), required: true });
+    const ekat = h("select", {}, opts(KAT.filter((k) => k !== "Miete"), "Sonstiges")), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en = h("input", { placeholder: "optional" });
+    const eform = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        const z = await api("/zahlungen", { json: { richtung: "Einnahme", verwendung: ev.value, betrag: eb.value, datum_zahlung: ed.value, bezahlt: "ja", kategorie: ekat.value, quelle: eq.value, notiz: en.value } });
+        ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag.replace("-", "")} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
+        ev.value = ""; eb.value = ""; eq.value = ""; en.value = "";
+      } catch (err) { meldung(ergebnis, err.message); }
+    } }, fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), fld("Quelle", eq), fld("Notiz", en, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Einnahme buchen")));
+
+    const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhältnis anlegen."), einnahme: eform };
+    const zeige = () => { for (const [k, f] of Object.entries(formen)) f.hidden = k !== typ.value; };
+    typ.addEventListener("change", zeige); zeige();
+    box.replaceChildren(h("a", { href: "#/buchungen" }, "← Buchungen"), h("h2", {}, "Neue Buchung"), h("div", { class: "row" }, fld("Art", typ)), lists, ...Object.values(formen), ergebnis);
   });
 }
 
@@ -180,79 +243,3 @@ function steuerjahrWahl(z) {   // 10-Tage-Regel: Entscheidung per Hand
     h("button", { class: "sek", onclick: () => setze(h2.standard) }, `Steuerjahr ${h2.standard} (Zahlung)`), h("button", { class: "sek", onclick: () => setze(h2.alternative) }, `Steuerjahr ${h2.alternative}`)), m);
 }
 
-// ---------------------------------------------------------------- Mehr / Stammdaten
-async function viewMehr() {
-  const box = h("div"); rahmen("mehr", box);
-  await guard(box, async () => {
-    const [kontakte, objekte, mvs, faell] = await Promise.all([api("/kontakte"), api("/objekte"), api("/mietverhaeltnisse"), api("/einstellungen/faelligkeitstag")]);
-    const msg = h("div");
-    const kform = (() => {
-      const n = h("input", { required: true }), r = h("select", {}, opts(["Mieter", "Verwalter", "Bauträger", "Handwerker", "Behörde", "Bank", "Versicherung", "Sonstiges"], "Mieter")),
-        em = h("input", { type: "email" }), te = h("input", { type: "tel" }), ad = h("input"), no = h("input");
-      return h("form", { class: "grid", onsubmit: async (e) => { e.preventDefault(); try { await api("/kontakte", { json: { name: n.value, rolle: r.value, email: em.value, telefon: te.value, adresse: ad.value, notiz: no.value } }); viewMehr(); } catch (err) { meldung(msg, err.message); } } },
-        fld("Name", n), fld("Rolle", r), fld("E-Mail", em), fld("Telefon", te), fld("Adresse", ad, "voll"), fld("Notiz", no, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Kontakt anlegen")));
-    })();
-    const oform = (() => {
-      const b = h("input", { required: true, placeholder: "z. B. Wohnung 12" }), ei = h("input"), ad = h("input"), sp = h("input"), ke = h("input");
-      return h("form", { class: "grid", onsubmit: async (e) => { e.preventDefault(); try { await api("/objekte", { json: { bezeichnung: b.value, einheit: ei.value, adresse: ad.value, stellplatz: sp.value, keller: ke.value } }); viewMehr(); } catch (err) { meldung(msg, err.message); } } },
-        fld("Bezeichnung", b), fld("Einheit", ei), fld("Adresse", ad, "voll"), fld("Stellplatz", sp), fld("Keller", ke), h("div", { class: "voll" }, h("button", { type: "submit" }, "Objekt anlegen")));
-    })();
-    const mform = mvForm(kontakte, objekte, msg);
-    const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, style: "width:80px" });
-    box.replaceChildren(h("h2", {}, "Mehr"),
-      h("div", { class: "row" }, h("a", { class: "btn sek", href: "#/buchungen" }, "Alle Buchungen / Excel"), h("a", { class: "btn sek", href: "#/admin" }, "Admin / Betrieb")), msg,
-      h("h2", {}, "Mietverhältnisse"),
-      mvs.length ? h("div", { class: "liste" }, mvs.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id }, h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`),
-        h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""} · ${m.personen.length} Personen`)))) : h("p", { class: "muted" }, "Noch keins."),
-      h("details", {}, h("summary", {}, "Neues Mietverhältnis"), mform),
-      h("h2", {}, "Objekte"), h("div", { class: "liste" }, objekte.map((o) => h("div", { class: "item" }, h("div", { class: "t" }, o.bezeichnung), h("div", { class: "s" }, [o.einheit, o.adresse].filter(Boolean).join(" · "))))),
-      h("details", {}, h("summary", {}, "Neues Objekt"), oform),
-      h("h2", {}, "Kontakte"), h("div", { class: "liste" }, kontakte.map((k) => h("div", { class: "item" }, h("div", { class: "t" }, k.name), h("div", { class: "s" }, [h("span", { class: "tag" }, k.rolle), [k.email, k.telefon].filter(Boolean).join(" · ")])))),
-      h("details", {}, h("summary", {}, "Neuer Kontakt"), kform),
-      h("h2", {}, "Einstellung"), h("div", { class: "row" }, "Miete fällig am ", ftag, ". des Monats ",
-        h("button", { class: "sek", onclick: async () => { try { await api("/einstellungen/faelligkeitstag", { method: "PUT", json: { faelligkeitstag: +ftag.value } }); meldung(msg, "Gespeichert (gilt für neue Mietverhältnisse).", "ok"); } catch (e) { meldung(msg, e.message); } } }, "speichern")));
-  });
-}
-
-function mvForm(kontakte, objekte, msg) {
-  const obj = h("select", {}, opts(objekte.map((o) => [o.id, o.bezeichnung]))), beginn = h("input", { type: "date", required: true }), ende = h("input", { type: "date" });
-  const gm = h("input", { inputmode: "decimal", placeholder: "Grundmiete" }), sp = h("input", { inputmode: "decimal", placeholder: "Stellplatz" }), ku = h("input", { inputmode: "decimal", placeholder: "Küche" }),
-    nk = h("input", { inputmode: "decimal", placeholder: "Nebenkosten-VZ" }), ka = h("input", { inputmode: "decimal", placeholder: "Kaution" });
-  const mieterBox = h("div", { class: "voll" }), mitBox = h("div", { class: "voll" });
-  const addMieter = () => mieterBox.append(h("div", { class: "row mieter" }, h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Kontakt wählen –")), h("button", { type: "button", class: "sek", onclick: (e) => e.target.closest(".row").remove() }, "✕")));
-  const addMit = () => mitBox.append(h("div", { class: "row mit" }, h("input", { placeholder: "Name", class: "n" }), h("input", { placeholder: "Verhältnis (Partner, Kind …)", class: "v" }), h("button", { type: "button", class: "sek", onclick: (e) => e.target.closest(".row").remove() }, "✕")));
-  addMieter();
-  return h("form", { class: "grid", onsubmit: async (e) => {
-    e.preventDefault();
-    const mieter = [...mieterBox.querySelectorAll(".mieter select")].filter((s) => s.value).map((s) => ({ kontakt_id: +s.value }));
-    const mitbewohner = [...mitBox.querySelectorAll(".mit")].map((r) => ({ name: r.querySelector(".n").value, verhaeltnis: r.querySelector(".v").value })).filter((m) => m.name || m.verhaeltnis);
-    try { const m = await api("/mietverhaeltnisse", { json: { objekt_id: +obj.value, beginn: beginn.value, ende: ende.value, grundmiete: gm.value, stellplatz: sp.value, kueche: ku.value, nebenkosten_vz: nk.value, kaution: ka.value, mieter, mitbewohner } }); location.hash = "#/mietverhaeltnis/" + m.id; }
-    catch (err) { meldung(msg, err.message); }
-  } }, fld("Objekt", obj, "voll"), fld("Beginn", beginn), fld("Ende (optional)", ende), fld("Grundmiete €", gm), fld("Stellplatz €", sp), fld("Küche €", ku), fld("Nebenkosten-VZ €", nk), fld("Kaution €", ka),
-    h("div", { class: "voll" }, h("strong", {}, "Mieter"), " (gleichberechtigt, je ein Kontakt) ", h("button", { type: "button", class: "sek", onclick: addMieter }, "+ Mieter"), mieterBox),
-    h("div", { class: "voll" }, h("strong", {}, "Mitbewohner"), " (Name + Verhältnis, kein Kontakt nötig) ", h("button", { type: "button", class: "sek", onclick: addMit }, "+ Mitbewohner"), mitBox),
-    h("div", { class: "voll" }, h("button", { type: "submit" }, "Mietverhältnis anlegen")));
-}
-
-async function viewMietverhaeltnis(id) {
-  const box = h("div"); rahmen("mehr", box);
-  await guard(box, async () => {
-    const [m, a, kontakte] = await Promise.all([api("/mietverhaeltnisse/" + id), api(`/mietverhaeltnisse/${id}/abgleich`), api("/kontakte")]);
-    const msg = h("div");
-    const person = (p) => h("div", { class: "item" }, h("div", { class: "t" }, [h("span", { class: "tag" }, p.rolle), p.name]), h("div", { class: "s" }, [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · ")),
-      h("div", { class: "b" }, h("button", { class: "sek", onclick: async () => { const g = prompt(`${p.name} entfernen — Grund:`); if (!g) return; try { await api(`/mietverhaeltnisse/${id}/personen/${p.id}?grund=${encodeURIComponent(g)}`, { method: "DELETE" }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "entfernen")));
-    const mk = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Kontakt –"));
-    const bn = h("input", { placeholder: "Name" }), bv = h("input", { placeholder: "Verhältnis" });
-    const sollZeile = (z) => h("div", { class: "item" }, h("div", { class: "t" }, `${z.periode} ${z.art}`), h("div", { class: "s" }, [h("span", { class: "tag" + (z.mahnreif ? " rot" : z.status === "bezahlt" ? "" : " gelb") }, z.status), `fällig ${fmtD(z.faellig)}`]),
-      h("div", { class: "b" }, `${(z.soll_cent / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 })} €`, " ", z.ist_cent === 0 ? h("button", { class: "sek", onclick: async () => {
-        const w = prompt("Neuer Betrag in € — oder Prozent mit % (z. B. -10%):"); if (!w) return; const g = prompt("Grund (Pflicht):"); if (!g) return;
-        const body = w.trim().endsWith("%") ? { prozent: w.trim().slice(0, -1) } : { betrag: w }; try { await api("/sollstellungen/" + z.id, { method: "PUT", json: { ...body, grund: g } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "ändern") : null));
-    box.replaceChildren(h("a", { href: "#/mehr" }, "← Mehr"), h("h2", {}, `${m.mieter} · ${m.objekt}`),
-      h("dl", { class: "kv" }, [["Beginn", fmtD(m.beginn)], ["Ende", fmtD(m.ende) || "offen"], ["Fällig am", m.faellig_tag + ". des Monats"], ["Rückstand (Warnung ab 15.)", (a.warnung_cent / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + " €"]]
-        .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])), msg,
-      h("h2", {}, "Personen"), h("div", { class: "liste" }, m.personen.map(person)),
-      h("div", { class: "grid" }, fld("Weiterer Mieter", mk), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mieter", kontakt_id: +mk.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mieter hinzufügen")),
-        fld("Mitbewohner Name", bn), fld("Verhältnis", bv), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mitbewohner", name: bn.value, verhaeltnis: bv.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mitbewohner hinzufügen"))),
-      h("h2", {}, "Soll / Ist"), h("div", { class: "liste" }, a.zeilen.slice(-18).map(sollZeile)));
-  });
-}

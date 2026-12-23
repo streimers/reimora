@@ -1,4 +1,5 @@
-"""FTS5-Suche über Buchungen, Tickets (Vorgänge) und deren Einträge (Index per Python gepflegt)."""
+"""FTS5-Suche über Buchungen, Tickets (Vorgänge) und Einträge, Kontakte, Objekte und Mietverhältnisse
+(Index per Python gepflegt, nie per Trigger)."""
 import re
 
 
@@ -16,25 +17,102 @@ def reindex_zahlung(conn, zid):
                  (str(zid), r["verwendung"], text))
 
 
+def reindex_kontakt(conn, kid):
+    _del(conn, "kontakt", kid)
+    k = conn.execute("SELECT * FROM kontakt WHERE id=?", (kid,)).fetchone()
+    if not k or k["ausgeblendet"]:
+        return
+    text = " ".join(str(x) for x in (k["rolle"], k["email"], k["telefon"], k["adresse"], k["notiz"]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('kontakt',?,?,?)", (str(kid), k["name"], text))
+
+
+def reindex_objekt(conn, oid):
+    _del(conn, "objekt", oid)
+    o = conn.execute("SELECT * FROM objekt WHERE id=?", (oid,)).fetchone()
+    if not o:
+        return
+    text = " ".join(str(x) for x in (o["einheit"], o["adresse"], o["stellplatz"], o["keller"], o["notiz"]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('objekt',?,?,?)", (str(oid), o["bezeichnung"], text))
+
+
+def reindex_mv(conn, mid):
+    """Mietverhältnis: Titel = Mieter · Objekt; Text = alle Personen, Adresse, Zeitraum, Notiz."""
+    _del(conn, "mietverhaeltnis", mid)
+    m = conn.execute("SELECT m.*, o.bezeichnung AS objekt, o.adresse AS adresse FROM mietverhaeltnis m "
+                     "JOIN objekt o ON o.id=m.objekt_id WHERE m.id=?", (mid,)).fetchone()
+    if not m:
+        return
+    ps = conn.execute("SELECT name, rolle, verhaeltnis FROM mietverhaeltnis_person WHERE mietverhaeltnis_id=? "
+                      "ORDER BY sortierung, id", (mid,)).fetchall()
+    mieter = ", ".join(p["name"] for p in ps if p["rolle"] == "Mieter")
+    rest = " ".join(f'{p["name"]} {p["verhaeltnis"] or ""}'.strip() for p in ps if p["rolle"] != "Mieter")
+    text = " ".join(str(x) for x in (mieter, rest, m["objekt"], m["adresse"], m["beginn"], m["ende"], m["notiz"]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('mietverhaeltnis',?,?,?)",
+                 (str(mid), f"{mieter} · {m['objekt']}" if mieter else m["objekt"], text))
+
+
+def reindex_umfeld_kontakt(conn, kid):
+    """Nach Änderung eines Kontakts: Kontakt selbst, Mietverhältnisse mit diesem Kontakt, Tickets mit diesem Kontakt."""
+    reindex_kontakt(conn, kid)
+    for r in conn.execute("SELECT DISTINCT mietverhaeltnis_id AS m FROM mietverhaeltnis_person WHERE kontakt_id=?", (kid,)).fetchall():
+        reindex_mv(conn, r["m"])
+    for r in conn.execute("SELECT id FROM vorgang WHERE kontakt_id=?", (kid,)).fetchall():
+        reindex_vorgang(conn, r["id"])
+
+
+def reindex_umfeld_objekt(conn, oid):
+    reindex_objekt(conn, oid)
+    for r in conn.execute("SELECT id FROM mietverhaeltnis WHERE objekt_id=?", (oid,)).fetchall():
+        reindex_mv(conn, r["id"])
+
+
 def rebuild(conn):
     conn.execute("DELETE FROM suche")
     for r in conn.execute("SELECT id FROM zahlung WHERE status='aktiv'").fetchall():
         reindex_zahlung(conn, r["id"])
     for r in conn.execute("SELECT id FROM vorgang").fetchall():
         reindex_vorgang(conn, r["id"])
+    for r in conn.execute("SELECT id FROM kontakt WHERE ausgeblendet=0").fetchall():
+        reindex_kontakt(conn, r["id"])
+    for r in conn.execute("SELECT id FROM objekt").fetchall():
+        reindex_objekt(conn, r["id"])
+    for r in conn.execute("SELECT id FROM mietverhaeltnis").fetchall():
+        reindex_mv(conn, r["id"])
 
 
-def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bool = False):
+def sicherstellen(conn) -> bool:
+    """Start-Prüfung: fehlen Kontakt-/Objekt-/Mietverhältnis-Treffer im Index (Stand vor 0.5.0), neu aufbauen."""
+    soll = {"kontakt": "SELECT COUNT(*) FROM kontakt WHERE ausgeblendet=0", "objekt": "SELECT COUNT(*) FROM objekt",
+            "mietverhaeltnis": "SELECT COUNT(*) FROM mietverhaeltnis"}
+    for typ, sql in soll.items():
+        ist = conn.execute("SELECT COUNT(*) FROM suche WHERE typ=?", (typ,)).fetchone()[0]
+        if ist != conn.execute(sql).fetchone()[0]:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                rebuild(conn)
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+            return True
+    return False
+
+
+def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bool = False, typen: tuple | None = None):
     tokens = re.findall(r"\w+", q or "", re.UNICODE)
     if not tokens:
         return {"daten": [], "gesamt": 0} if mit_gesamt else []
     match = " ".join('"' + t.replace('"', "") + '"*' for t in tokens)
     from_sql = "FROM suche WHERE suche MATCH ?"
-    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, (match,)).fetchone()[0] if mit_gesamt else None
+    par = [match]
+    if typen:
+        from_sql += f" AND typ IN ({','.join('?' * len(typen))})"
+        par.extend(typen)
+    gesamt = conn.execute("SELECT COUNT(*) " + from_sql, par).fetchone()[0] if mit_gesamt else None
     rows = conn.execute(
         "SELECT typ, ref, titel, snippet(suche, 3, '[', ']', '…', 12) AS auszug "
         + from_sql + " ORDER BY rank, typ, ref LIMIT ? OFFSET ?",
-        (match, -1 if limit is None else limit, offset)).fetchall()
+        (*par, -1 if limit is None else limit, offset)).fetchall()
     out = []
     for r in rows:
         d = {"typ": r["typ"], "id": int(r["ref"]), "titel": r["titel"], "auszug": r["auszug"]}

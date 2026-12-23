@@ -18,11 +18,11 @@ const fmtGroesse = (b) => b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", "
 
 // ---------------------------------------------------------------- Admin
 async function viewAdmin() {
-  const box = h("div"); rahmen("mehr", box);
+  const box = h("div"); rahmen("admin", box, "Admin");
   const msg = h("div");
   const neu = () => viewAdmin();
   await guard(box, async () => {
-    const [b, dumps, exporte] = await Promise.all([api("/betrieb/status"), api("/admin/dump"), api("/exporte")]);
+    const [b, dumps, exporte, faell] = await Promise.all([api("/betrieb/status"), api("/admin/dump"), api("/exporte"), api("/einstellungen/faelligkeitstag")]);
     const namen = { dump: "Dump (täglich 03:00)", export: "Export (am 1. des Monats, 03:00)" };
     const lauf = (k) => {
       const v = b.laeufe[k];
@@ -89,9 +89,16 @@ async function viewAdmin() {
         try { const r = await api("/admin/dump/einspielen", { method: "POST", body: fd }); meldung(dumpMsg, `${r.meldung} (Sicherung: ${r.sicherung})`, "ok"); setTimeout(neu, 2500); }
         catch (e) { meldung(dumpMsg, e.message); } } }, "Dump einspielen")));
 
-    box.replaceChildren(h("h2", {}, "Admin"), msg,
+    // Einstellungen
+    const ftag = h("input", { type: "number", min: 1, max: 28, value: faell.faelligkeitstag, style: "width:80px" });
+    const einstellungen = h("div", { class: "row" }, "Miete fällig am ", ftag, ". des Monats ",
+      h("button", { class: "sek", onclick: async () => { try { await api("/einstellungen/faelligkeitstag", { method: "PUT", json: { faelligkeitstag: +ftag.value } }); meldung(msg, "Gespeichert (gilt für neue Mietverhältnisse).", "ok"); } catch (e) { meldung(msg, e.message); } } }, "speichern"));
+
+    box.replaceChildren(msg,
       h("h2", {}, "Betrieb"), h("div", { class: "liste" }, ["dump", "export"].map(lauf)),
       h("h2", {}, "Exporte"), exportBlock,
-      h("h2", {}, "Dump (Datenbank-Sicherung)"), dumpBlock);
+      h("h2", {}, "Dump (Datenbank-Sicherung)"), dumpBlock,
+      h("h2", {}, "Einstellungen"), einstellungen,
+      h("p", { class: "muted" }, "Passwort und MCP-Token stehen in den Add-on-Optionen (Home Assistant), nicht in der App."));
   });
 }

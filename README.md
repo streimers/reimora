@@ -10,6 +10,10 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.5.0 (Umbau 2):** Neue Navigation (Seitenliste/Schublade, Logo → Dashboard, Unterseiten-Leiste), Tickets (statt „Vorgänge“, Anlegen mit Anhang in einem Schritt,
+Anhänge löschbar), Daten-Bereich (Mietverhältnisse, Objekte, Kontakte, Handwerker mit Listen, Filter und Detailseiten), Buchungsvorschläge, Dashboard und Auswertungen
+als eigene Seiten, Suche über alle App-Daten, MCP mit 39 Werkzeugen. Keine Migration. Details: `docs/NOTES-UMBAU-2.md`.
+
 **0.4.0 (Umbau 1):** Bereinigung und Datensicherung. Dokumentenverwaltung, Eingang, Drive-Spiegel, Faktenauslesen, Hermes-/Google-Anbindung
 und Excel-Import sind entfernt (Drive ist das Dokumentenhirn, die App führt nur Buchungen, Mietverhältnisse und Tickets).
 Ticket-Anhänge und Buchungs-Belege bleiben als Kopie im Ordner `Anhaenge/`. Neu: Finanz-Export („Bücher“) und Vollexport

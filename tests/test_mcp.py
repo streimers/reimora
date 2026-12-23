@@ -45,8 +45,14 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         "zahlungen", "zahlung_detail", "vorgaenge", "vorgang_detail",
         "vorgang_neu", "eintrag_neu", "vorgang_aendern", "mieteingang_neu", "ausgabe_neu",
         "soll_aendern", "finanz_export", "vollexport",
+        # Umbau 2: jede Schreibfunktion der Oberfläche
+        "kontakt_neu", "kontakt_aendern", "objekt_neu", "objekt_aendern", "mietverhaeltnis_neu",
+        "mietverhaeltnis_aendern", "person_neu", "person_aendern", "person_loeschen", "mietanpassung_neu",
+        "sollstellung_neu", "eintrag_aendern", "anhang_loeschen", "zahlung_neu", "zahlung_aendern",
+        "zahlung_ausblenden", "zahlung_wiederherstellen", "zahlung_storno", "zuordnung_setzen",
+        "vorgang_status_setzen", "faelligkeitstag_setzen",
     }
-    assert len(r.json()["result"]["tools"]) == 18                      # 21 − 5 + 2
+    assert len(r.json()["result"]["tools"]) == 39                      # 18 + 21
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

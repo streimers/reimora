@@ -28,7 +28,7 @@ PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 def test_health_ohne_login_nur_status(client):
     r = client.get("/api/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.4.0"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.5.0"}
 
 
 def test_api_braucht_login(client):

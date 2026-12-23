@@ -34,10 +34,12 @@ def _schema(properties=None, required=()):
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 BOOLEAN = {"type": "boolean"}
+OBJEKTE = {"type": "array", "items": {"type": "object"}}
+INTEGERS = {"type": "array", "items": INTEGER}
 
 
 TOOLS = [
-    {"name": "suche", "description": "Lokale Volltextsuche über Buchungen, Tickets und deren Einträge.",
+    {"name": "suche", "description": "Lokale Volltextsuche über Buchungen, Tickets (Vorgänge) mit Einträgen, Kontakte, Objekte und Mietverhältnisse. Treffer: typ (zahlung|vorgang|eintrag|kontakt|objekt|mietverhaeltnis), id, titel, auszug.",
      "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
@@ -54,15 +56,15 @@ TOOLS = [
      "inputSchema": _schema({"status": STRING, "kategorie": STRING, "q": STRING, "offset": OFFSET})},
     {"name": "vorgang_detail", "description": "Einen Vorgang mit Einträgen und Verlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
-    {"name": "vorgang_neu", "description": "Einen Vorgang anlegen.",
+    {"name": "vorgang_neu", "description": "Ein Ticket (Tickets, intern Vorgänge) anlegen. Pflicht: titel; kategorie, frist (JJJJ-MM-TT), kontakt_id, objekt_id, tags optional. Anhänge nur über die Oberfläche.",
      "inputSchema": _schema({"titel": STRING, "kategorie": STRING, "frist": STRING, "fristhinweis": STRING,
                               "kontakt_id": INTEGER, "objekt_id": INTEGER, "beschreibung": STRING, "status": STRING,
                               "tags": {"type": "array", "items": STRING}}, ("titel",))},
-    {"name": "eintrag_neu", "description": "Einen Verlaufseintrag an einen Vorgang anhängen.",
+    {"name": "eintrag_neu", "description": "Einen Verlaufseintrag an ein Ticket (Vorgang) anhängen. Pflicht: vorgang_id, text; art z. B. Notiz, E-Mail, Telefon.",
      "inputSchema": _schema({"vorgang_id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING,
                               "richtung": STRING, "text": STRING},
                              ("vorgang_id", "text"))},
-    {"name": "vorgang_aendern", "description": "Einen Vorgang mit Änderungsverlauf aktualisieren.",
+    {"name": "vorgang_aendern", "description": "Ein Ticket (Vorgang) mit Änderungsverlauf aktualisieren (Titel, Kategorie, Status, Frist, Kontakt, Objekt, Beschreibung, Tags).",
      "inputSchema": _schema({"id": INTEGER, "titel": STRING, "kategorie": STRING, "status": STRING,
                               "frist": STRING, "fristhinweis": STRING, "kontakt_id": INTEGER,
                               "objekt_id": INTEGER, "beschreibung": STRING, "tags": {"type": "array", "items": STRING},
@@ -84,6 +86,85 @@ TOOLS = [
     {"name": "vollexport", "description": "Vollexport (lesbares Backup aller App-Tabellen als Excel, inkl. Blatt Anhänge) "
      "erzeugen; von/bis als JJJJ-MM-TT filtern datierte Zeilen. Antwort: Dateiname, Größe, Zeilen.",
      "inputSchema": _schema({"von": STRING, "bis": STRING})},
+    # --- Schreibwerkzeuge für alles, was die Oberfläche kann (Umbau 2). Beträge als Text (z. B. "1.234,56"), Daten JJJJ-MM-TT.
+    {"name": "kontakt_neu", "description": "Kontakt anlegen (auch Handwerker: rolle=Handwerker). Pflicht: name. "
+     "Rollen z. B. Mieter, Verwalter, Bauträger, Handwerker, Behörde, Bank, Versicherung, Sonstiges.",
+     "inputSchema": _schema({"name": STRING, "rolle": STRING, "email": STRING, "telefon": STRING, "adresse": STRING,
+                              "notiz": STRING}, ("name",))},
+    {"name": "kontakt_aendern", "description": "Kontakt ändern (nur angegebene Felder); grund landet im Änderungsverlauf.",
+     "inputSchema": _schema({"id": INTEGER, "name": STRING, "rolle": STRING, "email": STRING, "telefon": STRING,
+                              "adresse": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+    {"name": "objekt_neu", "description": "Objekt (Wohnung) anlegen. Pflicht: bezeichnung; typ vermietet|selbstgenutzt.",
+     "inputSchema": _schema({"bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
+                              "stellplatz": STRING, "keller": STRING, "notiz": STRING}, ("bezeichnung",))},
+    {"name": "objekt_aendern", "description": "Objekt ändern (nur angegebene Felder); grund landet im Änderungsverlauf.",
+     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
+                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "grund": STRING}, ("id",))},
+    {"name": "mietverhaeltnis_neu", "description": "Mietverhältnis anlegen; Sollstellungen entstehen automatisch. "
+     "Pflicht: objekt_id, beginn, mieter_kontakt_ids (mindestens ein Kontakt). mitbewohner: Liste aus {name, verhaeltnis}. "
+     "Beträge (grundmiete, stellplatz, kueche, nebenkosten_vz, kaution) als Text.",
+     "inputSchema": _schema({"objekt_id": INTEGER, "beginn": STRING, "ende": STRING, "mieter_kontakt_ids": INTEGERS,
+                              "mitbewohner": OBJEKTE, "grundmiete": STRING, "stellplatz": STRING, "kueche": STRING,
+                              "nebenkosten_vz": STRING, "kaution": STRING, "kaution_anlage": STRING,
+                              "faellig_tag": INTEGER, "notiz": STRING}, ("objekt_id", "beginn", "mieter_kontakt_ids"))},
+    {"name": "mietverhaeltnis_aendern", "description": "Mietverhältnis ändern: beginn, ende (leer = offen), kaution, "
+     "kaution_anlage, faellig_tag (1–28), notiz. Mietbeträge ändert mietanpassung_neu.",
+     "inputSchema": _schema({"id": INTEGER, "beginn": STRING, "ende": STRING, "kaution": STRING, "kaution_anlage": STRING,
+                              "faellig_tag": INTEGER, "notiz": STRING, "grund": STRING}, ("id",))},
+    {"name": "person_neu", "description": "Person an ein Mietverhältnis hängen. rolle=Mieter braucht kontakt_id; "
+     "rolle=Mitbewohner braucht name und verhaeltnis (z. B. Partner, Kind).",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "rolle": STRING, "kontakt_id": INTEGER, "name": STRING,
+                              "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
+                             ("mietverhaeltnis_id", "rolle"))},
+    {"name": "person_aendern", "description": "Person eines Mietverhältnisses ändern (nur angegebene Felder).",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "kontakt_id": INTEGER, "name": STRING,
+                              "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
+                             ("mietverhaeltnis_id", "person_id"))},
+    {"name": "person_loeschen", "description": "Person aus einem Mietverhältnis entfernen (Grund Pflicht; der letzte Mieter bleibt).",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "grund": STRING},
+                             ("mietverhaeltnis_id", "person_id", "grund"))},
+    {"name": "mietanpassung_neu", "description": "Mieterhöhung/-änderung ab einem Monat (ab_monat JJJJ-MM); nicht genannte "
+     "Beträge bleiben wie bisher. Sollstellungen werden nachgezogen.",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "ab_monat": STRING, "grundmiete": STRING, "stellplatz": STRING,
+                              "kueche": STRING, "nebenkosten_vz": STRING, "grund": STRING}, ("mietverhaeltnis_id", "ab_monat"))},
+    {"name": "sollstellung_neu", "description": "Fehlende Sollstellungen eines Mietverhältnisses erzeugen (idempotent), "
+     "optional bis Monat JJJJ-MM; ohne Angabe gilt der Standardzeitraum.",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "bis": STRING}, ("mietverhaeltnis_id",))},
+    {"name": "eintrag_aendern", "description": "Verlaufseintrag eines Tickets (Vorgangs) ändern: datum, zeit, art, richtung, text.",
+     "inputSchema": _schema({"id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING, "richtung": STRING,
+                              "text": STRING, "grund": STRING}, ("id",))},
+    {"name": "anhang_loeschen", "description": "Anhang endgültig löschen (Datei, Verknüpfung, Verlauf). Grund Pflicht. "
+     "Hochladen geht nur über die Oberfläche (max. 25 MB).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "zahlung_neu", "description": "Allgemeine Buchung anlegen (Ausgabe oder Einnahme). Pflicht: verwendung, betrag; "
+     "richtung Ausgabe|Einnahme, kategorie, steuerart, datum_zahlung/datum_rechnung, bezahlt ja|nein. "
+     "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu.",
+     "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "richtung": STRING, "kategorie": STRING,
+                              "steuerart": STRING, "datum_rechnung": STRING, "datum_zahlung": STRING, "faellig": STRING,
+                              "bezahlt": STRING, "empfaenger": STRING, "rechnungsnr": STRING, "quelle": STRING,
+                              "notiz": STRING, "steuerjahr": INTEGER, "grund": STRING, "mietverhaeltnis_id": INTEGER,
+                              "vorgang_id": INTEGER}, ("verwendung", "betrag"))},
+    {"name": "zahlung_aendern", "description": "Buchung ändern (Betrag/Richtung nicht änderbar: Storno + neue Buchung). "
+     "Grund Pflicht (Änderungsverlauf). Felder: verwendung, empfaenger, kategorie, steuerart, datum_rechnung, "
+     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING, "verwendung": STRING, "empfaenger": STRING,
+                              "kategorie": STRING, "steuerart": STRING, "datum_rechnung": STRING, "rechnungsnr": STRING,
+                              "faellig": STRING, "datum_zahlung": STRING, "quelle": STRING, "notiz": STRING,
+                              "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER}, ("id", "grund"))},
+    {"name": "zahlung_ausblenden", "description": "Buchung ausblenden (Grund Pflicht; zählt dann nicht mehr, bleibt im Verlauf).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "zahlung_wiederherstellen", "description": "Ausgeblendete Buchung wiederherstellen.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id",))},
+    {"name": "zahlung_storno", "description": "Buchung stornieren: Gegenbuchung mit Grund (Pflicht), optional datum.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING, "datum": STRING}, ("id", "grund"))},
+    {"name": "zuordnung_setzen", "description": "Einnahme Sollstellungen zuordnen. zuordnungen: Liste aus "
+     "{sollstellung_id, betrag_cent} (Cent, positiv); Summe höchstens der noch freie Betrag.",
+     "inputSchema": _schema({"zahlung_id": INTEGER, "zuordnungen": OBJEKTE}, ("zahlung_id", "zuordnungen"))},
+    {"name": "vorgang_status_setzen", "description": "Status eines Tickets (Vorgangs) setzen: neu, in Arbeit, "
+     "wartet auf Antwort, erledigt, geschlossen. Nur von Hand/auf Anweisung, nie automatisch.",
+     "inputSchema": _schema({"id": INTEGER, "status": STRING, "grund": STRING}, ("id", "status"))},
+    {"name": "faelligkeitstag_setzen", "description": "Standard-Fälligkeitstag der Miete (1–28) für neue Mietverhältnisse.",
+     "inputSchema": _schema({"faelligkeitstag": INTEGER}, ("faelligkeitstag",))},
 ]
 _TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
 
@@ -122,8 +203,13 @@ def _validate_args(schema, args):
             return f"offset muss nichtnegativ und ein Vielfaches von {MAX_RECORDS} sein"
         if typ == "array":
             item_type = spec.get("items", {}).get("type")
-            if not all(isinstance(x, str) if item_type == "string" else isinstance(x, int) and not isinstance(x, bool)
-                       for x in value):
+            if item_type == "object":
+                ok = all(isinstance(x, dict) for x in value)
+            elif item_type == "string":
+                ok = all(isinstance(x, str) for x in value)
+            else:
+                ok = all(isinstance(x, int) and not isinstance(x, bool) for x in value)
+            if not ok:
                 return f"Ungültiger Listeneintrag in Feld: {key}"
     return None
 
@@ -178,6 +264,78 @@ def _dispatch(name, args, conn):
     if name == "vollexport":
         von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))
         return exporter.vollexport(conn, von=von, bis=bis)
+    return _schreiben(name, args, conn)
+
+
+def _ohne(args, *namen):
+    return {k: v for k, v in args.items() if k not in namen}
+
+
+def _ok(r, **extra):
+    return {"ok": True, "id": r.get("id") if isinstance(r, dict) else None, **extra}
+
+
+def _schreiben(name, args, conn):
+    """Schreibwerkzeuge: dünne Hüllen auf die Fachfunktionen (wer=mcp, knappe Rückgabe, nie Dateiinhalte)."""
+    from . import core, dokumente, stammdaten, vorgaenge
+    w = "mcp"
+    if name == "kontakt_neu":
+        return _ok(stammdaten.kontakt_anlegen(conn, args, wer=w))
+    if name == "kontakt_aendern":
+        return _ok(stammdaten.kontakt_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "objekt_neu":
+        return _ok(stammdaten.objekt_anlegen(conn, args, wer=w))
+    if name == "objekt_aendern":
+        return _ok(stammdaten.objekt_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "mietverhaeltnis_neu":
+        body = {**_ohne(args, "mieter_kontakt_ids"), "mieter": [{"kontakt_id": k} for k in args["mieter_kontakt_ids"]]}
+        r = stammdaten.mv_neu(conn, body, wer=w)
+        return _ok(r, mieter=r["mieter"], sollstellungen=len(r.get("sollstellungen") or []))
+    if name == "mietverhaeltnis_aendern":
+        r = stammdaten.aendern(conn, args["id"], _ohne(args, "id"), wer=w)
+        return _ok(r, mieter=r["mieter"])
+    if name == "person_neu":
+        r = stammdaten.person_neu(conn, args["mietverhaeltnis_id"], args["rolle"], _ohne(args, "mietverhaeltnis_id", "rolle"), wer=w)
+        return _ok(r, personen=len(r["personen"]))
+    if name == "person_aendern":
+        r = stammdaten.person_aendern(conn, args["mietverhaeltnis_id"], args["person_id"],
+                                      _ohne(args, "mietverhaeltnis_id", "person_id"), wer=w)
+        return _ok(r, personen=len(r["personen"]))
+    if name == "person_loeschen":
+        r = stammdaten.person_entfernen(conn, args["mietverhaeltnis_id"], args["person_id"], args["grund"], wer=w)
+        return _ok(r, personen=len(r["personen"]))
+    if name == "mietanpassung_neu":
+        r = stammdaten.mietanpassung_neu(conn, args["mietverhaeltnis_id"], _ohne(args, "mietverhaeltnis_id"), wer=w)
+        return {"ok": True, "id": args["mietverhaeltnis_id"], "sollstellungen": r}
+    if name == "sollstellung_neu":
+        r = core.sollstellungen_erzeugen(conn, args["mietverhaeltnis_id"], bis=args.get("bis"), wer=w)
+        return {"ok": True, "id": args["mietverhaeltnis_id"], "sollstellungen": r}
+    if name == "eintrag_aendern":
+        r = vorgaenge.eintrag_aendern(conn, args["id"], _ohne(args, "id"), wer=w)
+        return _ok(r, vorgang_id=r["vorgang_id"])
+    if name == "anhang_loeschen":
+        return dokumente.loeschen(conn, args["id"], args["grund"], wer=w)
+    if name == "zahlung_neu":
+        z = core.zahlung_anlegen(conn, args, wer=w)
+        return _ok(z, betrag=z["betrag"], steuerjahr=z.get("steuerjahr"))
+    if name == "zahlung_aendern":
+        z = core.zahlung_aendern(conn, args["id"], _ohne(args, "id", "grund"), args["grund"], wer=w)
+        return _ok(z, betrag=z["betrag"])
+    if name == "zahlung_ausblenden":
+        return _ok(core.ausblenden(conn, args["id"], args["grund"], wer=w), status="ausgeblendet")
+    if name == "zahlung_wiederherstellen":
+        return _ok(core.wiederherstellen(conn, args["id"], args.get("grund"), wer=w), status="aktiv")
+    if name == "zahlung_storno":
+        r = core.storno(conn, args["id"], args["grund"], wer=w, datum=args.get("datum"))
+        return {"ok": True, "id": args["id"], "storno_id": r["storno"]["id"]}
+    if name == "zuordnung_setzen":
+        core.zuordnen(conn, args["zahlung_id"], args["zuordnungen"], wer=w)
+        return {"ok": True, "id": args["zahlung_id"], "zuordnungen": len(args["zuordnungen"])}
+    if name == "vorgang_status_setzen":
+        r = vorgaenge.aendern(conn, args["id"], {"status": args["status"]}, wer=w, grund=args.get("grund"))
+        return _ok(r, nummer=r["nummer"], status=r["status"])
+    if name == "faelligkeitstag_setzen":
+        return {"ok": True, "faelligkeitstag": stammdaten.faelligkeitstag_setzen(conn, args["faelligkeitstag"])}
     raise LookupError("Unbekanntes Werkzeug")
 
 

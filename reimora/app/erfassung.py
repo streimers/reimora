@@ -83,3 +83,32 @@ def beleg_setzen(conn, zid, dokument_id, wer="App"):
                      (zid, dokument_id))
         log_aenderung(conn, "zahlung", zid, wer, "Beleg", str(dokument_id))
         suche.reindex_zahlung(conn, zid)
+
+
+# ------------------------------------------------------------------ Vorschläge beim Buchen (A-091)
+def vorschlaege(conn, limit=300) -> dict:
+    """Auswahl aus bestehenden (aktiven, nicht stornierten) Buchungen: Verwendungen, Empfänger, Kategorien, Steuerarten,
+    Vorlagen je Verwendung und die zuletzt gebuchte Ausgabe/Einnahme (zum Vorbelegen; Datum und Betrag ändert Sören)."""
+    basis = "FROM zahlung WHERE status='aktiv' AND storno_von_id IS NULL AND storniert_durch_id IS NULL"
+    neueste = " ORDER BY COALESCE(datum_zahlung, datum_rechnung, '') DESC, id DESC"
+    zeilen = conn.execute("SELECT id, verwendung, empfaenger, kategorie, steuerart, richtung, betrag_cent " + basis + neueste).fetchall()
+    verwendungen, vorlagen, empf = [], {}, {}
+    for r in zeilen:
+        v = (r["verwendung"] or "").strip()
+        if v and v not in vorlagen and len(verwendungen) < limit:
+            verwendungen.append(v)
+            vorlagen[v] = {"kategorie": r["kategorie"], "steuerart": r["steuerart"], "empfaenger": r["empfaenger"],
+                           "richtung": r["richtung"]}
+        e = (r["empfaenger"] or "").strip()
+        if e:
+            empf[e] = empf.get(e, 0) + 1
+    empfaenger = [e for e, _ in sorted(empf.items(), key=lambda t: (-t[1], t[0].lower()))][:limit]
+
+    def letzte(richtung, extra=""):
+        r = conn.execute("SELECT verwendung, kategorie, steuerart, empfaenger, richtung, betrag_cent " + basis
+                         + " AND richtung=?" + extra + neueste + " LIMIT 1", (richtung,)).fetchone()
+        return ({**{k: r[k] for k in ("verwendung", "kategorie", "steuerart", "empfaenger", "richtung")},
+                 "betrag": core.fmt_cent(r["betrag_cent"])} if r else None)
+    return {"verwendungen": verwendungen, "empfaenger": empfaenger, "vorlagen": vorlagen,
+            "kategorien": list(core.KATEGORIEN), "steuerarten": list(core.STEUERARTEN),
+            "letzte": letzte("Ausgabe"), "letzte_einnahme": letzte("Einnahme", " AND kategorie<>'Miete'")}

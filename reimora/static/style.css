@@ -1,16 +1,7 @@
 :root { --blau:#14365d; --bg:#f4f6f9; --card:#fff; --rand:#dde3ea; --text:#1c2733; --muted:#66758a; --rot:#b3261e; --gruen:#1b7a43; }
 * { box-sizing: border-box; }
-body { margin:0; font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text);
-  padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
-header { position:sticky; top:0; z-index:5; background:var(--blau); color:#fff; padding:calc(8px + env(safe-area-inset-top)) 12px 8px; display:flex; gap:10px; align-items:center; }
-header h1 { font-size:18px; margin:0; letter-spacing:.5px; }
-header form { flex:1; display:flex; }
-header input { flex:1; min-width:0; padding:8px 10px; border-radius:8px; border:0; font-size:16px; }
-nav { position:fixed; bottom:0; left:0; right:0; background:var(--card); border-top:1px solid var(--rand); display:flex;
-  padding-bottom: env(safe-area-inset-bottom); z-index:5; }
-nav a { flex:1; text-align:center; padding:12px 4px; color:var(--muted); text-decoration:none; font-size:14px; }
-nav a.aktiv { color:var(--blau); font-weight:600; border-top:2px solid var(--blau); margin-top:-1px; }
-main { max-width:1100px; margin:0 auto; padding:12px; }
+body { margin:0; font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+main { flex:1; min-width:0; max-width:1100px; margin:0 auto; padding:12px; }
 .pad { padding:16px; }
 .muted { color:var(--muted); }
 .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap:10px; margin:10px 0 16px; }
@@ -62,7 +53,52 @@ button.datei-leeren[hidden] { display:none; }
 .card.eing { margin:10px 0; padding:0; } .card.eing > .item, .card.eing > p, .card.eing > details, .card.eing > div, .card.eing > a { margin:0 12px; }
 .card.eing > a.foto { padding:6px 0; display:block; } .card.eing > .item { margin:0; padding:10px 12px; } .card.eing details { padding:6px 0; border-top:1px solid var(--rand); }
 .warnbox { background:#fbefc8; border:1px solid #e3c766; color:#5b4300; padding:10px 12px; border-radius:8px; margin:8px 0; }
-nav a { font-size:12px; padding:12px 2px; } details > summary { cursor:pointer; padding:8px 0; color:var(--blau); font-weight:500; }
+details > summary { cursor:pointer; padding:8px 0; color:var(--blau); font-weight:500; }
 details[open] > summary { margin-bottom:8px; }
 .betriebsfehler { display:block; text-decoration:none; }
 input.breit, textarea { width:100%; }
+
+/* ---- Rahmen (Umbau 2): Kopfzeile, Seitenliste/Schublade, Unterseiten-Leiste ---- */
+:root { --kopf-h:52px; --seite-w:220px; }
+header.kopf { position:sticky; top:0; z-index:20; height:calc(var(--kopf-h) + env(safe-area-inset-top)); background:var(--blau); color:#fff;
+  padding:env(safe-area-inset-top) 12px 0; display:flex; gap:12px; align-items:center; }
+header.kopf .logo { color:#fff; text-decoration:none; font-weight:700; font-size:19px; letter-spacing:.4px; }
+header.kopf .titel { margin-left:auto; opacity:.8; font-size:14px; }
+button.menu-btn { display:none; background:transparent; border:1px solid rgba(255,255,255,.5); padding:4px 10px; font-size:20px; line-height:1.2; }
+.rahmen { display:flex; align-items:flex-start; }
+nav.seite { flex:0 0 var(--seite-w); width:var(--seite-w); position:sticky; top:calc(var(--kopf-h) + env(safe-area-inset-top));
+  height:calc(100vh - var(--kopf-h) - env(safe-area-inset-top)); overflow:auto; background:var(--card); border-right:1px solid var(--rand);
+  display:flex; flex-direction:column; padding:10px 0; z-index:10; }
+nav.seite a { display:flex; gap:10px; align-items:center; padding:11px 18px; color:var(--text); text-decoration:none; border-left:3px solid transparent; }
+nav.seite a .ic { width:1.3em; text-align:center; color:var(--muted); }
+nav.seite a.aktiv { background:#e8edf3; color:var(--blau); font-weight:600; border-left-color:var(--blau); }
+nav.seite .trenner { flex:1; min-height:12px; }
+.schatten { display:none; }
+nav.unter { position:fixed; bottom:0; left:var(--seite-w); right:0; z-index:9; display:flex; background:var(--card); border-top:1px solid var(--rand);
+  padding-bottom:env(safe-area-inset-bottom); }
+nav.unter a { flex:1; text-align:center; padding:12px 2px; color:var(--muted); text-decoration:none; font-size:13px; }
+nav.unter a.aktiv { color:var(--blau); font-weight:600; border-top:2px solid var(--blau); margin-top:-1px; }
+body.hat-unter main { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
+@media (max-width: 899px) {
+  button.menu-btn { display:inline-block; }
+  nav.seite { position:fixed; top:0; left:0; bottom:0; height:auto; width:260px; flex:none; transform:translateX(-100%); transition:transform .18s ease;
+    z-index:40; padding-top:calc(12px + env(safe-area-inset-top)); box-shadow:2px 0 12px rgba(0,0,0,.25); }
+  body.menu-offen nav.seite { transform:none; }
+  body.menu-offen .schatten { display:block; position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:30; }
+  nav.unter { left:0; }
+}
+/* Dateifelder: gewählte Dateien einzeln entfernbar (A-086) */
+.datei-feld { flex-direction:column; align-items:stretch; }
+.datei-liste { display:flex; flex-direction:column; gap:4px; }
+.datei-chip { display:flex; gap:8px; align-items:center; justify-content:space-between; background:#eef2f7; border-radius:8px; padding:2px 4px 2px 10px;
+  font-size:13px; color:var(--text); overflow-wrap:anywhere; }
+.anhang { display:inline-flex; flex-direction:column; gap:4px; align-items:flex-start; }
+.anhang button { padding:3px 8px; font-size:12px; }
+.avatar { display:inline-flex; width:34px; height:34px; border-radius:50%; background:#e3ecf7; color:var(--blau); align-items:center; justify-content:center;
+  font-weight:700; font-size:13px; margin-right:10px; flex:0 0 34px; }
+.item.mit-av { grid-template-columns:auto 1fr auto; }
+.item.mit-av .avatar { grid-row:1 / span 2; align-self:center; }
+.item.mit-av .t, .item.mit-av .s { grid-column:2; } .item.mit-av .b { grid-column:3; }
+.hinweis { background:#eaf1fa; border:1px solid #c7d8ec; color:#1d3d63; padding:8px 12px; border-radius:8px; margin:8px 0; font-size:14px; }
+.zaehler { font-size:12px; margin:2px 0 6px; }
+[hidden] { display:none !important; }
