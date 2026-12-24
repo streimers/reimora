@@ -131,8 +131,6 @@ details.aktion[open]>summary { margin-bottom:10px; }
 .bestaetigung .listHead h2 { margin:0; font-size:17px; }
 .bestaetigung-text { margin:0 0 10px; color:var(--muted,inherit); }
 .bestaetigung .row { margin:4px 0 0; }
-.dialog-backdrop { position:fixed; inset:0; z-index:90; background:rgba(15,20,19,.5); }
-.booking-panel.open { position:relative; z-index:101; }
 .text-action { display:inline-flex; align-items:center; gap:7px; color:var(--accent-ink); font-weight:700; }
 .betriebsfehler { display:block; text-decoration:none; }
 input.breit,textarea { width:100%; }
@@ -157,7 +155,11 @@ input.breit,textarea { width:100%; }
 .subToggle:hover { background:rgba(255,255,255,.06); color:var(--sidebar-text); }
 .subToggle svg { width:18px; height:18px; transition:transform .15s; }
 .subToggle[aria-expanded="true"] svg { transform:rotate(180deg); }
-.sub { margin:0 0 6px; }
+.sub { margin:0 0 8px; padding-left:16px; }
+.sub a { padding-left:14px; gap:11px; font-size:14px; font-weight:500; min-height:44px; }
+.sub a svg { width:19px; height:19px; flex-basis:19px; opacity:.78; }
+.sub a.active { font-weight:600; }
+.sub a.active:before { left:-16px; top:9px; bottom:9px; width:3px; }
 .sideFoot { padding:14px; border-top:1px solid var(--sidebar-line); margin-top:auto; }
 .themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
 .themeSwitch>span { display:flex; align-items:center; gap:14px; }
@@ -232,13 +234,8 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .again svg { width:17px; height:17px; flex:0 0 17px; }
 .again:hover { background:var(--accent-soft); }
 .again.is-muted { opacity:.42; pointer-events:none; }
-.booking-panel { margin:0 0 18px; border:1px solid var(--line); border-radius:18px; background:var(--card); box-shadow:0 12px 34px var(--shadow-soft); max-height:min(82vh,900px); overflow:auto; scroll-margin-top:16px; }
-.booking-panel-head { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid var(--line); }
-.booking-panel-head .eyebrow { margin:0 0 4px; color:var(--accent-ink); font-size:12px; font-weight:800; letter-spacing:.13em; }
-.booking-panel-head h2 { margin:0; color:var(--ink); font-weight:700; font-size:24px; line-height:1.15; }
-.close-panel { width:44px; height:44px; padding:0; background:var(--card-2); color:var(--ink); border:1px solid var(--line); }
-.close-panel svg { width:19px; height:19px; }
-.booking-form-body { padding:16px 20px 20px; }
+.neu-panel .booking-form-body { padding:4px 2px 0; }
+.booking-form-body { padding:0; }
 .booking-form-body>form.grid { margin-top:10px; }
 .booking-form-body>form.grid[hidden] { display:none!important; }
 .booking-form-body .row { margin:0 0 12px; }
@@ -276,8 +273,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .admin-section .warnbox { margin-top:12px; }
 .admin-section .liste { box-shadow:none; }
 body.dialog-open { overflow:hidden; }
-body.dialog-open .fab,body.dialog-open .tabbar { display:none!important; }
-body.dialog-open .title-action { pointer-events:none; display:none; }
+body.panel-offen .fab { display:none; }
 @media(max-width:880px) {
   .titleRow { align-items:stretch; flex-direction:column; gap:12px; }
   .title-action { width:100%; margin:0; }
@@ -300,10 +296,7 @@ body.dialog-open .title-action { pointer-events:none; display:none; }
   .again { min-width:48px; min-height:44px; padding:0 8px; }
   .year-values dd { padding-right:72px; }
   .again span { display:none; }
-  .booking-panel { max-height:calc(100dvh - 96px); }
-  .booking-panel.open { position:fixed; inset:0; z-index:100; margin:0; max-height:100dvh; border-radius:0; border:0; box-shadow:none; overscroll-behavior:contain; }
-  .booking-panel-head { padding:14px 14px; }
-  .booking-form-body { padding:14px; }
+  .booking-form-body { padding:0; }
   .ticket-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ticket-search button,.search-form button { min-width:86px; }
   .ticket-row { grid-template-columns:36px minmax(0,1fr); gap:9px; padding:11px 10px; }

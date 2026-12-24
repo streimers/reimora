@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2 — Buchung erfassen klappt auf; Unterseiten in der Navigation eingerückt (24.12.2026)
+- **„Buchung erfassen" ist jetzt ein Aufklapp-Panel** wie „Ticket erfassen": `#/buchungen?neu=1`, `section.neu-panel` unter dem Titel, Kopf „Neue Buchung" mit „Abbrechen" (fragt nur bei getippten Eingaben nach). Der Dialog-Apparat (Backdrop, `inert`, `aria-modal`, Fokusfalle, `body.dialog-open`) ist für Buchungen entfernt; FAB, Titel-Aktion, „aus dieser Buchung neu anlegen" und alte Links `#/buchungen/neu` führen auf `?neu=1`.
+- **Unterseiten der Seitenleiste** (Mietverhältnisse, Objekte, Kontakte, Handwerker unter „Daten") sind leicht eingerückt, Icon und Schrift eine Stufe kleiner (19 px/14 px/500) — sichtbar als Unterseiten, dezent.
+- Service-Worker-Cache `reimora-shell-v19`; Backend, MCP und Berechnungen unverändert.
+
 ## 0.9.1 — Inline-Bestätigung statt confirm()/prompt() (PAKET-INTERAKTION-KLEIN 24.12.2026)
 - **Neuer Baustein `bestaetigen(titel, { text, grund, eingabe, ok, gefahr })`** (`app.js`): klappt im Panel-Stil (`section.neu-panel.bestaetigung`) direkt unter dem Auslöser auf — kein Overlay, kein Fenster, keine Route. Optional Hinweis-/Kaskadentext, Pflicht-Grundfeld, zusätzliches Pflichtfeld; „Abbrechen“ und Escape schließen, Enter bestätigt, leerer Grund wird abgewiesen.
 - **Alle neun nativen `confirm()`/`prompt()`-Stellen ersetzt:** Buchung Stornieren/Ausblenden, WEG-Topf-Markierung setzen/entfernen (Grund), Löschen mit Schranke samt Kaskadenliste (Objekt, Kontakt, Mietverhältnis, Soll-Zeile, Mietanpassung, Ereignis, Zähler, Zählerstand, Vertrag, Rücklagen-Bewegung, Ticket, Eintrag, Buchung), Anhang löschen, Vorlage ersetzt Werte, Dump einspielen, Person entfernen, Soll-Zeile ändern (Betrag + Grund in einem Panel), Rückfrage beim Schließen der Buchungserfassung mit ungesicherten Eingaben. `frageGrund` entfällt.

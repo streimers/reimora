@@ -204,9 +204,9 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null) 
   const tabbar = h("nav", { class: "tabbar", "aria-label": "Mobilnavigation" },
     [["dashboard", "Start", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertung", "auswertungen"], ["daten", "Daten", "daten"]].map(([id, name, ico]) =>
       h("a", { href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id, class: aktuell(id) ? "active" : "", "aria-current": aktuell(id) ? "page" : null }, icon(ico), h("span", {}, name))));
-  const fab = h("a", { class: "fab", href: "#/buchungen/neu", "aria-label": "Buchung erfassen" }, icon("plus"));
+  const fab = h("a", { class: "fab", href: "#/buchungen?neu=1", "aria-label": "Buchung erfassen" }, icon("plus"));
   $app.querySelectorAll("[inert]").forEach((el) => el.removeAttribute("inert"));
-  document.body.classList.remove("menu-offen", "dialog-open");
+  document.body.classList.remove("menu-offen", "dialog-open", "panel-offen");
   $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar, fab);
   aktualisiereThemeKnopf();
   window.scrollTo(0, 0);
@@ -254,7 +254,7 @@ async function viewDashboard() {
   const box = h("div");
   const heute = new Date();
   const meta = `${heute.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} · ${heute.toLocaleDateString("de-DE", { month: "long" })}`;
-  const aktion = h("a", { class: "title-action", href: "#/buchungen/neu" }, "Buchung erfassen");
+  const aktion = h("a", { class: "title-action", href: "#/buchungen?neu=1" }, "Buchung erfassen");
   rahmen("dashboard", box, "Dashboard", null, aktion, meta);
   await guard(box, async () => {
     const u = await api("/uebersicht"); state.jahre = u.jahre; state.jahr = u.jahr;
@@ -337,12 +337,11 @@ const STEUER = ["keine", "AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort"];
 async function viewBuchungen(oeffnen = false) {
   const box = h("div");
   const q = hashQuery();
-  const [, unterseite] = hashPath();
-  const panelOffen = oeffnen || unterseite === "neu" || q.get("neu") === "1";
+  const panelOffen = oeffnen || q.get("neu") === "1";
   document.body.classList.remove("dialog-open");
   const heute = new Date();
   const datumZeile = `${heute.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })} · ${heute.toLocaleDateString("de-DE", { month: "long" })}`;
-  const aktion = h("a", { class: "title-action", href: "#/buchungen/neu" }, "Buchung erfassen");
+  const aktion = h("a", { class: "title-action", href: "#/buchungen?neu=1" }, "Buchung erfassen");
   rahmen("buchungen", box, "Buchungen", null, aktion, datumZeile);
   await guard(box, async () => {
     const u = await api("/uebersicht"); state.jahre = u.jahre;
@@ -374,37 +373,28 @@ async function viewBuchungen(oeffnen = false) {
       zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt"),
       zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),
       zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(jahr)));
-    const panel = h("section", { class: "booking-panel" + (panelOffen ? " open" : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": "buchungs-dialog-titel", tabindex: "-1", hidden: !panelOffen });
-    const dialogUmgebung = () => [document.querySelector(".side"), document.querySelector(".mHead"), document.querySelector(".titleRow"), document.querySelector(".betriebsfehler"), ...[...panel.parentElement.children].filter((el) => el !== panel && !el.classList.contains("dialog-backdrop"))].filter(Boolean);
-    const setDialogUmgebungInert = (inert) => dialogUmgebung().forEach((el) => inert ? el.setAttribute("inert", "") : el.removeAttribute("inert"));
+    // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen" (0.9.2): ?neu=1, section.neu-panel, „Abbrechen"
+    const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, status, aus: aus ? "1" : "" });
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
-    const schliessen = () => { setDialogUmgebungInert(false); document.body.classList.remove("dialog-open"); try { sessionStorage.setItem("reimora-focus-buchung-cta", "1"); } catch (_) { /* Speicher gesperrt */ } location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : ""); };
-    // Klick außerhalb des Panels: nur bei ungesicherten Eingaben nachfragen, sonst direkt schließen (U-07)
     let ungesichert = false;
-    const backdrop = h("div", { class: "dialog-backdrop", "aria-hidden": "true", onclick: async () => { if (!ungesichert || await bestaetigen("Dialog beenden?", { text: "Nicht gespeicherte Eingaben gehen verloren.", ok: "Verwerfen", gefahr: true, ziel: panel })) schliessen(); } });
-    panel.addEventListener("input", () => { ungesichert = true; });
-    panel.addEventListener("change", () => { ungesichert = true; });
-    new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.classList.contains("ok") || n.querySelector(".ok"))))) ungesichert = false; })
-      .observe(panel, { childList: true, subtree: true });
-    box.replaceChildren(zahlen, filterControls, panelOffen ? backdrop : null, panel,
+    const schliessen = async () => {
+      if (ungesichert && !(await bestaetigen("Erfassen beenden?", { text: "Nicht gespeicherte Eingaben gehen verloren.", ok: "Verwerfen", gefahr: true, ziel: panel.querySelector(".booking-form-body") || panel }))) return;
+      try { sessionStorage.setItem("reimora-focus-buchung-cta", "1"); } catch (_) { /* Speicher gesperrt */ }
+      location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : "");
+    };
+    box.replaceChildren(...[panel, zahlen, filterControls,
       h("section", { class: "booking-section" },
         h("div", { class: "listHead" }, h("h2", {}, "Zuletzt erfasst"), h("span", {}, new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" }).format(heute))),
-        filter));
-    if (panelOffen) {
-      panel.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { e.preventDefault(); schliessen(); return; }
-        if (e.key !== "Tab") return;
-        const ziel = [...panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter((el) => !el.hidden && el.getClientRects().length);
-        if (!ziel.length) { e.preventDefault(); panel.focus(); return; }
-        if (e.shiftKey && (document.activeElement === panel || document.activeElement === ziel[0])) { e.preventDefault(); ziel[ziel.length - 1].focus(); }
-        else if (!e.shiftKey && document.activeElement === ziel[ziel.length - 1]) { e.preventDefault(); ziel[0].focus(); }
-      });
+        filter)].filter(Boolean));
+    if (panel) {
+      document.body.classList.add("panel-offen");                    // FAB mobil ausblenden, solange das Panel offen ist
+      panel.addEventListener("input", () => { ungesichert = true; });
+      panel.addEventListener("change", () => { ungesichert = true; });
+      new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.classList.contains("ok") || n.querySelector(".ok"))))) ungesichert = false; })
+        .observe(panel, { childList: true, subtree: true });
       await viewBuchungNeu(panel, schliessen, q.get("wiederholen"));
-      panel.scrollIntoView({ block: "start" });
-      setDialogUmgebungInert(true);
-      document.body.classList.add("dialog-open");
-      panel.querySelector("button:not(:disabled),input:not(:disabled),select:not(:disabled)")?.focus();
+      panel.querySelector("input,select,textarea")?.focus();
     }
   });
   let fokusCta = false;
@@ -423,7 +413,7 @@ function buchungZeile(z) {
       h("span", { class: "ic" }, icon(ico)),
       h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status), z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null),
       h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
-    h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen/neu?wiederholen=" + z.id, "aria-label": `Aus Buchung „${z.verwendung}“ neu anlegen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "aus dieser Buchung neu anlegen")));
+    h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Aus Buchung „${z.verwendung}“ neu anlegen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "aus dieser Buchung neu anlegen")));
 }
 
 // WEG-Topf-Markierung nachträglich setzen/entfernen (die WEG teilt den Anteil oft erst später mit): nur aktive Ausgaben, kein Vorschuss, keine Storno-Paare
@@ -525,8 +515,8 @@ function route() {
     case "vorgang": return um(a ? "#/ticket/" + a : "#/tickets");
     case "tickets": return viewTickets();
     case "ticket": return a ? viewTicket(+a) : um("#/tickets");
-    case "erfassen": return um("#/buchungen/neu");
-    case "buchungen": return viewBuchungen(a === "neu");
+    case "erfassen": return um("#/buchungen?neu=1");
+    case "buchungen": return a === "neu" ? um("#/buchungen?" + new URLSearchParams({ ...Object.fromEntries(hashQuery()), neu: "1" })) : viewBuchungen();
     case "buchung": return a ? viewBuchung(+a) : um("#/buchungen");
     case "auswertungen": return viewAuswertungen();
     case "mehr": return um("#/daten");

@@ -10,6 +10,8 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.9.2:** „Buchung erfassen“ klappt als Panel auf (wie „Ticket erfassen“, kein Dialog/Fenster mehr); Unterseiten unter „Daten“ in der Seitenleiste leicht eingerückt und kleiner (Icon 19 px, Schrift 14 px).
+
 **0.9.1:** Inline-Bestätigung (`bestaetigen`) ersetzt alle nativen confirm()/prompt()-Abfragen; Oberfläche sonst unverändert.
 
 **0.9.0:** WEG-Topf (Markierung „mindert WEG-Topf“ an Ausgaben, Zufluss aus Hausgeld und Vorschuss), Kategorie Vorschuss WEG (nie kostenwirksam), Erhaltungsrücklage als geführter Bestand mit manuellen Bewegungen, MCP mit 65 Werkzeugen. Migration 009. Details: `CHANGELOG.md`.

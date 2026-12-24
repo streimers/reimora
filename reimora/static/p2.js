@@ -198,8 +198,8 @@ async function viewTicket(id) {
 
 // ---------------------------------------------------------------- Neue Buchung (einzige Stelle: Ausgabe, Mieteingang, andere Einnahme)
 async function viewBuchungNeu(box, schliessen, wiederholen) {
-  const kopf = h("div", { class: "booking-panel-head" }, h("div", {}, h("p", { class: "eyebrow" }, "ERFASSEN"), h("h2", { id: "buchungs-dialog-titel" }, wiederholen ? "Neue Buchung aus bestehender" : "Neue Buchung")),
-    h("button", { type: "button", class: "close-panel", "aria-label": "Buchungsformular schließen", onclick: schliessen }, icon("close")));
+  const kopf = h("div", { class: "listHead" }, h("h2", {}, wiederholen ? "Neue Buchung aus bestehender" : "Neue Buchung"),
+    h("button", { type: "button", class: "btn sek", onclick: schliessen }, "Abbrechen"));
   const inhalt = h("div", { class: "booking-form-body" }, h("p", { class: "muted" }, "Formulardaten werden geladen …"));
   box.replaceChildren(kopf, inhalt);
   await guard(inhalt, async () => {

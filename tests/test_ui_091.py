@@ -19,7 +19,6 @@ def test_keine_nativen_confirm_prompt_alert():
 def test_bestaetigen_im_panel_stil_und_an_den_stellen_benutzt():
     app = lies("app.js")
     assert "function bestaetigen(" in app and "neu-panel bestaetigung" in app
-    assert "dialog-backdrop" in app  # Buchungs-Panel bleibt
     nutzung = {n: len(re.findall(r"bestaetigen\(", lies(n))) for n in SKRIPTE}
     assert nutzung["app.js"] >= 4 and nutzung["p2.js"] >= 2 and nutzung["p3.js"] >= 1
     assert nutzung["p4.js"] >= 2 and nutzung["p5.js"] >= 1
