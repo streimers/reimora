@@ -37,7 +37,7 @@ _SEED = {
         ("Erhaltungsrücklage", "erhaltungsruecklage", "beide"), ("Zinsen", "zinsen", "ausgabe"),
         ("Tilgung", "tilgung", "ausgabe"), ("Kaufpreis", None, "ausgabe"),
         ("Erwerbsnebenkosten", None, "ausgabe"), ("Vermietungskosten", None, "ausgabe"),
-        ("Darlehensrückfluss", "darlehensrueckfluss", "einnahme"), ("Reparatur", None, "ausgabe"),
+        ("Darlehensrückfluss", "darlehensrueckfluss", "einnahme"), ("Reparatur", "reparatur", "ausgabe"),
         ("Versicherung", None, "ausgabe"), ("Vorschuss WEG", "vorschuss_weg", "ausgabe"),
         ("Sonstiges", "sonstiges", "beide")],
 }

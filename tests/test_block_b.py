@@ -479,7 +479,7 @@ def _lies(name):
 
 def test_n1_b3_buchungsansicht_miete():
     src = _lies("app.js")
-    assert 'z.richtung === "Einnahme" && z.kategorie === "Miete"' in src
+    assert 'z.richtung === "Einnahme" && z.kategorie_schluessel === "miete"' in src   # A-124: Schlüssel statt Text
     miete = src.split("const mieteRows")[1].split("const andereRows")[0]
     for feld in ("Steuerart", "Rechnungsnr.", "Fälligkeit", "WEG-Topf"):
         assert feld not in miete, feld

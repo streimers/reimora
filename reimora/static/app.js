@@ -585,7 +585,7 @@ function buchungZeile(z) {
   const status = buchungStatus(z);
   const statusClass = z.bezahlt === "ja" && !z.storno_von_id && !z.storniert_durch_id ? "paid" : "openT";
   const inaktiv = z.status !== "aktiv" || !!z.storniert_durch_id || !!z.storno_von_id;
-  const ico = z.kategorie === "Reparatur" ? "tool" : z.kategorie === "Miete" || z.richtung === "Einnahme" ? "card" : "trend";
+  const ico = z.kategorie_schluessel === "reparatur" ? "tool" : z.kategorie_schluessel === "miete" || z.richtung === "Einnahme" ? "card" : "trend";   // A-124: Schlüssel statt Text
   const metadata = [z.kategorie, z.empfaenger, fmtD(z.datum_zahlung || z.datum_rechnung)].filter(Boolean).join(" · ");
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
@@ -610,7 +610,7 @@ async function viewBuchung(id) {
     const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v === "n/a" ? "entfällt" : v;   // U-30/A5
     // B3/U-34: Mieteingangs-Buchung zeigt die vier Positionen aus den Zuordnungen und „Datum Zahlung“ —
     // ohne Steuerart, Rechnungsnummer, Fälligkeit und WEG-Topf-Zeile. Alle anderen Buchungen bleiben wie bisher.
-    const mieteBuchung = z.richtung === "Einnahme" && z.kategorie === "Miete";
+    const mieteBuchung = z.richtung === "Einnahme" && z.kategorie_schluessel === "miete";   // A-124: Schlüssel statt Text
     const mieteRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung],
       ["Kategorie", z.kategorie], ["Jahr", z.jahr], ["Empfänger", z.empfaenger], ["Datum Rechnung", fmtD(z.datum_rechnung)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle],

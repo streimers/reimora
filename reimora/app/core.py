@@ -270,8 +270,10 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None, ohne_au
         return _zahlung_einfuegen(conn, d, wer, heute, ohne_auto)
 
 
-# Zahlungen: Text der Buchungskategorie über Join (Spalte heißt kategorie_id, A-106)
-ZAHLUNG_SEL = "SELECT z.*, wk.text AS kategorie FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id"
+# Zahlungen: Text der Buchungskategorie über Join (Spalte heißt kategorie_id, A-106);
+# kategorie_schluessel liefert den internen Schlüssel mit (A-124: Umbenennen ohne brechende Text-Vergleiche)
+ZAHLUNG_SEL = ("SELECT z.*, wk.text AS kategorie, wk.schluessel AS kategorie_schluessel "
+               "FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id")
 
 
 def _kategorie_holen(conn, kategorie_id) -> dict:
@@ -298,8 +300,6 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
         raise Fehler(str(e))
     if cent == 0:
         raise Fehler("Betrag darf nicht 0 sein")
-    if richtung == "Ausgabe" and cent < 0 and d.get("kategorie") != "Erhaltungsrücklage":
-        raise Fehler("Ausgabe braucht einen positiven Betrag (Rückbuchung: Storno; negativ nur bei Erhaltungsrücklage)")
     if richtung == "Einnahme":
         cent = -abs(cent)
         if steuerart != "keine":
@@ -317,12 +317,17 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
     sj_herk = None if sj is None else ("manuell" if d.get("steuerjahr") not in (None, "") else "auto")
     if sj_herk == "manuell" and not (d.get("grund") or d.get("steuerjahr_grund") or "").strip():
         raise Fehler("Manuelles steuerjahr braucht einen Grund (grund)")
-    if d.get("kategorie"):
+    # A-124 (0.11.1): interne Aufrufer geben den Schlüssel mit (kategorie_schluessel), nicht den Text
+    if d.get("kategorie_schluessel"):
+        kategorie_id = wertelisten.standard(conn, "zahlung_kategorie", d["kategorie_schluessel"])
+    elif d.get("kategorie"):
         kategorie_id = wertelisten.id_aus_text(conn, "zahlung_kategorie", d["kategorie"])
     else:               # Vorbelegung über den Schlüssel (gelöscht/umbenannt → erster Eintrag alphabetisch)
         kategorie_id = wertelisten.standard(conn, "zahlung_kategorie",
-                                           "miete" if richtung == "Einnahme" else "sonstiges")
+                                            "miete" if richtung == "Einnahme" else "sonstiges")
     kat = _kategorie_holen(conn, kategorie_id)
+    if richtung == "Ausgabe" and cent < 0 and kat.get("schluessel") != "erhaltungsruecklage":
+        raise Fehler("Ausgabe braucht einen positiven Betrag (Rückbuchung: Storno; negativ nur bei Erhaltungsrücklage)")
     weg_topf = _flag(d.get("weg_topf"), "weg_topf")
     _vorschuss_pruefen(kat, richtung, steuerart, d.get("kostenwirksam"), weg_topf)
     verw = (d.get("verwendung") or "").strip()
@@ -621,7 +626,12 @@ def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=No
     if jahr:
         w.append("z.jahr=?"); p.append(int(jahr))
     if kategorie:
-        w.append("z.kategorie_id=?"); p.append(wertelisten.id_aus_text(conn, "zahlung_kategorie", kategorie))
+        # A-124: unbekannter Text (umbenannt, alte Links/Bookmarks) → leere Liste statt Fehler
+        try:
+            kid = wertelisten.id_aus_text(conn, "zahlung_kategorie", kategorie)
+        except Fehler:
+            return {"daten": [], "gesamt": 0} if mit_gesamt else []
+        w.append("z.kategorie_id=?"); p.append(kid)
     for col, v in (("z.steuerart", steuerart), ("z.richtung", richtung), ("z.bezahlt", bezahlt)):
         if v:
             w.append(f"{col}=?"); p.append(v)
@@ -782,7 +792,7 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
             elif p["akzeptiert"] and p["gezahlt"] != s["soll_cent"] and p["gezahlt"] > s["soll_cent"]:
                 raise Fehler("gezahlt höher als Soll ist keine Differenz, sondern Überzahlung — Haken „Differenz akzeptiert“ entfernen")
         z = _zahlung_einfuegen(conn, {
-            "richtung": "Einnahme", "kategorie": "Miete", "betrag_cent": summe,
+            "richtung": "Einnahme", "kategorie_schluessel": "miete", "betrag_cent": summe,
             "verwendung": f"Mieteingang {mieter['name'] if mieter else 'Mieter'} {_monat_name(periode)}",
             "datum_zahlung": datum, "bezahlt": "ja", "empfaenger": mieter["name"] if mieter else None,
             "mietverhaeltnis_id": mv_id, "steuerart": "keine", "notiz": grund, "vorgangsbuchung": True,

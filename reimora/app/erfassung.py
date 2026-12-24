@@ -21,7 +21,7 @@ def mieteingang(conn, d: dict, wer="App", heute: date | None = None) -> dict:
     y, m = int(datum[:4]), int(datum[5:7])
     von = (d.get("von") or "").strip() or None
     z = core.zahlung_anlegen(conn, {
-        "richtung": "Einnahme", "kategorie": "Miete", "betrag": d.get("betrag"), "betrag_cent": d.get("betrag_cent"),
+        "richtung": "Einnahme", "kategorie_schluessel": "miete", "betrag": d.get("betrag"), "betrag_cent": d.get("betrag_cent"),
         "verwendung": f"Mieteingang {mv['mieter']} {MONATE[m - 1]} {y}", "datum_zahlung": datum, "bezahlt": "ja",
         "empfaenger": von, "notiz": (d.get("notiz") or "").strip() or None, "mietverhaeltnis_id": mv["id"],
     }, wer=wer, heute=heute)

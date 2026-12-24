@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.1 — A-124: umbenannte Buchungskategorien brechen keine internen Pfade mehr (24.12.2026)
+- **Schlüssel statt Text (Variante a):** Mieteingang-Formular (erfassung), „Mieteingang bestätigen“
+  (core) und WEG-Zahlung (weg) legen ihre Buchungen mit `kategorie_schluessel` (miete, hausgeld)
+  an — aufgelöst über `wertelisten.standard`, fehlt der Schlüsselwert gilt der erste Eintrag
+  alphabetisch. Auch die negative Ausgabe-Prüfung („nur bei Erhaltungsrücklage“) vergleicht jetzt
+  den Schlüssel statt des Texts.
+- **Liste statt Fehler:** `?kategorie=` mit unbekanntem Text (umbenannt, alte Links/Bookmarks)
+  liefert eine leere Buchungsliste statt 422.
+- **API:** Buchungszeilen liefern `kategorie_schluessel` mit; das Frontend wählt das Icon und
+  erkennt die Mieteingangs-Anzeige über den Schlüssel (kein festes „Miete“/„Reparatur“ im JS);
+  „Reparatur“ bekommt dafür den Seed-Schlüssel `reparatur`.
+- importer.py unangetastet (toter Code, kein Import-Weg).
+- Service-Worker-Cache `reimora-shell-v28`; Version 0.11.1; Golden-Zahlen unverändert.
+
 ## 0.11.0 — Admin-Unterseiten, Wertelisten, Auswertungsfilter, Buchungsjahr (24.12.2026)
 - **W0 Admin-Unterseiten:** `#/admin` = Betrieb (Läufe, Exporte, DB-Abzug), `#/admin/einstellungen`
   = Einstellungen (Auswertungen-Anzeige, Wertelisten); „Dump“ heißt in der Oberfläche überall

@@ -385,7 +385,7 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
             bezeichnung = einheit["bezeichnung"]
             if hg > 0:
                 z1 = core._zahlung_einfuegen(conn, {
-                    "richtung": "Ausgabe", "kategorie": "Hausgeld", "steuerart": "Sofort", "betrag_cent": hg,
+                    "richtung": "Ausgabe", "kategorie_schluessel": "hausgeld", "steuerart": "Sofort", "betrag_cent": hg,
                     "verwendung": f"Hausgeld {bezeichnung} {monat}", "bezahlt": "ja", "datum_zahlung": datum,
                     "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle, "notiz": grund,
                     "vorgangsbuchung": True,
@@ -395,7 +395,7 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                 z1 = None
             if rl > 0:
                 z2 = core._zahlung_einfuegen(conn, {
-                    "richtung": "Ausgabe", "kategorie": "Erhaltungsrücklage", "steuerart": "Sofort",
+                    "richtung": "Ausgabe", "kategorie_schluessel": "erhaltungsruecklage", "steuerart": "Sofort",
                     "betrag_cent": -rl,        # negative Gegenzeile: mindert gesamt/sofort, nicht den WEG-Topf
                     "verwendung": f"(davon Erhaltungsrücklage) {bezeichnung} {monat}", "bezahlt": "ja",
                     "datum_zahlung": datum, "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle,
