@@ -346,6 +346,13 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
             vor_hg, vor_rl = vor[0], vor[1]
             haken = _flag(e.get("haken", True), "haken")
             if not haken:
+                # 0.10.2/N1: Haken weg nur auf unberührten Zeilen — sonst liefe gezahltes Geld
+                # gegen ein still auf 0 gesetztes Soll (Überzahlung im Export). Storno macht frei.
+                if conn.execute("SELECT 1 FROM weg_zahlung WHERE weg_sollstellung_id=?", (row["id"],)).fetchone():
+                    raise Fehler("Haken weg nicht möglich — für diese Einheit ist bereits gezahlt "
+                                 "(Storno macht die Zeile wieder offen)")
+                if row["hausgeld_cent"] == 0 and row["ruecklage_cent"] == 0:
+                    raise Fehler("Haken weg nicht möglich — Soll ist bereits 0")
                 g = (e.get("grund") or "").strip() or grund
                 if not g:
                     raise Fehler("Haken weg braucht einen Grund (Schuldet nichts an die WEG)")

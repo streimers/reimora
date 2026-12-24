@@ -496,6 +496,10 @@ async function viewBuchung(id) {
     const rows = (mieteBuchung ? mieteRows : andereRows)
       .map(([k, v]) => [k, anzeige(v)])
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
+    // B5/N2: WEG-Buchung zeigt „gezahlt X von Soll Y“ (Hausgeld, Rücklage in Klammern) — nur wenn verknüpft
+    if (z.weg)
+      rows.splice(1, 0, ["WEG", `gezahlt ${euro(z.weg.gezahlt_hausgeld_cent)} von Soll ${euro(z.weg.soll_hausgeld_cent)} € ` +
+        `(davon Rücklage ${euro(z.weg.gezahlt_ruecklage_cent)} von ${euro(z.weg.soll_ruecklage_cent)} €)`]);
     // Bearbeiten (U-23/A7): alles außer Betrag/Richtung (die gehen nur über Storno + neue Buchung);
     // B5/A7: bei Vorgangsbuchungen (Mieteingang/WEG-Zahlung) sind bezahlt/Zahlungsdatum/Kategorie gesperrt
     const eVw = h("input", { value: z.verwendung }), eEmp = h("input", { value: z.empfaenger || "" }), eRnr = h("input", { value: z.rechnungsnr || "" });

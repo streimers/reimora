@@ -490,3 +490,74 @@ def test_n3_soll_feld_in_der_monatsansicht():
     src = _lies("p6.js")
     assert "Soll setzen" in src and "/sollstellungen/" in src
     assert 'json: { betrag: sollFeld.value, grund: sollGrund.value }' in src
+
+
+# ---------------------------------------------------------------- 0.10.2: Prüfung 0.10.1
+def test_n1_bezahlte_einheit_bleibt_beim_zweiten_buchen_unberuehrt(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1, e2 = soll[0]["weg_einheit_id"], soll[1]["weg_einheit_id"]
+    r1 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "299,00", "ruecklage": "37,18"}])
+    assert r1.status_code == 200, r1.text
+    nacherste = [b["id"] for b in r1.json()["buchungen"] if b.get("art")]
+    r2 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e2, "hausgeld": "38,00", "ruecklage": "4,73"}])
+    assert r2.status_code == 200, r2.text
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert (zeile["hausgeld_cent"], zeile["ruecklage_cent"]) == (29900, 3718)   # Soll unangetastet
+    assert zeile["bezahlt"] is True
+    ids = [b["id"] for b in r2.json()["buchungen"] if b.get("art")]
+    assert not set(ids) & set(nacherste)                                        # keine neuen Buchungen für Einheit 1
+
+
+def test_n1_haken_weg_bei_bezahlter_zeile_abgelehnt(c, conn):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1 = soll[0]["weg_einheit_id"]
+    assert _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"}]).status_code == 200
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "haken": 0, "grund": "Test"}])
+    assert r.status_code == 422
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert (zeile["hausgeld_cent"], zeile["ruecklage_cent"]) == (29900, 3718)
+    assert zeile["gezahlt_hausgeld_cent"] == 10000
+    assert conn.execute("SELECT COUNT(*) FROM zahlung WHERE kategorie IN ('Hausgeld','Erhaltungsrücklage')").fetchone()[0] == 2
+    # Haken weg auf unberührter Zeile (keine Zahlung, Soll > 0) bleibt erlaubt
+    r0 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": soll[1]["weg_einheit_id"], "haken": 0, "grund": "x"}])
+    assert r0.status_code == 200
+
+
+def test_n1_ui_sendet_bezahlte_zeilen_nicht():
+    src = _lies("p6.js")
+    assert "einheiten.filter((x) => !x.e.bezahlt)" in src
+
+
+def test_n2_buchungsdetail_zeigt_weg_zahlungsummen(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1 = soll[0]["weg_einheit_id"]
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"}])
+    hg, rl = [b["id"] for b in r.json()["buchungen"] if b.get("art")]
+    for zid in (hg, rl):
+        d = c.get(f"/api/zahlungen/{zid}").json()
+        assert d["weg"]["einheit"] == "Wohnung Nr. 20"
+        assert d["weg"]["periode"] == periode
+        assert d["weg"]["soll_hausgeld_cent"] == 29900 and d["weg"]["soll_ruecklage_cent"] == 3718
+        assert d["weg"]["gezahlt_hausgeld_cent"] == 10000 and d["weg"]["gezahlt_ruecklage_cent"] == 1000
+    # nach der zweiten (Teil-)Zahlung summieren die Detail-Summen mit
+    _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "199,00", "ruecklage": "27,18"}])
+    d = c.get(f"/api/zahlungen/{hg}").json()
+    assert d["weg"]["gezahlt_hausgeld_cent"] == 29900 and d["weg"]["gezahlt_ruecklage_cent"] == 3718
+    # andere Buchung hat kein weg-Objekt
+    r3 = c.post("/api/zahlungen", json={"richtung": "Ausgabe", "verwendung": "Test", "betrag": "1,00",
+                                        "datum_rechnung": "2026-12-01", "bezahlt": "ja", "datum_zahlung": "2026-12-01"})
+    assert "weg" not in c.get(f"/api/zahlungen/{r3.json()['id']}").json()
+
+
+def test_n2_ui_zeigt_weg_zeile_im_buchungsdetail():
+    src = _lies("app.js")
+    assert "if (z.weg)" in src and "gezahlt ${euro(z.weg.gezahlt_hausgeld_cent)} von Soll" in src

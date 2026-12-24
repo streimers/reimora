@@ -375,6 +375,18 @@ def zahlung_detail(zid: int, conn=Depends(get_conn)):
         "SELECT u.*, s.periode, s.art FROM zuordnung u JOIN sollstellung s ON s.id=u.sollstellung_id WHERE u.zahlung_id=?", (zid,))]
     z["dokumente"] = [dict(r) for r in conn.execute(
         "SELECT id,titel,dateiname,mime FROM dokument WHERE zuordnung_typ='zahlung' AND zuordnung_id=? AND ausgeblendet=0", (zid,))]
+    wz = conn.execute(
+        """SELECT s.periode, e.bezeichnung AS einheit, s.hausgeld_cent AS soll_hausgeld_cent,
+                  s.ruecklage_cent AS soll_ruecklage_cent,
+                  COALESCE(gz.hausgeld, 0) AS gezahlt_hausgeld_cent, COALESCE(gz.ruecklage, 0) AS gezahlt_ruecklage_cent
+           FROM weg_zahlung z
+           JOIN weg_sollstellung s ON s.id=z.weg_sollstellung_id
+           JOIN weg_einheit e ON e.id=s.weg_einheit_id
+           LEFT JOIN (SELECT weg_sollstellung_id, SUM(hausgeld_cent) AS hausgeld, SUM(ruecklage_cent) AS ruecklage
+                      FROM weg_zahlung GROUP BY weg_sollstellung_id) gz ON gz.weg_sollstellung_id=s.id
+           WHERE z.hausgeld_zahlung_id=? OR z.ruecklage_zahlung_id=? LIMIT 1""", (zid, zid)).fetchone()
+    if wz:                       # 0.10.2/N2: „gezahlt X von Soll Y“ auch im Buchungsdetail einer WEG-Buchung
+        z["weg"] = dict(wz)
     return z
 
 

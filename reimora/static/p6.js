@@ -1,5 +1,5 @@
 "use strict";
-// Reimora P6 (0.10.1, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
+// Reimora P6 (0.10.2, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
 // Reine Anzeige/Eingabe; Buchungen, Zuordnungen und Wirkungen macht das Backend in einer Transaktion.
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const monatsName = (p) => MONATSNAMEN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
@@ -236,7 +236,7 @@ async function viewWegZahlung(wid, periode) {
       e.preventDefault();
       try {
         const r = await api("/wege/zahlung", { json: { weg_id: s.weg_id, periode: s.periode, datum: datum.value, grund: grund.value,
-          einheiten: einheiten.map((x) => ({ einheit_id: x.e.weg_einheit_id, haken: x.haken.checked, hausgeld: x.hg.value, ruecklage: x.rl.value,
+          einheiten: einheiten.filter((x) => !x.e.bezahlt).map((x) => ({ einheit_id: x.e.weg_einheit_id, haken: x.haken.checked, hausgeld: x.hg.value, ruecklage: x.rl.value,
             akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.egrund.value })) } });
         msg.replaceChildren(h("div", { class: "ok" }, `WEG-Zahlung gebucht: ${r.buchungen.filter((b) => b.art).length} Buchungen. `,
           h("a", { href: "#/weg/" + s.weg_id }, "zum WEG-Eintrag")));

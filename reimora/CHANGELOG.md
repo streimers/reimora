@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2 — Prüfung 0.10.1: bezahlte Einheit in der WEG-Zahlungsmaske, gezahlt-Zeile im Buchungsdetail (24.12.2026)
+- **N1 (Blocker, Geldfehler):** Die WEG-Zahlungsmaske sendet bereits voll bezahlte Einheiten nicht mehr mit (`haken:false` löste sonst „Haken weg“ aus: ohne Notiz 422 für die ganze Buchung, mit Notiz Soll still auf 0 trotz gezahlter Beträge). Backend lehnt „Haken weg“ auf Zeilen mit vorhandenen Zahlungen oder Soll 0 grundsätzlich ab (Storno macht die Zeile wieder offen).
+- **N2 (B5 nachgezogen):** Das Buchungsdetail einer WEG-Zahlungsbuchung zeigt „gezahlt X von Soll Y (davon Rücklage … von …)“ — `GET /api/zahlungen/{id}` liefert bei Verknüpfung ein `weg`-Objekt (Einheit, Periode, Soll- und gezahlt-Summen), die Ansicht nur dann die Zeile. Keine neue Route, kein neues Werkzeug.
+- Service-Worker-Cache `reimora-shell-v24`; `user_version` bleibt 11, MCP-Katalog bleibt 79.
+
 ## 0.10.1 — Nachbesserung Block B: Buchungsansicht Miete, WEG-Teilzahlung, Soll-Feld (24.12.2026)
 - **B3/U-34: Buchungsansicht für Mieteingänge:** Einnahme-Buchungen der Kategorie Miete zeigen die Positionen aus den Zuordnungen (Soll-Art mit gezahltem Betrag) und „Datum Zahlung“; Steuerart, Rechnungsnummer, Fälligkeit und die WEG-Topf-Zeile entfallen dort, die Textzeile „Zugeordnet: …“ wird durch den Positionen-Block ersetzt. Nicht zugeordneter Rest erscheint als Hinweiszeile „nicht zugeordnet: X €“ — kein Fehler. Alle anderen Buchungen bleiben unverändert.
 - **B5: WEG-Teilzahlung:** Migration 011 ersetzt `bezahlt_hausgeld_id`/`bezahlt_ruecklage_id` auf der WEG-Sollstellung durch die Zuordnungstabelle `weg_zahlung` (Bestandszahlungen aus 0.10.0 werden übernommen). Ohne „Differenz akzeptiert“ bleibt der Monat bei gezahlt < Soll offen (Rest = Soll − Σ gezahlt, mehrere Teilzahlungen summieren sich); die Monatsansicht zeigt „gezahlt X von Soll Y“, Überzahlung je Komponente bleibt ein Fehler. Storno entfernt die `weg_zahlung`-Zeile (Monat anteilig oder ganz offen), A7-Sperre erkennt WEG-Buchungen (auch Teilzahlungen) über `weg_zahlung`; Vollexport-Blatt WEG-Sollstellungen zeigt gezahlt-Summen statt Buchungs-IDs.
