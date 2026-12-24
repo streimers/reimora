@@ -77,7 +77,8 @@ def test_b1_ueberzaehlige_zeilen_werden_ausgeblendet(conn):
     from datetime import date
     from app import core
     conn.execute("INSERT INTO objekt(bezeichnung) VALUES ('Whg 21')")
-    conn.execute("INSERT INTO kontakt(name,rolle) VALUES ('Mieter B','Mieter')")
+    conn.execute("INSERT INTO kontakt(name,rolle_id) "
+                 "SELECT 'Mieter B', (SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND schluessel='mieter')")
     cur = conn.execute("INSERT INTO mietverhaeltnis(objekt_id,mieter_kontakt_id,beginn,grundmiete_cent,stellplatz_cent,kueche_cent,"
                        "nebenkosten_vz_cent) VALUES (1,1,'2026-06-01',120000,5000,7500,18000)")
     mid = cur.lastrowid
@@ -126,7 +127,7 @@ def test_b2_haken_weg_und_differenz(c):
             {"sollstellung_id": pos["Miete"]["id"], "betrag": "1000,00"},          # Teilzahlung, Rest bleibt offen
             {"sollstellung_id": pos["Stellplatz"]["id"], "haken": False, "grund": "Stellplatz entfällt"},   # Haken weg: Soll 0
             {"sollstellung_id": pos["Küche"]["id"], "betrag": "60,00", "akzeptiert": 1, "grund": "Minderung"},
-            {"sollstellung_id": pos["Nebenkosten-VZ"]["id"], "betrag": "180,00"}]})
+            {"sollstellung_id": pos["Nebenkosten"]["id"], "betrag": "180,00"}]})
     assert r.status_code == 200, r.text
     monat = c.get(f"/api/mieteingang/{m['id']}/{periode}").json()
     by = {p["art"]: p for p in monat["positionen"]}
@@ -457,8 +458,8 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
               "VALUES (2026,'Rücklage',-3718,'Ausgabe','Erhaltungsrücklage','Sofort','ja','2026-06-30')")
     c.execute("INSERT INTO weg_sollstellung(weg_einheit_id,periode,hausgeld_cent,ruecklage_cent,faellig,"
               "bezahlt_hausgeld_id,bezahlt_ruecklage_id) VALUES (1,'2026-06',29900,3718,'2026-06-15',1,2)")
-    assert _db.migrate(c) == 11
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert _db.migrate(c) == 12
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 12
     cols = [r["name"] for r in c.execute("PRAGMA table_info(weg_sollstellung)")]
     assert "bezahlt_hausgeld_id" not in cols and "bezahlt_ruecklage_id" not in cols
     z = c.execute("SELECT * FROM weg_zahlung").fetchall()
@@ -466,7 +467,7 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
     assert z[0]["hausgeld_zahlung_id"] == 1 and z[0]["ruecklage_zahlung_id"] == 2
     assert (z[0]["hausgeld_cent"], z[0]["ruecklage_cent"]) == (29900, 3718)
     assert not c.execute("PRAGMA foreign_key_check").fetchall()
-    assert _db.migrate(c) == 11                                                       # idempotent
+    assert _db.migrate(c) == 12                                                       # idempotent
     c.close()
 
 
@@ -523,7 +524,7 @@ def test_n1_haken_weg_bei_bezahlter_zeile_abgelehnt(c, conn):
     zeile = _soll_zeile(c, w["id"], periode, e1)
     assert (zeile["hausgeld_cent"], zeile["ruecklage_cent"]) == (29900, 3718)
     assert zeile["gezahlt_hausgeld_cent"] == 10000
-    assert conn.execute("SELECT COUNT(*) FROM zahlung WHERE kategorie IN ('Hausgeld','Erhaltungsrücklage')").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM zahlung WHERE kategorie_id IN (SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel IN ('hausgeld','erhaltungsruecklage'))").fetchone()[0] == 2
     # Haken weg auf unberührter Zeile (keine Zahlung, Soll > 0) bleibt erlaubt
     r0 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": soll[1]["weg_einheit_id"], "haken": 0, "grund": "x"}])
     assert r0.status_code == 200

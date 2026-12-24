@@ -100,9 +100,10 @@ def _sheet_einnahmen(wb, conn, von=None, bis=None):
     kopf = ["Datum Zahlung", "Mieter", "Kategorie", "Betrag", "Verwendung", "Soll-Zeilen", "Quelle", "Kommentar"]
     for i, h in enumerate(kopf, 1):
         ws.cell(1, i, h).font = Font(bold=True)
-    rows = conn.execute("""SELECT z.*, k.name AS mieter,
+    rows = conn.execute("""SELECT z.*, wk.text AS kategorie, k.name AS mieter,
         (SELECT group_concat(s.periode||' '||s.art, ', ') FROM zuordnung u JOIN sollstellung s ON s.id=u.sollstellung_id WHERE u.zahlung_id=z.id) AS soll
-        FROM zahlung z LEFT JOIN mietverhaeltnis m ON m.id=z.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
+        FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id
+        LEFT JOIN mietverhaeltnis m ON m.id=z.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
         WHERE z.richtung='Einnahme' AND z.kostenwirksam=0 AND z.status='aktiv'
           AND (? IS NULL OR z.datum_zahlung >= ?) AND (? IS NULL OR z.datum_zahlung <= ?)
         ORDER BY z.datum_zahlung, z.id""", (von, von, bis, bis)).fetchall()
@@ -272,7 +273,8 @@ def vollexport_wb(conn, von=None, bis=None):
     # Zahlungen: effektives Datum = Zahlung, sonst Rechnung, sonst Fälligkeit, sonst 1.1. des Blattjahres
     eff = "COALESCE(z.datum_zahlung, z.datum_rechnung, z.faellig, z.jahr || '-01-01')"
     w, p = lim(eff)
-    zrows = q(f"""SELECT z.*, k.name AS mieter FROM zahlung z
+    zrows = q(f"""SELECT z.*, wk.text AS kategorie, k.name AS mieter FROM zahlung z
+        JOIN werteliste wk ON wk.id=z.kategorie_id
         LEFT JOIN mietverhaeltnis m ON m.id=z.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
         WHERE {w} ORDER BY z.jahr, COALESCE(z.nr, 999999), z.id""", p)
     anzahl["Zahlungen"] = _blatt(wb, "Zahlungen", [
@@ -291,7 +293,7 @@ def vollexport_wb(conn, von=None, bis=None):
 
     anzahl["Mietverhältnisse"] = _blatt(wb, "Mietverhältnisse", [
         ("ID", "int"), ("Objekt", "text"), ("Mieter", "text"), ("Beginn", "datum"), ("Ende", "datum"),
-        ("Grundmiete", "euro"), ("Stellplatz", "euro"), ("Küche", "euro"), ("Nebenkosten-VZ", "euro"),
+        ("Grundmiete", "euro"), ("Stellplatz", "euro"), ("Küche", "euro"), ("Nebenkosten", "euro"),
         ("Fällig am", "int"), ("Kaution", "euro"), ("Kaution Anlage", "text"), ("Notiz", "text")],
         ([m["id"], m["objekt"], m["mieter"], _datum(m["beginn"]), _datum(m["ende"]), _eur_c(m["grundmiete_cent"]),
           _eur_c(m["stellplatz_cent"]), _eur_c(m["kueche_cent"]), _eur_c(m["nebenkosten_vz_cent"]), m["faellig_tag"],
@@ -305,7 +307,7 @@ def vollexport_wb(conn, von=None, bis=None):
           _datum(r["einzug"]), _datum(r["auszug"]), r["notiz"]] for r in q("SELECT * FROM mietverhaeltnis_person ORDER BY id")))
     anzahl["Mietanpassungen"] = _blatt(wb, "Mietanpassungen", [
         ("ID", "int"), ("Mietverhältnis-ID", "int"), ("ab Monat", "text"), ("Grundmiete", "euro"), ("Stellplatz", "euro"),
-        ("Küche", "euro"), ("Nebenkosten-VZ", "euro"), ("Grund", "text")],
+        ("Küche", "euro"), ("Nebenkosten", "euro"), ("Grund", "text")],
         ([r["id"], r["mietverhaeltnis_id"], r["ab_monat"], _eur_c(r["grundmiete_cent"]), _eur_c(r["stellplatz_cent"]),
           _eur_c(r["kueche_cent"]), _eur_c(r["nebenkosten_vz_cent"]), r["grund"]] for r in q("SELECT * FROM mietanpassung ORDER BY id")))
     w, p = lim("s.faellig")
@@ -329,7 +331,7 @@ def vollexport_wb(conn, von=None, bis=None):
         ("ID", "int"), ("Name", "text"), ("Rolle", "text"), ("E-Mail", "text"), ("Telefon", "text"), ("Adresse", "text"),
         ("Notiz", "text"), ("ausgeblendet", "text")],
         ([k["id"], k["name"], k["rolle"], k["email"], k["telefon"], k["adresse"], k["notiz"], "ja" if k["ausgeblendet"] else None]
-         for k in q("SELECT * FROM kontakt ORDER BY id")))
+         for k in q("SELECT k.*, w.text AS rolle FROM kontakt k JOIN werteliste w ON w.id=k.rolle_id ORDER BY k.id")))
     w, p = lim("v.erstellt")
     anzahl["Tickets"] = _blatt(wb, "Tickets", [
         ("ID", "int"), ("Nummer", "text"), ("Titel", "text"), ("Kategorie", "text"), ("Status", "text"), ("Frist", "datum"),
@@ -337,17 +339,20 @@ def vollexport_wb(conn, von=None, bis=None):
         ("erstellt", "zeit"), ("geändert", "zeit"), ("erstellt von", "text")],
         ([v["id"], v["nummer"], v["titel"], v["kategorie"], v["status"], _datum(v["frist"]), v["fristhinweis"], v["kontakt"],
           v["objekt"], v["tags"], v["beschreibung"], _zeit(v["erstellt"]), _zeit(v["geaendert"]), v["erstellt_von"]]
-         for v in q(f"""SELECT v.*, k.name AS kontakt, o.bezeichnung AS objekt,
+         for v in q(f"""SELECT v.*, k.name AS kontakt, wk.text AS kategorie, o.bezeichnung AS objekt,
               (SELECT group_concat(tag, ', ') FROM vorgang_tag t WHERE t.vorgang_id=v.id) AS tags
-              FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id LEFT JOIN objekt o ON o.id=v.objekt_id
+              FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id
+              LEFT JOIN werteliste wk ON wk.id=v.kategorie_id LEFT JOIN objekt o ON o.id=v.objekt_id
               WHERE {w} ORDER BY v.id""", p)))
     w, p = lim("e.datum")
     anzahl["Ticket-Einträge"] = _blatt(wb, "Ticket-Einträge", [
         ("ID", "int"), ("Ticket-ID", "int"), ("Ticket-Nr.", "text"), ("Datum", "datum"), ("Zeit", "text"), ("Art", "text"),
         ("Richtung", "text"), ("Text", "text"), ("Anhänge", "int")],
         ([e["id"], e["vorgang_id"], e["nummer"], _datum(e["datum"]), e["zeit"], e["art"], e["richtung"], e["text"], e["anhaenge"]]
-         for e in q(f"""SELECT e.*, v.nummer, (SELECT COUNT(*) FROM eintrag_anhang a WHERE a.eintrag_id=e.id) AS anhaenge
-              FROM eintrag e JOIN vorgang v ON v.id=e.vorgang_id WHERE {w} ORDER BY e.vorgang_id, e.datum, e.zeit, e.id""", p)))
+         for e in q(f"""SELECT e.*, wa.text AS art, v.nummer,
+               (SELECT COUNT(*) FROM eintrag_anhang a WHERE a.eintrag_id=e.id) AS anhaenge
+              FROM eintrag e JOIN vorgang v ON v.id=e.vorgang_id
+              LEFT JOIN werteliste wa ON wa.id=e.art_id WHERE {w} ORDER BY e.vorgang_id, e.datum, e.zeit, e.id""", p)))
     w, p = lim("d.erstellt")
     anzahl["Anhänge"] = _blatt(wb, "Anhänge", [
         ("Anhang-ID", "int"), ("Ticket-Nr.", "text"), ("Eintrag-ID", "int"), ("Eintrag-Datum", "datum"), ("Buchung-ID", "int"),
@@ -378,28 +383,32 @@ def vollexport_wb(conn, von=None, bis=None):
     anzahl["Zaehler"] = _blatt(wb, "Zaehler", [
         ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Bezeichnung", "text"), ("Nummer", "text"), ("Einheit", "text"), ("Notiz", "text")],
         ([z["id"], z["objekt_id"], z["objekt"], z["bezeichnung"], z["nummer"], z["einheit"], z["notiz"]]
-         for z in q("SELECT z.*, o.bezeichnung AS objekt FROM zaehler z JOIN objekt o ON o.id=z.objekt_id ORDER BY z.id")))
+         for z in q("SELECT z.*, w.text AS einheit, o.bezeichnung AS objekt FROM zaehler z "
+                    "JOIN werteliste w ON w.id=z.einheit_id JOIN objekt o ON o.id=z.objekt_id ORDER BY z.id")))
     w, p = lim("s.datum")
     anzahl["Zaehlerstaende"] = _blatt(wb, "Zaehlerstaende", [
         ("ID", "int"), ("Zähler-ID", "int"), ("Zähler", "text"), ("Einheit", "text"), ("Mietverhältnis-ID", "int"), ("Mieter", "text"),
         ("Datum", "datum"), ("Wert", "zahl"), ("Notiz", "text")],
         ([s["id"], s["zaehler_id"], s["zaehler"], s["einheit"], s["mietverhaeltnis_id"], s["mieter"], _datum(s["datum"]),
           s["wert"], s["notiz"]]
-         for s in q(f"""SELECT s.*, z.bezeichnung AS zaehler, z.einheit AS einheit, k.name AS mieter FROM zaehlerstand s
-              JOIN zaehler z ON z.id=s.zaehler_id JOIN mietverhaeltnis m ON m.id=s.mietverhaeltnis_id
-              LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id WHERE {w} ORDER BY s.zaehler_id, s.datum, s.id""", p)))
+         for s in q(f"""SELECT s.*, z.bezeichnung AS zaehler, w.text AS einheit, k.name AS mieter FROM zaehlerstand s
+             JOIN zaehler z ON z.id=s.zaehler_id JOIN werteliste w ON w.id=z.einheit_id
+             JOIN mietverhaeltnis m ON m.id=s.mietverhaeltnis_id
+             LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id WHERE {w} ORDER BY s.zaehler_id, s.datum, s.id""", p)))
     anzahl["Vertraege"] = _blatt(wb, "Vertraege", [
         ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Art", "text"), ("Bezeichnung", "text"), ("Partner-ID", "int"),
         ("Partner", "text"), ("Beginn", "datum"), ("Ende", "datum"), ("Kündigungsfrist", "text"), ("Verweis", "text"), ("Notiz", "text")],
         ([v["id"], v["objekt_id"], v["objekt"], v["art"], v["bezeichnung"], v["partner_kontakt_id"], v["partner"], _datum(v["beginn"]),
           _datum(v["ende"]), v["kuendigungsfrist"], v["verweis"], v["notiz"]]
-         for v in q("""SELECT v.*, o.bezeichnung AS objekt, k.name AS partner FROM vertrag v JOIN objekt o ON o.id=v.objekt_id
+         for v in q("""SELECT v.*, wa.text AS art, o.bezeichnung AS objekt, k.name AS partner FROM vertrag v
+              JOIN objekt o ON o.id=v.objekt_id LEFT JOIN werteliste wa ON wa.id=v.art_id
               LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id ORDER BY v.id""")))
     anzahl["Ruecklage"] = _blatt(wb, "Ruecklage", [
         ("ID", "int"), ("Jahr", "int"), ("Datum", "datum"), ("Art", "text"), ("Betrag (Zugang +, Abgang −)", "euro"), ("Notiz", "text"),
         ("angelegt", "zeit")],
         ([b["id"], b["jahr"], _datum(b["datum"]), b["art"], _eur_c(b["betrag_cent"]), b["notiz"], _zeit(b["erstellt"])]
-         for b in q("SELECT * FROM ruecklage_bewegung ORDER BY jahr, COALESCE(datum, ''), id")))
+         for b in q("SELECT b.*, wa.text AS art FROM ruecklage_bewegung b "
+                    "LEFT JOIN werteliste wa ON wa.id=b.art_id ORDER BY b.jahr, COALESCE(b.datum, ''), b.id")))
     w, p = lim("a.zeit")
     anzahl["Änderungsverlauf"] = _blatt(wb, "Änderungsverlauf", [
         ("ID", "int"), ("Zeit", "zeit"), ("Tabelle", "text"), ("Datensatz-ID", "int"), ("wer", "text"), ("Aktion", "text"),

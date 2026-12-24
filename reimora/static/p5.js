@@ -2,9 +2,10 @@
 // Reimora P5 — Chronik (Ereignisse + Tickets), Zählerstände, Zähler, Verträge. Reine Anzeige/Eingabe; Regeln liegen im Backend.
 // Ereignisse sind Dokumentation (kein Ticket): Mietverhältnis → Einzug, Jahresabrechnung, Auszug, Sonstiges; Objekt → Jahresversammlung.
 const EREIGNIS_ARTEN = ["Einzug", "Jahresabrechnung", "Auszug", "Sonstiges"];
-const VERTRAG_ARTEN = ["Versicherung", "Finanzierung", "Energie", "Hausverwaltung", "Sonstiges"];
-const EINHEITEN = ["kWh", "m³", "MWh"];
-const RUECKLAGE_ARTEN = ["Anfangsbestand", "Zuführung", "Entnahme", "Zins", "Korrektur"];
+// A-106 (0.11.0): Vertragsart, Zähler-Einheit und Rücklagenart sind pflegbare Wertelisten (alphabetisch)
+const vertragArten = () => (state.wertelisten?.vertrag_art || []).map((x) => x.text);
+const einheiten = () => (state.wertelisten?.zaehler_einheit || []).map((x) => x.text);
+const ruecklageArten = () => (state.wertelisten?.ruecklage_art || []).map((x) => x.text);
 const zahl = (x) => Number(x).toLocaleString("de-DE", { maximumFractionDigits: 3 });
 
 // „1.234,56“, „-12,5“, „+7“ → ganze Cent (negativ erlaubt); leer → null
@@ -108,14 +109,14 @@ function ereignisFormular(ctx, e, fertig) {
   if (neu && ctx.mv) {
     const m = ctx.mv, j = m.miete_aktuell;
     const an = h("input", { type: "checkbox" }), ab = h("input", { type: "month" });
-    const eingaben = [["grundmiete", "Grundmiete €", j.grundmiete_cent], ["stellplatz", "Stellplatz €", j.stellplatz_cent], ["kueche", "Küche €", j.kueche_cent], ["nebenkosten_vz", "Nebenkosten-VZ €", j.nebenkosten_vz_cent]]
+    const eingaben = [["grundmiete", "Grundmiete €", j.grundmiete_cent], ["stellplatz", "Stellplatz €", j.stellplatz_cent], ["kueche", "Küche €", j.kueche_cent], ["nebenkosten_vz", "Nebenkosten €", j.nebenkosten_vz_cent]]
       .map(([k, l, c]) => [k, l, c, h("input", { inputmode: "decimal", value: cents(c) })]);
     const agrund = h("input", { placeholder: "z. B. Anpassung Nebenkosten-Vorauszahlung" });
     const block = h("div", { class: "voll anpassung", hidden: true }, h("p", { class: "muted" }, "Die Miete gilt ab dem gewählten Monat. Es entsteht eine Mietanpassung, die Sollstellungen werden nachgezogen."),
       h("div", { class: "grid-innen" }, fld("gilt ab Monat", ab), ...eingaben.map(([, l, , el]) => fld(l, el)), fld("Grund", agrund, "voll")));
     an.addEventListener("change", () => { block.hidden = !an.checked; ab.required = an.checked; });
     anp = {
-      zeile: h("label", { class: "voll check" }, an, `Miete ab Monat anpassen (aktuell: Grundmiete ${euro(j.grundmiete_cent)}, Nebenkosten-VZ ${euro(j.nebenkosten_vz_cent)})`),
+      zeile: h("label", { class: "voll check" }, an, `Miete ab Monat anpassen (aktuell: Grundmiete ${euro(j.grundmiete_cent)}, Nebenkosten ${euro(j.nebenkosten_vz_cent)})`),
       block,
       wert: () => {
         if (!an.checked) return undefined;
@@ -153,9 +154,10 @@ function ereignisFormular(ctx, e, fertig) {
       fertig();
     } catch (err) { meldung(msg, err.message); }
   } }, fld("Art", art), fld("Datum", datum), ...felder.map(([, el]) => el), fld("Link zum Dokument", verweis, "voll"), fld("Notiz", notiz, "voll"),
-    anp ? [anp.zeile, anp.block] : null, neu ? null : fld("Grund (Änderungsverlauf)", grund, "voll"),
-    h("div", { class: "voll" }, h("button", { type: "submit" }, neu ? "Ereignis speichern" : "Speichern"), " ",
-      neu ? null : h("button", { type: "button", class: "sek", onclick: fertig }, "Abbrechen")), msg);
+    anp ? [anp.zeile, anp.block] : null, neu ? null : fld("Grund (Änderungsverlauf)", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, neu ? "Ereignis speichern" : "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form),
+      neu ? () => form.closest("details")?.removeAttribute("open") : fertig)), msg);   // W3: Rückfrage nur bei Änderung
   zeige();
   return form;
 }
@@ -178,7 +180,9 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehlerstaende", { json: { zaehler_id: +z.value, mietverhaeltnis_id: m.id, datum: datum.value, wert: wert.value, notiz: notiz.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, fld("Zähler", z), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Zählerstand speichern")));
+  } }, fld("Zähler", z), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Zählerstand speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (s) => {
     const el = h("div", { class: "item" }, h("div", { class: "t" }, `${s.zaehler}${s.nummer ? " · " + s.nummer : ""}: ${zahl(s.wert)} ${s.einheit}`),
       h("div", { class: "s" }, [fmtD(s.datum), s.verbrauch !== null && s.verbrauch !== undefined ? ` · Verbrauch ${zahl(s.verbrauch)} ${s.einheit}` : "", s.notiz ? " · " + s.notiz : ""]),
@@ -194,11 +198,13 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
 function standBearbeiten(s, neuladen) {
   const msg = h("div"), datum = h("input", { type: "date", required: true, value: s.datum }), wert = h("input", { inputmode: "decimal", required: true, value: String(s.wert).replace(".", ",") });
   const notiz = h("input", { value: s.notiz || "" }), grund = h("input", { placeholder: "optional: Grund der Änderung" });
-  return h("form", { class: "grid", onsubmit: async (e) => {
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehlerstaende/" + s.id, { method: "PUT", json: { datum: datum.value, wert: wert.value, notiz: notiz.value, grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, h("div", { class: "voll" }, h("strong", {}, `${s.zaehler} ändern`)), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), fld("Grund (Änderungsverlauf)", grund, "voll"),
-    h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ", h("button", { type: "button", class: "sek", onclick: neuladen }, "Abbrechen")), msg);
+  } }, h("div", { class: "voll" }, h("strong", {}, `${s.zaehler} ändern`)), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), fld("Grund (Änderungsverlauf)", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
+  return form;
 }
 
 // ---------------------------------------------------------------- Zähler (am Objekt)
@@ -206,9 +212,9 @@ function zaehlerFelder(z) {
   z = z || {};
   const b = h("input", { required: true, placeholder: "z. B. Strom Wohnung", value: z.bezeichnung || "" });
   const nr = h("input", { placeholder: "z. B. 1 DZG00 6155 5073", value: z.nummer || "" });
-  const e = h("input", { list: "einheiten", value: z.einheit || "kWh" }), n = h("input", { value: z.notiz || "" });
+  const e = h("select", {}, opts(einheiten(), z.einheit || "kWh")), n = h("input", { value: z.notiz || "" });
   return { werte: () => ({ bezeichnung: b.value, nummer: nr.value, einheit: e.value, notiz: n.value }),
-    felder: [fld("Bezeichnung", b), fld("Zählernummer", nr), fld("Einheit", h("div", {}, e, h("datalist", { id: "einheiten" }, EINHEITEN.map((x) => h("option", { value: x }))))), fld("Notiz", n, "voll")] };
+    felder: [fld("Bezeichnung", b), fld("Zählernummer", nr), fld("Einheit", e), fld("Notiz", n, "voll")] };
 }
 
 function zaehlerBlock(o, neuladen) {
@@ -226,7 +232,9 @@ function zaehlerBlock(o, neuladen) {
       if (mv.value) { body.mietverhaeltnis_id = +mv.value; body.datum = sdatum.value; body.wert = swert.value; body.stand_notiz = snotiz.value; }
       await api("/zaehler", { json: body }); neuladen();
     } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, standBlock, h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen")));
+  } }, ...f.felder, standBlock);
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (z) => {
     const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? `${z.staende} Zählerstand/-stände` : "keine Stände", z.notiz ? " · " + z.notiz : ""]),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(zaehlerBearbeiten(z, neuladen)) }, "ändern"), " ",
@@ -239,16 +247,19 @@ function zaehlerBlock(o, neuladen) {
 
 function zaehlerBearbeiten(z, neuladen) {
   const msg = h("div"), f = zaehlerFelder(z), grund = h("input", { placeholder: "optional: Grund der Änderung" });
-  return h("form", { class: "grid", onsubmit: async (e) => {
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehler/" + z.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ", h("button", { type: "button", class: "sek", onclick: neuladen }, "Abbrechen")), msg);
+  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
+  return form;
 }
 
 // ---------------------------------------------------------------- Verträge (am Objekt)
 function vertragFelder(v, kontakte) {
   v = v || {};
-  const art = h("select", {}, opts(VERTRAG_ARTEN, v.art || "Versicherung")), bez = h("input", { required: true, value: v.bezeichnung || "" });
+  const art = h("select", {}, opts(vertragArten(), v.art || "Versicherung")), bez = h("input", { required: true, value: v.bezeichnung || "" });
   const partner = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), v.partner_kontakt_id ?? "", "– kein Partner –"));
   const beginn = h("input", { type: "date", value: v.beginn || "" }), ende = h("input", { type: "date", value: v.ende || "" });
   const frist = h("input", { placeholder: "z. B. 3 Monate zum Jahresende", value: v.kuendigungsfrist || "" }), verweis = h("input", { placeholder: "Drive-Link oder Ordnername", value: v.verweis || "" }), notiz = h("textarea", { rows: 3 }, v.notiz || "");
@@ -261,7 +272,9 @@ function vertragBlock(o, kontakte, neuladen) {
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/vertraege", { json: { ...f.werte(), objekt_id: o.id } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, "Vertrag speichern")));
+  } }, ...f.felder);
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Vertrag speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (v) => {
     const el = h("div", { class: "item", id: "vertrag-" + v.id }, h("div", { class: "t" }, [h("span", { class: "tag" }, v.art), v.bezeichnung]),
       h("div", { class: "s" }, [[v.partner, v.beginn || v.ende ? `${fmtD(v.beginn) || "?"} – ${fmtD(v.ende) || "offen"}` : null, v.kuendigungsfrist && "Kündigung: " + v.kuendigungsfrist].filter(Boolean).join(" · "),
@@ -276,10 +289,13 @@ function vertragBlock(o, kontakte, neuladen) {
 
 function vertragBearbeiten(v, kontakte, neuladen) {
   const msg = h("div"), f = vertragFelder(v, kontakte), grund = h("input", { placeholder: "optional: Grund der Änderung" });
-  return h("form", { class: "grid", onsubmit: async (e) => {
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/vertraege/" + v.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ", h("button", { type: "button", class: "sek", onclick: neuladen }, "Abbrechen")), msg);
+  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
+  return form;
 }
 
 // ---------------------------------------------------------------- Erhaltungsrücklage (0.9.0): manuelle Bewegungen; der Bestand rechnet das Backend
@@ -287,11 +303,11 @@ function vertragBearbeiten(v, kontakte, neuladen) {
 function ruecklageFormular(b, jahr, fertig) {
   const msg = h("div");
   const j = h("input", { type: "number", min: 1990, max: 2100, required: true, value: b ? b.jahr : jahr });
-  const art = h("select", { required: true }, opts(RUECKLAGE_ARTEN, b ? b.art : "Anfangsbestand"));
+  const art = h("select", { required: true }, opts(ruecklageArten(), b ? b.art : "Anfangsbestand"));
   const betrag = h("input", { inputmode: "decimal", required: true, placeholder: "z. B. 100,00 oder -20,00", value: b ? cents(b.betrag_cent) : "" });
   const datum = h("input", { type: "date", value: b && b.datum ? b.datum : "" }), notiz = h("input", { placeholder: "optional", value: b && b.notiz ? b.notiz : "" });
   const grund = h("input", { placeholder: "Grund der Änderung", required: !!b });
-  return h("form", { class: "grid", onsubmit: async (e) => {
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try {
       const body = { jahr: ganz(j.value), art: art.value, betrag_cent: eurCent(betrag.value, "Betrag"), datum: datum.value, notiz: notiz.value };
@@ -301,9 +317,11 @@ function ruecklageFormular(b, jahr, fertig) {
     } catch (err) { meldung(msg, err.message); }
   } }, b ? h("div", { class: "voll" }, h("strong", {}, "Bewegung ändern")) : null,
     fld("Jahr", j), fld("Art", art), fld("Betrag € (+ Zugang, − Abgang)", betrag), fld("Datum (optional)", datum), fld("Notiz", notiz, "voll"),
-    b ? fld("Grund (Änderungsverlauf)", grund, "voll") : null,
-    h("div", { class: "voll" }, h("button", { type: "submit" }, b ? "Speichern" : "Bewegung speichern"), " ",
-      b ? h("button", { type: "button", class: "sek", onclick: fertig }, "Abbrechen") : null), msg);
+    b ? fld("Grund (Änderungsverlauf)", grund, "voll") : null);
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, b ? "Speichern" : "Bewegung speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form),
+      b ? fertig : () => form.closest("details")?.removeAttribute("open"))), msg);   // W3: Rückfrage nur bei Änderung
+  return form;
 }
 
 function ruecklageBlock(bewegungen, jahr, neuladen) {

@@ -12,11 +12,13 @@ from .money import fmt_cent, parse_cent
 
 RICHTUNGEN = ("Einnahme", "Ausgabe")
 STEUERARTEN = ("AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort", "keine")
-KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage",
+# A-106 (0.11.0): Kategorien wohnen in werteliste (Seed, id-Speicherung, Pflegbarkeit); dies ist der
+# Seed-Katalog (KONZEPT 24.12.2026) — „Nebenkosten-VZ“ heißt überall „Nebenkosten“.
+KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten", "Hausgeld", "Erhaltungsrücklage",
               "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten",
               "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges")
-VORSCHUSS = "Vorschuss WEG"      # Zufluss an die WEG: nie kostenwirksam, nie steuerlich (KONZEPT 24.12.2026)
-ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ")
+VORSCHUSS_SCHLUESSEL = "vorschuss_weg"      # Zufluss an die WEG: nie kostenwirksam, nie steuerlich (KONZEPT 24.12.2026)
+ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten")
 WARN_TAG = 15      # Rückstandswarnung ab Monatsmitte (Sören 21.12.)
 
 
@@ -52,11 +54,11 @@ def _months(von: str, bis: str):
 def _betraege_fuer(mv, anpassungen, periode):
     """Beträge je Art für den Monat: letzte Anpassung mit ab_monat <= periode, sonst Basis."""
     werte = {"Miete": mv["grundmiete_cent"], "Stellplatz": mv["stellplatz_cent"],
-             "Küche": mv["kueche_cent"], "Nebenkosten-VZ": mv["nebenkosten_vz_cent"]}
+             "Küche": mv["kueche_cent"], "Nebenkosten": mv["nebenkosten_vz_cent"]}
     for a in anpassungen:               # aufsteigend nach ab_monat
         if a["ab_monat"] <= periode:
             werte = {"Miete": a["grundmiete_cent"], "Stellplatz": a["stellplatz_cent"],
-                     "Küche": a["kueche_cent"], "Nebenkosten-VZ": a["nebenkosten_vz_cent"]}
+                     "Küche": a["kueche_cent"], "Nebenkosten": a["nebenkosten_vz_cent"]}
     return werte
 
 
@@ -181,7 +183,7 @@ def _zahlung_dict(r):
 
 
 def zahlung_holen(conn, zid):
-    r = conn.execute("SELECT * FROM zahlung WHERE id=?", (zid,)).fetchone()
+    r = conn.execute(ZAHLUNG_SEL + " WHERE z.id=?", (zid,)).fetchone()
     if not r:
         raise Fehler("Buchung nicht gefunden")
     return r
@@ -245,11 +247,12 @@ def _flag(v, feld) -> int:
     raise Fehler(f"{feld}: 0/1 (ja/nein) erwartet")
 
 
-def _vorschuss_pruefen(kategorie, richtung, steuerart, kostenwirksam=None, weg_topf=0):
-    """Vorschuss WEG: zwingend kostenwirksam=0 und steuerart='keine'; kein weg_topf; weg_topf nur bei Ausgaben."""
+def _vorschuss_pruefen(kat: dict, richtung, steuerart, kostenwirksam=None, weg_topf=0):
+    """Vorschuss WEG (Schlüssel an der Buchungskategorie): zwingend kostenwirksam=0 und steuerart='keine';
+    kein weg_topf; weg_topf nur bei Ausgaben. `kat`: Zeile aus werteliste (schluessel, gilt_fuer)."""
     if weg_topf and richtung != "Ausgabe":
         raise Fehler("weg_topf: nur bei Ausgaben (die Markierung mindert den WEG-Topf)")
-    if kategorie != VORSCHUSS:
+    if kat.get("schluessel") != VORSCHUSS_SCHLUESSEL:
         return
     if kostenwirksam not in (None, "", 0, "0", False, "nein"):
         raise Fehler("Vorschuss WEG ist nie kostenwirksam (kostenwirksam=0 ist zwingend)")
@@ -267,8 +270,22 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None, ohne_au
         return _zahlung_einfuegen(conn, d, wer, heute, ohne_auto)
 
 
+# Zahlungen: Text der Buchungskategorie über Join (Spalte heißt kategorie_id, A-106)
+ZAHLUNG_SEL = "SELECT z.*, wk.text AS kategorie FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id"
+
+
+def _kategorie_holen(conn, kategorie_id) -> dict:
+    from . import wertelisten
+    r = conn.execute("SELECT id, text, schluessel, gilt_fuer FROM werteliste WHERE id=?", (kategorie_id,)).fetchone()
+    if not r:
+        raise Fehler(f"Buchungskategorie #{kategorie_id} fehlt in der Werteliste")
+    return dict(r)
+
+
 def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne_auto=False):
-    """Legt die Buchung an — ohne eigene Transaktion (Aufrufer öffnet sie, z. B. Monatsvorgänge B2/B5)."""
+    """Legt die Buchung an — ohne eigene Transaktion (Aufrufer öffnet sie, z. B. Monatsvorgänge B2/B5).
+    vorgangsbuchung=1 setzen nur die Monatsvorgänge (Mieteingang/WEG, W6)."""
+    from . import wertelisten
     richtung = d.get("richtung", "Ausgabe")
     if richtung not in RICHTUNGEN:
         raise Fehler(f"richtung: {RICHTUNGEN}")
@@ -300,11 +317,14 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
     sj_herk = None if sj is None else ("manuell" if d.get("steuerjahr") not in (None, "") else "auto")
     if sj_herk == "manuell" and not (d.get("grund") or d.get("steuerjahr_grund") or "").strip():
         raise Fehler("Manuelles steuerjahr braucht einen Grund (grund)")
-    kategorie = d.get("kategorie") or ("Miete" if richtung == "Einnahme" else "Sonstiges")
-    if kategorie not in KATEGORIEN:
-        raise Fehler(f"kategorie: {KATEGORIEN}")
+    if d.get("kategorie"):
+        kategorie_id = wertelisten.id_aus_text(conn, "zahlung_kategorie", d["kategorie"])
+    else:               # Vorbelegung über den Schlüssel (gelöscht/umbenannt → erster Eintrag alphabetisch)
+        kategorie_id = wertelisten.standard(conn, "zahlung_kategorie",
+                                           "miete" if richtung == "Einnahme" else "sonstiges")
+    kat = _kategorie_holen(conn, kategorie_id)
     weg_topf = _flag(d.get("weg_topf"), "weg_topf")
-    _vorschuss_pruefen(kategorie, richtung, steuerart, d.get("kostenwirksam"), weg_topf)
+    _vorschuss_pruefen(kat, richtung, steuerart, d.get("kostenwirksam"), weg_topf)
     verw = (d.get("verwendung") or "").strip()
     if not verw:
         raise Fehler("verwendung fehlt")
@@ -313,15 +333,15 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
         n = conn.execute("SELECT id FROM mietverhaeltnis").fetchall()
         mv_id = n[0]["id"] if len(n) == 1 else None
     cur = conn.execute(
-        """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
+        """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie_id,steuerart,datum_rechnung,
            rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,vorgang_id,herkunft,
-           steuerjahr,steuerjahr_herkunft,weg_topf)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           steuerjahr,steuerjahr_herkunft,weg_topf,vorgangsbuchung)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
-         d.get("empfaenger"), cent, richtung, kategorie, steuerart, dr, d.get("rechnungsnr"),
+         d.get("empfaenger"), cent, richtung, kategorie_id, steuerart, dr, d.get("rechnungsnr"),
          _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"),
-         0 if (richtung == "Einnahme" or kategorie == VORSCHUSS) else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk,
-         weg_topf))
+         0 if (richtung == "Einnahme" or kat.get("schluessel") == VORSCHUSS_SCHLUESSEL) else 1, mv_id,
+         d.get("vorgang_id"), wer, sj, sj_herk, weg_topf, 1 if d.get("vorgangsbuchung") else 0))
     zid = cur.lastrowid
     log_aenderung(conn, "zahlung", zid, wer, "angelegt",
                   (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
@@ -420,19 +440,22 @@ def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
 
 # ---------------------------------------------------------------- Ändern / Ausblenden / Storno
 AENDERBAR = ("verwendung", "empfaenger", "kategorie", "steuerart", "datum_rechnung", "rechnungsnr", "faellig",
-             "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf")
+             "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf",
+             "jahr")
 _GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie")   # B5/A7: Vorgangsbuchungen nur über den Monatsvorgang
 
 
 def ist_vorgangsbuchung(conn, z) -> bool:
-    """Mieteingang (Einnahme Miete am Mietverhältnis) oder WEG-Zahlung (in weg_sollstellung verknüpft)."""
-    if z["richtung"] == "Einnahme" and z["kategorie"] == "Miete" and z["mietverhaeltnis_id"] is not None:
+    """W6: aus dem Turnus erzeugt (Mieteingang/WEG-Zahlung, Merkmal zahlung.vorgangsbuchung) oder
+    in weg_zahlung verknüpft. Von Hand erfasste Miete-Einnahmen bleiben frei bearbeitbar."""
+    if z["vorgangsbuchung"]:
         return True
     return bool(conn.execute("SELECT 1 FROM weg_zahlung WHERE hausgeld_zahlung_id=? OR ruecklage_zahlung_id=?",
                              (z["id"], z["id"])).fetchone())
 
 
 def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
+    from . import wertelisten
     if not (grund or "").strip():
         raise Fehler("Änderung braucht einen Grund (Änderungsverlauf)")
     z = zahlung_holen(conn, zid)
@@ -440,6 +463,7 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         raise Fehler("Ausgeblendete Buchung zuerst wiederherstellen")
     vorgang = ist_vorgangsbuchung(conn, z)
     neu = {}
+    hand_jahr = None
     for k, v in felder.items():
         if k not in AENDERBAR:
             raise Fehler(f"Feld {k!r} ist nicht änderbar (Betrag/Richtung: Storno + neue Buchung)")
@@ -450,25 +474,39 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             v = _iso(v, k)
         if k == "steuerart" and v not in STEUERARTEN:
             raise Fehler(f"steuerart: {STEUERARTEN}")
-        if k == "kategorie" and v not in KATEGORIEN:
-            raise Fehler(f"kategorie: {KATEGORIEN}")
+        if k == "kategorie":
+            neu["kategorie_id"] = wertelisten.id_aus_text(conn, "zahlung_kategorie", v)
+            continue
         if k == "bezahlt" and v not in ("ja", "nein", "n/a"):
             raise Fehler("bezahlt: ja|nein|n/a")
         if k == "weg_topf":
             v = _flag(v, "weg_topf")
+        if k == "jahr":       # W4 (A-109): von Hand nur im Bearbeiten, mit Grund (global Pflicht), 1980–2100
+            if v in (None, ""):
+                continue      # leer = automatisch (bei Datumsänderung neu gerechnet)
+            try:
+                hand_jahr = int(v)
+            except (TypeError, ValueError):
+                raise Fehler("jahr: Zahl 1980–2100")
+            if not 1980 <= hand_jahr <= 2100:
+                raise Fehler("jahr: 1980–2100")
+            continue
         neu[k] = v
     if neu.get("steuerjahr") == "":
         neu["steuerjahr"] = None
     if z["richtung"] == "Einnahme" and neu.get("steuerart", "keine") != "keine":
         raise Fehler("Einnahmen tragen keine Steuerzuordnung")
-    vorher = {k: z[k] for k in neu}
-    if not neu:
+    vorher = {"kategorie" if kk == "kategorie_id" else kk: z["kategorie" if kk == "kategorie_id" else kk]
+              for kk in neu}
+    if not neu and hand_jahr is None:
         return _zahlung_dict(z)
     # Vorschuss WEG / WEG-Topf: Endzustand prüfen (kostenwirksam ist nicht änderbar, wird nur mit der Kategorie mitgeführt)
-    kat_neu, st_neu, wt_neu = neu.get("kategorie", z["kategorie"]), neu.get("steuerart", z["steuerart"]), neu.get("weg_topf", z["weg_topf"])
-    if {"kategorie", "steuerart", "weg_topf"} & set(neu):
+    kat_neu = _kategorie_holen(conn, neu.get("kategorie_id", z["kategorie_id"]))
+    st_neu, wt_neu = neu.get("steuerart", z["steuerart"]), neu.get("weg_topf", z["weg_topf"])
+    if {"kategorie_id", "steuerart", "weg_topf"} & set(neu):
         _vorschuss_pruefen(kat_neu, z["richtung"], st_neu, None, wt_neu)
-    if "kategorie" in neu and z["richtung"] == "Ausgabe" and (kat_neu == VORSCHUSS) != (z["kategorie"] == VORSCHUSS):
+    if "kategorie_id" in neu and z["richtung"] == "Ausgabe" and \
+            (kat_neu.get("schluessel") == VORSCHUSS_SCHLUESSEL) != (_kategorie_holen(conn, z["kategorie_id"]).get("schluessel") == VORSCHUSS_SCHLUESSEL):
         # kostenwirksam hängt an der Kategorie: Wechsel von/zu Vorschuss WEG kippt Kostensummen → nur per Storno + neue Buchung
         raise Fehler("Kategorie 'Vorschuss WEG' lässt sich bei Ausgaben nicht nachträglich setzen oder entfernen "
                      "(kostenwirksam würde kippen): Storno + neue Buchung")
@@ -483,11 +521,17 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler("Manuelles steuerjahr braucht einen Grund")
         vorher["steuerjahr"] = z["steuerjahr"]
         vorher["steuerjahr_herkunft"] = z["steuerjahr_herkunft"]
-    if z["herkunft"] != "Import" and ({"datum_rechnung", "datum_zahlung", "bezahlt", "steuerjahr"} & set(neu)):
-        # App-Buchungen: Jahr folgt Zufluss-/Rechnungsdatum (Importzeilen behalten ihr Excel-Blatt)
+    if hand_jahr is not None:
+        # W4: Hand-Jahr gewinnt auch in derselben Anfrage wie Datum/bezahlt/steuerjahr (keine Neuberechnung)
+        neu["jahr"] = hand_jahr
+        neu["jahr_manuell"] = 1
+        vorher["jahr"] = z["jahr"]
+    elif {"datum_rechnung", "datum_zahlung", "bezahlt", "steuerjahr"} & set(neu):
+        # A-109: Jahr folgt bei jeder Buchung dem Zahlungs-/Rechnungsdatum bzw. steuerjahr (Import-Ausnahme entfällt)
         neu["jahr"] = _jahr({"steuerjahr": neu.get("steuerjahr", z["steuerjahr"]),
                              "datum_zahlung": neu.get("datum_zahlung", z["datum_zahlung"]),
                              "datum_rechnung": neu.get("datum_rechnung", z["datum_rechnung"])})
+        neu["jahr_manuell"] = 0
         vorher["jahr"] = z["jahr"]
     with tx(conn):
         sets = ", ".join(f"{k}=?" for k in neu)
@@ -538,13 +582,16 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
     datum = _iso(datum, "datum") or config.heute().isoformat()
     with tx(conn):
         cur = conn.execute(
-            """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
-               rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,storno_von_id,herkunft,weg_topf)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie_id,steuerart,datum_rechnung,
+               rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,storno_von_id,
+               herkunft,weg_topf,vorgangsbuchung,jahr_manuell)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (z["jahr"], None, f"STORNO: {z['verwendung']}", z["empfaenger"], -z["betrag_cent"], z["richtung"],
-             z["kategorie"], z["steuerart"], z["datum_rechnung"], z["rechnungsnr"], z["faellig"], z["bezahlt"],
+             z["kategorie_id"],
+             z["steuerart"], z["datum_rechnung"], z["rechnungsnr"], z["faellig"], z["bezahlt"],
              datum if z["bezahlt"] == "ja" else z["datum_zahlung"], z["quelle"], f"Storno zu #{zid}: {grund}",
-             z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer, z["weg_topf"]))
+             z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer, z["weg_topf"],
+             1 if z["vorgangsbuchung"] else 0, z["jahr_manuell"]))
         sid = cur.lastrowid
         conn.execute("UPDATE zahlung SET storniert_durch_id=? WHERE id=?", (sid, zid))
         # B5: Storno einer WEG-Zahlung entfernt die weg_zahlung-Zeile (auch Teilzahlung) — der Monat
@@ -568,18 +615,24 @@ def verlauf(conn, tabelle, did):
 
 
 def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=None, bezahlt=None,
-                    ausgeblendet=False, limit=500, offset=0, mit_gesamt=False):
+                    ausgeblendet=False, limit=500, offset=0, mit_gesamt=False, weg_topf=None):
+    from . import wertelisten
     w, p = [], []
     if jahr:
-        w.append("jahr=?"); p.append(int(jahr))
-    for col, v in (("kategorie", kategorie), ("steuerart", steuerart), ("richtung", richtung), ("bezahlt", bezahlt)):
+        w.append("z.jahr=?"); p.append(int(jahr))
+    if kategorie:
+        w.append("z.kategorie_id=?"); p.append(wertelisten.id_aus_text(conn, "zahlung_kategorie", kategorie))
+    for col, v in (("z.steuerart", steuerart), ("z.richtung", richtung), ("z.bezahlt", bezahlt)):
         if v:
             w.append(f"{col}=?"); p.append(v)
+    if weg_topf:      # W5: „mindert WEG-Topf“ — dieselbe Menge wie die Auswertungszahl (status='aktiv', weg_topf=1)
+        w.append("z.weg_topf=1")
     if not ausgeblendet:
-        w.append("status='aktiv'")
+        w.append("z.status='aktiv'")
     where = " WHERE " + " AND ".join(w) if w else ""
-    gesamt = conn.execute("SELECT COUNT(*) FROM zahlung" + where, p).fetchone()[0] if mit_gesamt else None
-    sql = "SELECT * FROM zahlung" + where + " ORDER BY jahr, COALESCE(nr,999999), id LIMIT ? OFFSET ?"
+    gesamt = conn.execute("SELECT COUNT(*) FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id" + where,
+                          p).fetchone()[0] if mit_gesamt else None
+    sql = (ZAHLUNG_SEL + where + " ORDER BY z.jahr, COALESCE(z.nr,999999), z.id LIMIT ? OFFSET ?")
     daten = [_zahlung_dict(r) for r in conn.execute(sql, (*p, limit, offset)).fetchall()]
     return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten
 
@@ -693,6 +746,22 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
     if summe <= 0:
         raise Fehler("Nichts zu buchen — alle Positionen ohne Haken oder 0")
     with tx(conn):
+        # W7 (0.10.4-Review): ist innerhalb der Transaktion (BEGIN IMMEDIATE) neu lesen und die
+        # Prüfungen wiederholen — zwei parallele Bestätigungen dürfen dieselbe Differenz nicht doppelt buchen.
+        for p in plan:
+            ist = conn.execute("SELECT COALESCE(SUM(z.betrag_cent),0) FROM zuordnung z JOIN zahlung q ON q.id=z.zahlung_id "
+                               "WHERE z.sollstellung_id=? AND q.status='aktiv'", (p["s"]["id"],)).fetchone()[0]
+            if p["haken"]:
+                if p["gezahlt"] < ist:
+                    raise Fehler(f"gezahlt kleiner als bereits zugeordnet ({fmt_cent(ist)} €)")
+                if p["gezahlt"] > p["s"]["soll_cent"] and not p["akzeptiert"]:
+                    raise Fehler(f"gezahlt übersteigt das Soll ({fmt_cent(p['s']['soll_cent'])} €)")
+                p["neu"] = p["gezahlt"] - ist
+            elif ist > 0:
+                raise Fehler("Haken weg nicht möglich — für diese Position ist bereits gezahlt — erst stornieren")
+        summe = sum(p["neu"] for p in plan if p["haken"])
+        if summe <= 0:
+            raise Fehler("Nichts zu buchen — alle Positionen ohne Haken oder 0")
         for p in plan:
             s, sid = p["s"], p["s"]["id"]
             if not p["haken"]:
@@ -716,7 +785,7 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
             "richtung": "Einnahme", "kategorie": "Miete", "betrag_cent": summe,
             "verwendung": f"Mieteingang {mieter['name'] if mieter else 'Mieter'} {_monat_name(periode)}",
             "datum_zahlung": datum, "bezahlt": "ja", "empfaenger": mieter["name"] if mieter else None,
-            "mietverhaeltnis_id": mv_id, "steuerart": "keine", "notiz": grund,
+            "mietverhaeltnis_id": mv_id, "steuerart": "keine", "notiz": grund, "vorgangsbuchung": True,
         }, wer=wer, heute=heute, ohne_auto=True)
         zid = z["id"]
         allokationen = []

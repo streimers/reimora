@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.11.0 — Admin-Unterseiten, Wertelisten, Auswertungsfilter, Buchungsjahr (24.12.2026)
+- **W0 Admin-Unterseiten:** `#/admin` = Betrieb (Läufe, Exporte, DB-Abzug), `#/admin/einstellungen`
+  = Einstellungen (Auswertungen-Anzeige, Wertelisten); „Dump“ heißt in der Oberfläche überall
+  „DB-Abzug“ (Dateinamen und API-Pfade bleiben). „Miete fällig am“ entfällt als Einstellung
+  (`GET/PUT /api/einstellungen/faelligkeitstag` entfernt, MCP `faelligkeitstag_setzen` weg) —
+  der Fälligkeitstag steht am Mietverhältnis, Vorbelegung neuer Mietverhältnisse ist fest 1.
+- **W1 Wertelisten (Migration 012, `user_version` 12):** sieben pflegbare Listen in der Tabelle
+  `werteliste` (Kontakt-Rolle, Ticket-Kategorie, Eintrag-Art, Vertragsart, Zähler-Einheit,
+  Buchungskategorie, Rücklagenart); Speicherung als `*_id`, Anzeige/API/Export bleiben Text,
+  alphabetisch, kein Schutz einzelner Werte, Umbenennen auch benutzte, Löschen nur unbenutzte,
+  letzter Eintrag bleibt. Buchungskategorie mit „gilt für“ (ausgabe/einnahme/beide); die Logik
+  (Miete, Vorschuss WEG, Hausgeld, Rücklage) prüft interne `schluessel`. Umbenennung
+  „Nebenkosten-VZ“ → „Nebenkosten“ überall; Rücklagenarten ohne „Korrektur“, „Zuführung“ →
+  „Einzahlung“. Pflege per Oberfläche und MCP (`wertelisten`, `werteliste_neu`,
+  `werteliste_umbenennen`, `werteliste_loeschen`); MCP-Katalog 83.
+- **W2 Auswertungen:** Anzeige der beiden Jahreswert-Blöcke konfigurierbar
+  (`GET/PUT /api/einstellungen/auswertung`, fehlt/leer = alles); „Selbst filtern“ mit Kategorien
+  (Mehrfachauswahl) und von/bis, Aufschlüsselung je Kategorie — Filterzustand nur in der URL.
+- **W3 Abbrechen-Rückfrage:** überall dort, wo Formulare weggeklickt werden (Buchung, Ticket,
+  Eintrag, Objekt, Kontakt, Mietverhältnis, Ereignis, Zähler, Zählerstand, Vertrag,
+  Rücklagen-Bewegung) fragt „Abbrechen“ nur nach, wenn ein Feld geändert wurde.
+- **W4 Buchungsjahr (A-109):** das Jahr folgt immer dem Zahlungsdatum; von Hand nur im
+  Bearbeiten mit Pflicht-Grund (`jahr_manuell`), keine Markierung in Liste/Detail.
+- **W5 Zahlen als Links:** Auswertung und Übersicht verlinken jede filterbare Zahl auf ihre
+  gefilterte Buchungsliste (AfA, Finanzierung, Sofort, Zinsen/Tilgung, Rücklage, WEG-Topf,
+  bezahlt/offen); neuer Filter „nur mindert WEG-Topf“ (`?weg_topf=1`, Checkbox in der
+  Buchungsliste).
+- **W6 Kennzeichen:** Buchungsliste/Detail markieren Turnus-Buchungen („Turnus“), offene
+  Monatsvorgänge „zu bestätigen“.
+- **W7 Mieteingang-Race-Fix:** „Mieteingang bestätigen“ liest die Ist-Summen innerhalb der
+  Schreibtransaktion neu und wiederholt alle Prüfungen (gezahlt < ist, > Soll ohne akzeptiert,
+  Haken weg bei gezahlten Zeilen).
+- **W8 mobil:** die schwarzen „… erfassen“-Knöpfe im Titel entfallen (der FAB macht dasselbe);
+  die drei Betrag-Kacheln schneiden bei ≤ 420 px nicht mehr ab.
+- **W9 mobil:** im Kopf rechts neben dem Dark/Night-Knopf Lupe (→ Suche) und Zahnrad (→ Admin);
+  die Knöpfe „Suche“/„Admin“ in der Daten-Übersicht entfallen.
+- Service-Worker-Cache `reimora-shell-v27`; Version 0.11.0 in config.py/config.yaml/Tests;
+  Golden-Zahlen unverändert.
+
 ## 0.10.4 — Fixes aus dem Diff-Review A-110 (24.12.2026)
 - **N1:** Mieteingang lehnt „Haken weg“ auf Zeilen mit Zahlungen oder Soll 0 ab (wie WEG 0.10.2);
   unberührte Zeilen bleiben erlaubt.

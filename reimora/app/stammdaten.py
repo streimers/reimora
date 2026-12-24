@@ -9,23 +9,9 @@ from .core import Fehler, _iso
 from .db import get_setting, log_aenderung, set_setting, tx
 from .money import parse_cent
 
-FAELLIGKEIT_STANDARD = 1     # Sören 21.12.: Soll am 1. des Monats, keine Bankarbeitstags-Logik
-
-
-def faelligkeitstag(conn) -> int:
-    return int(get_setting(conn, "faelligkeitstag", FAELLIGKEIT_STANDARD))
-
-
-def faelligkeitstag_setzen(conn, tag) -> int:
-    try:
-        tag = int(tag)
-    except (TypeError, ValueError):
-        raise Fehler("faelligkeitstag: Zahl 1–28")
-    if not 1 <= tag <= 28:
-        raise Fehler("faelligkeitstag: 1–28")
-    with tx(conn):
-        set_setting(conn, "faelligkeitstag", tag)
-    return tag
+FAELLIGKEIT_STANDARD = 1     # Sören 21.12.: Soll am 1. des Monats, keine Bankarbeitstags-Logik.
+                             # 0.11.0 (W0): keine Einstellung mehr — Vorbelegung neuer Mietverhältnisse; der
+                             # Fälligkeitstag steht am Mietverhaeltnis (faellig_tag 1–28).
 
 
 def vorname(name: str) -> str:
@@ -87,7 +73,7 @@ def detail(conn, mv_id):
     jetzt = core._betraege_fuer(mv, anp, config.heute().strftime("%Y-%m"))       # Miete, die heute gilt (inkl. Anpassungen)
     return {**dict(mv), "personen": ps, "mieter": anzeigename(ps),
             "miete_aktuell": {"grundmiete_cent": jetzt["Miete"], "stellplatz_cent": jetzt["Stellplatz"],
-                              "kueche_cent": jetzt["Küche"], "nebenkosten_vz_cent": jetzt["Nebenkosten-VZ"]},
+                              "kueche_cent": jetzt["Küche"], "nebenkosten_vz_cent": jetzt["Nebenkosten"]},
             "mieter_namen": [p["name"] for p in ps if p["rolle"] == "Mieter"],
             "anpassungen": [dict(a) for a in anp],
             "ereignisse": ereignisse.fuer_mietverhaeltnis(conn, mv_id),
@@ -111,7 +97,7 @@ def anlegen(conn, w: dict, mieter: list, mitbewohner: list, wer="App") -> dict:
         raise Fehler("Derselbe Kontakt ist mehrfach als Mieter eingetragen")
     _ueberlappung(conn, w["objekt_id"], w["beginn"], w.get("ende"))
     w = {**w, "mieter_kontakt_id": ids[0]}                    # Altspalte: erster Mieter (Kompatibilität)
-    w.setdefault("faellig_tag", faelligkeitstag(conn))
+    w.setdefault("faellig_tag", FAELLIGKEIT_STANDARD)         # W0: Vorbelegung 1; der Tag steht am Mietverhältnis
     with tx(conn):
         cur = conn.execute(f"INSERT INTO mietverhaeltnis({','.join(w)}) VALUES ({','.join('?' * len(w))})", tuple(w.values()))
         mid = cur.lastrowid
@@ -262,9 +248,11 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differe
 
 
 # ------------------------------------------------------------------ Kontakte und Objekte
-KON = ("name", "rolle", "email", "telefon", "adresse", "notiz")
+KON = ("name", "rolle", "email", "telefon", "adresse", "notiz")     # API-Feld „rolle“ bleibt Text (A-106)
 OBJ = ("typ", "bezeichnung", "einheit", "adresse", "stellplatz", "keller", "notiz")
 OBJEKT_TYPEN = ("vermietet", "selbstgenutzt")
+KONTAKT_SEL = ("SELECT k.*, w.text AS rolle, w.schluessel AS rolle_schluessel FROM kontakt k "
+               "JOIN werteliste w ON w.id=k.rolle_id")
 
 
 def _pick(body, felder):
@@ -276,11 +264,20 @@ def _text(werte: dict) -> dict:
 
 
 def _holen(conn, tabelle, rid):
-    r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
+    if tabelle == "kontakt":       # Rolle als Text aus werteliste (Anzeige/Export/API bleiben Text, A-106)
+        r = conn.execute(KONTAKT_SEL + " WHERE k.id=?", (rid,)).fetchone()
+    else:
+        r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
     if not r:
         label = {"kontakt": "Kontakt", "objekt": "Objekt", "mietverhaeltnis": "Mietverhältnis"}.get(tabelle, tabelle)
         raise Fehler(f"{label} nicht gefunden")
     return dict(r)
+
+
+def _rolle_id(conn, rolle) -> int:
+    """Rolle (Text, Groß/Klein egal) → id; Vorgabe „Sonstiges“, fehlt sie → erster Eintrag alphabetisch."""
+    from . import wertelisten
+    return wertelisten.aus_text_oder_standard(conn, "kontakt_rolle", rolle if rolle not in (None, "") else "Sonstiges")
 
 
 def _stamm_anlegen(conn, tabelle, werte, wer, reindex):
@@ -316,8 +313,7 @@ def kontakt_anlegen(conn, body: dict, wer="App") -> dict:
     w = _text(_pick(body, KON))
     if not (w.get("name") or "").strip():
         raise Fehler("name fehlt")
-    if "rolle" in w and not w["rolle"]:
-        w.pop("rolle")                       # Spaltenvorgabe „Sonstiges“
+    w["rolle_id"] = _rolle_id(conn, w.pop("rolle", None))     # Spaltenvorgabe „Sonstiges“
     return _stamm_anlegen(conn, "kontakt", w, wer, _kontakt_nach)
 
 
@@ -325,8 +321,10 @@ def kontakt_aendern(conn, kid: int, body: dict, wer="App") -> dict:
     neu = _text(_pick(body, KON))
     if "name" in neu and not (neu["name"] or "").strip():
         raise Fehler("name fehlt")
-    if "rolle" in neu and not neu["rolle"]:
-        raise Fehler("rolle fehlt")
+    if "rolle" in neu:
+        if not neu["rolle"]:
+            raise Fehler("rolle fehlt")
+        neu["rolle_id"] = _rolle_id(conn, neu.pop("rolle"))
     return _stamm_aendern(conn, "kontakt", kid, neu, body.get("grund"), wer, _kontakt_nach)
 
 

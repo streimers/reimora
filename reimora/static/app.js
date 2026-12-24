@@ -1,7 +1,14 @@
 "use strict";
 // Reimora PWA — reine Anzeige. Alle Beträge/Summen kommen fertig formatiert vom Backend.
 const $app = document.getElementById("app");
-const state = { jahre: [], jahr: null };
+const state = { jahre: [], jahr: null, wertelisten: null };
+
+// A-106 (0.11.0): Wertelisten einmal laden; Kategorien/Rollen/Arten kommen aus der DB (alphabetisch)
+async function ladeWertelisten() {
+  if (!state.wertelisten) state.wertelisten = await api("/wertelisten");
+  return state.wertelisten;
+}
+const kategorienTexte = () => (state.wertelisten?.zahlung_kategorie || []).map((x) => x.text);
 
 // replaceChildren nimmt Knoten/Text einzeln: verschachtelte Listen auflösen und null/false überspringen
 // (sonst erscheinen „null“ oder die Link-Adresse als Text)
@@ -76,6 +83,33 @@ function bestaetigen(titel, opt = {}) {
   });
 }
 
+// W3 (A-107/U-18): Abbrechen-Rückfrage überall — aber nur, wenn sich ein Feld geändert hat.
+// Schnappschuss = alle input/select/textarea mit value/checked, beim Öffnen erzeugt; Datei-Felder sind
+// vom Browser nicht auslesbar und werden nicht verglichen. Sidebar-/Link-Navigation bleibt unberührt.
+function formSchnappschuss(form) {
+  return [...form.querySelectorAll("input,select,textarea")].filter((f) => f.type !== "file")
+    .map((f) => [f, f.type === "checkbox" || f.type === "radio" ? f.checked : f.value]);
+}
+function formGeaendert(form, initial) {
+  const jetzt = new Map(formSchnappschuss(form));
+  return initial.some(([f, v]) => !jetzt.has(f) || jetzt.get(f) !== v);
+}
+async function verwerfenPruefen(form, initial) {
+  if (!formGeaendert(form, initial)) return true;
+  return !!await bestaetigen("Erfassen beenden?", { text: "Geänderte Eingaben werden verworfen.", ok: "Verwerfen", gefahr: true });
+}
+// Abbrechen-Wege der Formulare: Knopf (schließen per Funktion) oder Link (href ansteuern)
+const abbrechenKnopf = (form, initial, schliessen, text = "Abbrechen") => h("button", {
+  type: "button", class: "sek", onclick: async (e) => {
+    e.preventDefault();
+    if (await verwerfenPruefen(form, initial)) schliessen();
+  } }, text);
+const abbrechenLink = (form, initial, href, text = "Abbrechen") => h("a", {
+  class: "btn sek", href, onclick: async (e) => {
+    e.preventDefault();
+    if (await verwerfenPruefen(form, initial)) location.hash = href;
+  } }, text);
+
 // ---------------------------------------------------------------- Login
 function showLogin() {
   const out = h("div");
@@ -130,8 +164,10 @@ function logoMark(cls = "logoMark") {
 }
 const BEREICHE = [["dashboard", "Dashboard", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertungen", "auswertungen"], ["daten", "Daten", "daten"]];
 const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["handwerker", "Handwerker", "tool"], ["wege", "WEG", "card"]];
+const ADMIN_SEITEN = [["betrieb", "Betrieb", "admin"], ["einstellungen", "Einstellungen", "key"]];   // W0: #/admin = Betrieb
 const NUTZER = "Sören Reimers";
 const NAV_DATEN_KEY = "reimora-nav-daten";
+const NAV_ADMIN_KEY = "reimora-nav-admin";
 let objektLabelPromise = null;
 async function objektLabel() {
   if (!objektLabelPromise) objektLabelPromise = Promise.all([api("/mietverhaeltnisse"), api("/objekte")]).then(([mvs, objekte]) => {
@@ -163,7 +199,7 @@ function themeWechseln() {
 const FAB_ZIELE = { dashboard: ["#/buchungen?neu=1", "Buchung erfassen"], buchungen: ["#/buchungen?neu=1", "Buchung erfassen"],
   auswertungen: ["#/buchungen?neu=1", "Buchung erfassen"], tickets: ["#/tickets?neu=1", "Ticket erfassen"] };
 
-function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, fab) {   // fab: undefined = passend zur Seite, "" = FAB aus
+function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, fab, adminSeite) {   // fab: undefined = passend zur Seite, "" = FAB aus; adminSeite: "betrieb"|"einstellungen" (W0)
   const aktuell = (id) => bereich === id;
   const navLink = ([id, name, ico]) => h("a", {
     href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id,
@@ -192,15 +228,37 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, 
   const nav = h("nav", { class: "nav", "aria-label": "Hauptnavigation" },
     BEREICHE.map(([id, name, ico]) => id === "daten" ? h("div", { class: "navRow" }, navLink([id, name, ico]), toggle) : navLink([id, name, ico])),
     sub);
+  // W0: Admin als Akkordeon wie „Daten“ — Unterseiten Betrieb (#/admin) und Einstellungen
+  let adminGem = false;
+  try { adminGem = localStorage.getItem(NAV_ADMIN_KEY) === "1"; } catch (_) { /* Speicher gesperrt */ }
+  const adminOffen = !!adminSeite || adminGem;
+  const adminAktiv = (id) => (adminSeite || "betrieb") === id;
+  const adminSub = h("div", { class: "sub", id: "nav-admin-sub", hidden: !adminOffen }, ADMIN_SEITEN.map(([id, name, ico]) => h("a", {
+    href: id === "betrieb" ? "#/admin" : "#/admin/" + id,
+    class: adminAktiv(id) ? "active" : "",
+    "aria-current": adminAktiv(id) ? "page" : null,
+  }, icon(ico), h("span", {}, name))));
+  const adminToggle = h("button", { class: "subToggle", type: "button", "aria-expanded": String(adminOffen), "aria-controls": "nav-admin-sub", "aria-label": "Admin-Unterseiten ein- oder ausklappen", onclick: () => {
+    const offen = adminSub.hidden;
+    adminSub.hidden = !offen; adminToggle.setAttribute("aria-expanded", String(offen));
+    try { localStorage.setItem(NAV_ADMIN_KEY, offen ? "1" : "0"); } catch (_) { /* Speicher gesperrt */ }
+  } }, icon("chevron"));
   const sidebar = h("aside", { class: "side" },
     h("a", { class: "logoRow", href: "#/dashboard", "aria-label": "Reimora Startseite" },
       logoMark(), h("span", { class: "brand" }, h("span", {}, "Reimora"), h("small", {}, objekt))),
     nav,
     h("div", { class: "sideFoot" }, themeDesktop,
       h("a", { href: "#/suche", class: aktuell("suche") ? "active" : "", "aria-current": aktuell("suche") ? "page" : null }, icon("suche"), "Suche"),
-      h("a", { href: "#/admin", class: aktuell("admin") ? "active" : "", "aria-current": aktuell("admin") ? "page" : null }, icon("admin"), "Admin"),
+      h("div", { class: "navRow" }, h("a", {
+        href: "#/admin", class: aktuell("admin") ? "active" : "",
+        "aria-current": aktuell("admin") && !adminSeite ? "page" : null,
+      }, icon("admin"), h("span", {}, "Admin")), adminToggle),
+      adminSub,
       h("div", { class: "user" }, h("span", { class: "avatar" }, initiale(NUTZER)), h("span", {}, h("b", {}, NUTZER), h("small", {}, "Vermieter")))));
+  // W9: mobil Lupe (Suche) und Zahnrad (Admin) in den Kopf, gleicher Stil wie der Theme-Knopf
   const mobileHead = h("header", { class: "mHead" }, logoMark(), h("b", {}, "Reimora", h("span", {}, ".")),
+    h("a", { class: "mKopf mKopf-suche", href: "#/suche", "aria-label": "Suche" }, icon("suche")),
+    h("a", { class: "mKopf", href: "#/admin", "aria-label": "Einstellungen" }, icon("admin")),
     h("button", { class: "mobileTheme", type: "button", "data-theme-toggle": "", "aria-pressed": "false", onclick: themeWechseln }, icon("sun"), icon("moon")));
   const main = h("main", { class: "main" }, mobileHead,
     h("header", { class: "titleRow" }, h("div", { class: "title-group" }, h("h1", { class: "page-title" }, titel || "Reimora"), meta ? h("p", { class: "page-date" }, meta) : null), aktion), inhalt);
@@ -305,7 +363,7 @@ async function viewDashboard() {
     const monate = await offeneMonatsvorgaenge().catch(() => []);       // B2/B5: offene Monatsvorgänge mitzählen
     const letzteMonate = monate.filter((x) => x.ueberfaellig);
     box.replaceChildren(h("h2", {}, `Lage ${u.jahr}`), zahlenReihe(
-      zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt", "bezahlt"),
+      zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt", "bezahlt", false, `#/buchungen?jahr=${u.jahr}&status=bezahlt`),
       zahlenZelle("Offen", u.werte.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", u.werte.offen_cent > 0, offenLink(u.jahr)),
       zahlenZelle("Offene Posten", String(offen.length + monate.length), monate.length ? `${monate.length} Monatsvorgang${monate.length === 1 ? "" : "e"} dabei` : "im ausgewählten Jahr", "", false, offenLink(u.jahr))),
       letzteMonate.length ? h("p", { class: "warn" }, `Offen aus vergangenen Monaten: ${letzteMonate.map((x) => x.titel.replace(/^(Mieteingang|WEG-Zahlung) /, "")).join(", ")} — `,
@@ -323,39 +381,101 @@ async function viewDashboard() {
 }
 
 // ---------------------------------------------------------------- Auswertungen
+const katTextFuer = (schluessel) => (state.wertelisten?.zahlung_kategorie || []).find((x) => x.schluessel === schluessel)?.text;
+
 async function viewAuswertungen() {
   const box = h("div"); rahmen("auswertungen", box, "Auswertungen", null, null, "Jahreswerte der Vermietung");
   await guard(box, async () => {
     const q = hashQuery();
-    const u = await api("/uebersicht"); state.jahre = u.jahre;
+    await ladeWertelisten();
+    const [u, konfig] = await Promise.all([api("/uebersicht"), api("/einstellungen/auswertung")]);
+    state.jahre = u.jahre;
     const jahr = +(q.get("jahr") || state.jahr || u.jahr);
-    const [w, offeneZahlungen, ruecklage] = await Promise.all([api("/auswertung/" + jahr), api(`/zahlungen?jahr=${jahr}&bezahlt=nein`), api("/ruecklage")]);
+    // W2: „Selbst filtern“ ändert die Jahreswerte nicht; der Zustand steht nur in der URL
+    const fKat = new Set(filterWerte(q.get("kategorien"), kategorienTexte()));
+    const fVon = q.get("von") || "", fBis = q.get("bis") || "";
+    const fParams = new URLSearchParams();
+    if (fKat.size) fParams.set("kategorien", [...fKat].join(","));
+    if (fVon) fParams.set("von", fVon);
+    if (fBis) fParams.set("bis", fBis);
+    const [w, offeneZahlungen, ruecklage] = await Promise.all([
+      api("/auswertung/" + jahr + (fParams.size ? "?" + fParams : "")),
+      api(`/zahlungen?jahr=${jahr}&bezahlt=nein`), api("/ruecklage")]);
     const offen = offeneZahlungen.filter(istOffen);
     const msg = h("div");
     const sel = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: j === jahr }, j)));
-    const werte = [["Gesamtkosten", w.anzeige.gesamt], ["AfA Basis (inkl. offener Raten)", w.anzeige.afa_wohnung_leitwert], ["davon bezahlt", w.anzeige.afa_wohnung_davon_bezahlt],
-      ["AfA Küche (inkl. offener Raten)", w.anzeige.afa_kueche_leitwert], ["Finanzierung", w.anzeige.finanzierung], ["Sofort", w.anzeige.sofort], ["Zinsen", w.anzeige.zinsen],
-      ["Kredit Rest", w.anzeige.kredit_rest], ["Eigenkapital", w.anzeige.eigenkapital], ["Tilgung", w.anzeige.tilgung], ["Rücklage", w.anzeige.ruecklage]];
-    const wegWerte = [["WEG-Topf (kumuliert)", w.anzeige.weg_topf], [`Zufluss an die WEG ${jahr}`, w.anzeige.weg_topf_zufluss_jahr], [`Minderung WEG-Topf ${jahr}`, w.anzeige.weg_topf_minderung_jahr],
-      ["Vorschuss WEG (kumuliert)", w.anzeige.vorschuss_weg], ["Erhaltungsrücklage Bestand", w.anzeige.ruecklage_bestand],
-      [`Rücklage: Zuführung aus Hausgeld ${jahr}`, w.anzeige.ruecklage_zugefuehrt_jahr], [`Rücklage: manuelle Bewegungen ${jahr}`, w.anzeige.ruecklage_bewegung_jahr]];
+    // W5: jede Zahl mit filterbarer Menge ist ein Link auf die gefilterte Buchungsliste
+    const links = {
+      gesamt: `#/buchungen?jahr=${jahr}`,
+      afa_wohnung_leitwert: `#/buchungen?jahr=${jahr}&steuerart=AfA Wohnung`,
+      afa_wohnung_davon_bezahlt: `#/buchungen?jahr=${jahr}&steuerart=AfA Wohnung&status=bezahlt`,
+      afa_kueche_leitwert: `#/buchungen?jahr=${jahr}&steuerart=AfA Küche`,
+      finanzierung: `#/buchungen?jahr=${jahr}&steuerart=Finanzierung`,
+      sofort: `#/buchungen?jahr=${jahr}&steuerart=Sofort`,
+      zinsen: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("zinsen") || "Zinsen"}`,
+      tilgung: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("tilgung") || "Tilgung"}`,
+      ruecklage: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("erhaltungsruecklage") || "Erhaltungsrücklage"}`,
+      weg_topf_zufluss_jahr: `#/buchungen?jahr=${jahr}&kategorie=${[katTextFuer("hausgeld"), katTextFuer("vorschuss_weg")].filter(Boolean).join(",")}`,
+      ruecklage_zugefuehrt_jahr: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("erhaltungsruecklage") || "Erhaltungsrücklage"}`,
+      weg_topf_minderung_jahr: `#/buchungen?jahr=${jahr}&weg_topf=1`,
+    };
+    // W2: Anzeige-Auswahl (einstellung auswertung_anzeige, fehlt/leer = alles); leere Gruppe entfällt
+    const auswahl = konfig.auswahl || [];
+    const gruppen = konfig.gruppen || [];
+    const jahrLabel = (k) => k.endsWith("_jahr") ? ` ${jahr}` : "";
+    const dlBlock = (gruppe) => {
+      const kandidaten = gruppe.kandidaten.filter((x) => !auswahl.length || auswahl.includes(x.schluessel));
+      if (!kandidaten.length) return null;
+      return h("section", { class: "year-values-section" },
+        h("div", { class: "listHead" }, h("h2", {}, gruppe.name), h("span", {}, String(jahr))),
+        h("dl", { class: "year-values" }, kandidaten.flatMap((x) => {
+          const betrag = w.anzeige[x.schluessel];
+          if (betrag === undefined) return null;
+          return [h("dt", {}, x.label + jahrLabel(x.schluessel)),
+            links[x.schluessel] ? h("dd", {}, h("a", { href: links[x.schluessel] }, betrag + " €")) : h("dd", {}, betrag + " €")];
+        })),
+        gruppe.name === "WEG-Topf und Rücklage" ? h("p", { class: "muted" }, "WEG-Topf = Hausgeld und Vorschuss an die WEG, abzüglich der Ausgaben, die Sie in der Buchung als „mindert WEG-Topf“ markiert haben (Betrag = Ihr Anteil laut WEG). Der Vorschuss zählt in keiner Kosten- oder Steuersumme.") : null);
+    };
+    // W2: „Selbst filtern“ — Kategorien (Mehrfachauswahl), von/bis, Anwenden; Ergebnis unten
+    const fKatFeld = mehrfachFeld("alle Kategorien", kategorienTexte().map((k) => [k, k]), fKat, () => {});
+    const fVonFeld = h("input", { type: "date", value: fVon, "aria-label": "von" }), fBisFeld = h("input", { type: "date", value: fBis, "aria-label": "bis" });
+    const anwenden = () => {
+      const n = new URLSearchParams({ jahr: String(jahr) });
+      if (fKat.size) n.set("kategorien", [...fKat].join(","));
+      if (fVonFeld.value) n.set("von", fVonFeld.value);
+      if (fBisFeld.value) n.set("bis", fBisFeld.value);
+      location.hash = "#/auswertungen?" + n;
+    };
+    const f = w.filter;
+    const filterBlock = h("section", { class: "year-values-section" },
+      h("div", { class: "listHead" }, h("h2", {}, "Selbst filtern"), h("span", {}, String(jahr))),
+      h("p", { class: "muted" }, "Filtert die Zeilen des Jahres für sich — die Jahreswerte oben bleiben unverändert."),
+      h("div", { class: "booking-filters" }, fKatFeld, fVonFeld, fBisFeld, h("button", { onclick: anwenden }, "Anwenden")),
+      f ? [
+        zahlenReihe(
+          zahlenZelle("Summe", f.gesamt_cent === 0 ? "0,00 €" : euro(f.gesamt_cent), `${f.anzahl_zeilen} Zeile${f.anzahl_zeilen === 1 ? "" : "n"}`),
+          zahlenZelle("bezahlt", f.bezahlt_cent === 0 ? "0,00 €" : euro(f.bezahlt_cent), "", "bezahlt"),
+          zahlenZelle("offen", f.offen_cent === 0 ? "0,00 €" : euro(f.offen_cent), "", "open", f.offen_cent > 0),
+          zahlenZelle("Zeilen", String(f.anzahl_zeilen), "im Filter")),
+        f.kategorien ? h("p", { class: "muted" }, `Kategorien: ${f.kategorien.join(", ")}` + (f.von || f.bis ? ` · ${f.von ? "ab " + fmtD(f.von) : ""}${f.von && f.bis ? " " : ""}${f.bis ? "bis " + fmtD(f.bis) : ""}` : "")) : null,
+        f.je_kategorie.length ? h("div", { class: "liste" }, f.je_kategorie.map((x) => h("div", { class: "item" },
+          h("div", { class: "t" }, x.kategorie), h("div", { class: "s" }, `${x.anzahl_zeilen} Zeile${x.anzahl_zeilen === 1 ? "" : "n"}`),
+          h("div", { class: "b" }, `${euro(x.gesamt_cent)} gesamt · ${euro(x.bezahlt_cent)} bezahlt · ${euro(x.offen_cent)} offen`)))) : null,
+      ] : null);
     box.replaceChildren(h("div", { class: "year-picker" }, sel),
       zahlenReihe(
-        zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`, "bezahlt"),
+        zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`, "bezahlt", false, `#/buchungen?jahr=${jahr}&status=bezahlt`),
         zahlenZelle("Offen", w.anzeige.offen + " €", `im Steuerjahr ${jahr}`, "open", w.offen_cent > 0, offenLink(jahr)),
         zahlenZelle("Offene Posten", String(offen.length), "unbezahlt im Steuerjahr", "", false, offenLink(jahr))),
       h("p", { class: "muted" }, `${w.anzahl_zeilen} Buchungszeilen im Jahr ${jahr}. AfA hängt an den Anschaffungskosten (inkl. offener Raten), „davon bezahlt“ ist der Zahlungsstand.`),
-      h("section", { class: "year-values-section" }, h("div", { class: "listHead" }, h("h2", {}, "Weitere Jahreswerte"), h("span", {}, String(jahr))),
-        h("dl", { class: "year-values" }, werte.flatMap(([name, betrag]) => [h("dt", {}, name), h("dd", {}, betrag + " €")]))),
-      h("section", { class: "year-values-section" }, h("div", { class: "listHead" }, h("h2", {}, "WEG-Topf und Rücklage"), h("span", {}, String(jahr))),
-        h("dl", { class: "year-values" }, wegWerte.flatMap(([name, betrag]) => [h("dt", {}, name), h("dd", {}, betrag + " €")])),
-        h("p", { class: "muted" }, "WEG-Topf = Hausgeld und Vorschuss an die WEG, abzüglich der Ausgaben, die Sie in der Buchung als „mindert WEG-Topf“ markiert haben (Betrag = Ihr Anteil laut WEG). Der Vorschuss zählt in keiner Kosten- oder Steuersumme.")),
+      ...gruppen.map(dlBlock).filter(Boolean),
+      filterBlock,
       ruecklageBlock(ruecklage, jahr, () => viewAuswertungen()),
       h("h2", {}, "Export"),
       h("div", { class: "row" },
         h("button", { onclick: async () => { try { const r = await api("/exporte/finanz", { json: {} }); msg.replaceChildren(h("div", { class: "ok" }, "Finanz-Export erstellt: ", h("a", { href: r.download }, r.datei))); } catch (e) { meldung(msg, e.message); } } }, "Finanz-Export (Excel)"),
-        h("a", { class: "btn sek", href: "#/admin" }, "weitere Exporte / Dump")), msg);
+        h("a", { class: "btn sek", href: "#/admin" }, "weitere Exporte / DB-Abzug")), msg);
   });
 }
 
@@ -374,7 +494,7 @@ function filterListe(daten, zeile, suchtext, leer, vorbelegt) {
   return h("div", {}, h("div", { class: "row" }, q), zaehler, liste);
 }
 
-const KAT = ["Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage", "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten", "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges"];
+// A-106 (0.11.0): Buchungskategorien kommen aus der Werteliste (state.wertelisten, alphabetisch)
 const STEUER = ["keine", "AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort"];
 
 async function viewBuchungen(oeffnen = false) {
@@ -387,13 +507,17 @@ async function viewBuchungen(oeffnen = false) {
   const aktion = h("a", { class: "title-action", href: "#/buchungen?neu=1" }, "Buchung erfassen");
   rahmen("buchungen", box, "Buchungen", null, aktion, datumZeile);
   await guard(box, async () => {
+    await ladeWertelisten();
+    const KAT = kategorienTexte();
     const u = await api("/uebersicht"); state.jahre = u.jahre;
     const jahr = q.get("jahr") || String(state.jahr || u.jahr);
-    // Mehrfachfilter (U-22/A8): URL kategorie=a,b / steuerart=a,b / status=a,b — UND zwischen den Listen, ODER innerhalb
+    // Mehrfachfilter (U-22/A8): URL kategorie=a,b / steuerart=a,b / status=a,b — UND zwischen den Listen, ODER innerhalb.
+    // W5: weg_topf=1 ist der Schalter „nur mindert WEG-Topf“ (dieselbe Menge wie die Auswertungszahl).
+    const wegTopf = q.get("weg_topf") === "1";
     const katSet = new Set(filterWerte(q.get("kategorie"), KAT));
     const stSet = new Set(filterWerte(q.get("steuerart"), STEUER.slice(1)));
     const statusSet = new Set(filterWerte(q.get("status"), STATUS_OPTIONEN.map(([v]) => v)));
-    const filterUrl = (n) => { if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (stSet.size) n.set("steuerart", [...stSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); return n; };
+    const filterUrl = (n) => { if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (stSet.size) n.set("steuerart", [...stSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); if (wegTopf) n.set("weg_topf", "1"); return n; };
     const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n); };
     const [z, w, offeneZahlungen] = await Promise.all([
       api(`/zahlungen?jahr=${jahr}`),
@@ -405,10 +529,11 @@ async function viewBuchungen(oeffnen = false) {
     const offen = offeneZahlungen.filter(istOffen);
     const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const zStatus = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
+      && (!wegTopf || x.weg_topf)
       && (!statusSet.size || [...statusSet].some((v) => STATUS_FILTER[v](x))));
     // Offen-Filter (B2/B5): offene Monatsvorgänge stehen als eigene Einträge oben
     let monate = [];
-    if (!statusSet.size || statusSet.has("offen")) {
+    if ((!statusSet.size || statusSet.has("offen")) && !wegTopf) {
       monate = await offeneMonatsvorgaenge().catch(() => []);
       if (katSet.size || stSet.size) monate = [];      // Kategorie-/Steuerart-Filter gelten für Buchungen
     }
@@ -423,18 +548,20 @@ async function viewBuchungen(oeffnen = false) {
       jahrSelect,
       mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go),
       mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go),
-      mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go));
+      mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go),
+      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: wegTopf, onchange: (e) => go({ weg_topf: e.target.checked ? "1" : "" }) }), "nur mindert WEG-Topf"));
     const zahlen = zahlenReihe(
-      zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt"),
+      zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt", false, `#/buchungen?jahr=${jahr}&status=bezahlt`),
       zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),
       zahlenZelle("Offene Posten", String(offenePosten), monate.length ? `${monate.length} Monatsvorgang${monate.length === 1 ? "" : "e"} dabei` : naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(jahr)));
-    // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen" (0.9.2): ?neu=1, section.neu-panel, „Abbrechen"
+    // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams({ jahr }));
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
-    let ungesichert = false;
+    let panelInitial = null;      // W3: Schnappschuss der Formulare nach dem Aufbau (nicht erst beim Klick)
     const schliessen = async () => {
-      if (ungesichert && !(await bestaetigen("Erfassen beenden?", { text: "Nicht gespeicherte Eingaben gehen verloren.", ok: "Verwerfen", gefahr: true, ziel: panel.querySelector(".booking-form-body") || panel }))) return;
+      // nach erfolgreicher Buchung stehen .ok-Meldungen im Panel — dann ohne Rückfrage schließen
+      if (panelInitial && !panel?.querySelector(".ok") && !(await verwerfenPruefen(panel, panelInitial))) return;
       try { sessionStorage.setItem("reimora-focus-buchung-cta", "1"); } catch (_) { /* Speicher gesperrt */ }
       location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : "");
     };
@@ -444,11 +571,8 @@ async function viewBuchungen(oeffnen = false) {
         filter)].filter(Boolean));
     if (panel) {
       document.body.classList.add("panel-offen");                    // FAB mobil ausblenden, solange das Panel offen ist
-      panel.addEventListener("input", () => { ungesichert = true; });
-      panel.addEventListener("change", () => { ungesichert = true; });
-      new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.classList.contains("ok") || n.querySelector(".ok"))))) ungesichert = false; })
-        .observe(panel, { childList: true, subtree: true });
       await viewBuchungNeu(panel, schliessen, q.get("wiederholen"));
+      panelInitial = formSchnappschuss(panel);                       // W3: Ausgangszustand nach dem Vorbelegen
       panel.querySelector("input,select,textarea")?.focus();
     }
   });
@@ -466,7 +590,8 @@ function buchungZeile(z) {
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
-      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status), z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null),
+      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
+        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null),
       h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
     h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Aus Buchung „${z.verwendung}“ neu anlegen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "aus dieser Buchung neu anlegen")));
 }
@@ -474,6 +599,7 @@ function buchungZeile(z) {
 async function viewBuchung(id) {
   const box = h("div"); rahmen("buchungen", box, "Buchungen", null, null, null, "");   // Detail: kein FAB (U-20/A2)
   try {
+    await ladeWertelisten();
     const z = await api("/zahlungen/" + id);
     const msg = h("div");
     const aktion = (pfad, text, klartext, cls = "sek") => h("button", { class: cls, onclick: async () => {
@@ -505,22 +631,27 @@ async function viewBuchung(id) {
     const eVw = h("input", { value: z.verwendung }), eEmp = h("input", { value: z.empfaenger || "" }), eRnr = h("input", { value: z.rechnungsnr || "" });
     const eDr = h("input", { type: "date", value: z.datum_rechnung || "" }), eFa = h("input", { type: "date", value: z.faellig || "" });
     const eBez = h("select", {}, opts(["ja", "nein", "n/a"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
-    const eKat = h("select", {}, opts(KAT, z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
+    const eKat = h("select", {}, opts(kategorienTexte(), z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
     if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }
     const eWeg = h("input", { type: "checkbox", checked: !!z.weg_topf });
     const eNotiz = h("textarea", { rows: 3 }, z.notiz || "");
+    // W4 (A-109): Buchungsjahr nur im Bearbeiten von Hand setzbar (Grund ist global Pflicht); leer = automatisch
+    const eJahr = h("input", { type: "number", min: 1980, max: 2100, placeholder: "leer = folgt dem Zahlungsdatum" });
     const eGrund = h("input", { placeholder: "Grund der Änderung", required: true });
     const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
         bezahlt: eBez.value, datum_zahlung: eDz.value, kategorie: eKat.value, steuerart: eSt.value, notiz: eNotiz.value, grund: eGrund.value };
+      if (eJahr.value) body.jahr = +eJahr.value;
       if (z.richtung === "Ausgabe") body.weg_topf = eWeg.checked ? 1 : 0;
       try { await api("/zahlungen/" + id, { method: "PUT", json: body }); viewBuchung(id); } catch (err) { meldung(msg, err.message); }
     } }, fld("Verwendung", eVw, "voll"), fld("Empfänger", eEmp), fld("Rechnungsnr.", eRnr), fld("Datum Rechnung", eDr), fld("Fälligkeit", eFa),
-      fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt),
+      fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt), fld("Buchungsjahr", eJahr),
       z.richtung === "Ausgabe" ? h("label", { class: "check voll" }, eWeg, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)") : null,
       fld("Notiz", eNotiz, "voll"), fld("Grund (Änderungsverlauf)", eGrund, "voll"),
-      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), h("p", { class: "muted" }, z.vorgangsbuchung
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+        abbrechenKnopf(bearbForm, formSchnappschuss(bearbForm), () => { bearbForm.closest("details")?.removeAttribute("open"); }),
+        h("p", { class: "muted" }, z.vorgangsbuchung
         ? "Vorgangsbuchung (Mieteingang/WEG-Zahlung): bezahlt, Zahlungsdatum und Kategorie werden hier gesperrt — über den Monatsvorgang oder Storno korrigieren. Betrag und Richtung gehen nur über Storno."
         : "Betrag und Richtung lassen sich nicht ändern — dafür die Buchung stornieren und neu anlegen.")), msg);
     // „als bezahlt markieren" (U-24/A7): offene Buchung, Datum mit Vorbelegung heute, Grund Pflicht
@@ -564,7 +695,8 @@ async function viewBuchung(id) {
       positionen.push(h("p", { class: "muted" }, "Zugeordnet: " + z.zuordnungen.map((x) => `${fmtP(x.periode)} ${x.art}`).join(", ")));
     }
     box.replaceChildren(
-      h("a", { href: "#/buchungen" }, "← Buchungen"), h("h2", {}, z.verwendung),
+      h("a", { href: "#/buchungen" }, "← Buchungen"),
+      h("h2", {}, z.verwendung, " ", z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null),
       h("dl", { class: "kv" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
       positionen,
       vorschl,
@@ -639,7 +771,7 @@ function route() {
     case "wegzahlung": { const p = hashPath(); return p[2] ? viewWegZahlung(+p[1], p[2]) : um("#/daten/wege"); }
     case "objekt": return a ? viewObjekt(+a) : um("#/daten/objekte");
     case "kontakt": return a ? viewKontakt(+a) : um("#/daten/kontakte");
-    case "admin": return viewAdmin();
+    case "admin": return a === "einstellungen" ? viewAdmin("einstellungen") : viewAdmin(a === null ? null : "betrieb");
     case "suche": return viewSuche();
     default: return um("#/dashboard");
   }
@@ -649,6 +781,7 @@ async function start() {
   try {
     const m = await api("/me");
     if (!m.angemeldet) return showLogin();
+    await ladeWertelisten();      // A-106: Rollen/Kategorien/Arten einmal je Anmeldung (alle Ansichten)
     route();
   } catch (e) { $app.replaceChildren(h("p", { class: "err" }, e.message)); }
 }

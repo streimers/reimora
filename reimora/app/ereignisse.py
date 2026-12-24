@@ -85,7 +85,7 @@ def _anpassung_pruefen(conn, mid: int, a) -> dict:
     from .stammdaten import _cent_feld
     cents = {}
     for feld, art in (("grundmiete", "Miete"), ("stellplatz", "Stellplatz"), ("kueche", "Küche"),
-                      ("nebenkosten_vz", "Nebenkosten-VZ")):
+                      ("nebenkosten_vz", "Nebenkosten")):
         cents[feld] = _cent_feld(a, feld) if a.get(feld) not in _LEER else aktuell[art]
         if cents[feld] < 0:
             raise Fehler(f"{feld}: darf nicht negativ sein")

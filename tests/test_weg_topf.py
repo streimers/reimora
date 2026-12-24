@@ -37,11 +37,13 @@ def test_migration_009_spalte_tabelle_und_autoincrement(conn):
     assert "weg_topf" in cols
     ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name='ruecklage_bewegung'").fetchone()[0]
     assert "AUTOINCREMENT" in ddl
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+    # 0.11.0: art_id statt art (CHECK entfällt, FK werteliste greift); betrag_cent <> 0 bleibt
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO ruecklage_bewegung(jahr,art,betrag_cent) VALUES (2026,'Unsinn',100)")
+        conn.execute("INSERT INTO ruecklage_bewegung(jahr,art_id,betrag_cent) VALUES (2026,999999,100)")
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO ruecklage_bewegung(jahr,art,betrag_cent) VALUES (2026,'Zins',0)")
+        conn.execute("INSERT INTO ruecklage_bewegung(jahr,art_id,betrag_cent) "
+                     "SELECT 2026, id, 0 FROM werteliste WHERE liste='ruecklage_art' LIMIT 1")
 
 
 def test_migration_von_008_behaelt_zahlungen(data_dir):
@@ -52,7 +54,7 @@ def test_migration_von_008_behaelt_zahlungen(data_dir):
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung) VALUES (2026,'Alt',500,'Ausgabe')")
     c.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 11
+    assert db.migrate(c) == 12
     z = c.execute("SELECT betrag_cent, weg_topf FROM zahlung").fetchone()
     assert (z["betrag_cent"], z["weg_topf"]) == (500, 0)
 
@@ -240,7 +242,8 @@ def test_golden_2026_bleibt_mit_weg_topf_unveraendert(conn, fixture_xlsx):
     assert w0["ruecklage_bestand_cent"] == 4108 and w0["ruecklage_cent"] == 4108
     # Der Excel-Importer erzeugt keinen Vorschuss (INFO - Vorschuss WEG ist kein Zahlungsnachweis)
     assert w0["vorschuss_weg_cent"] == 0
-    assert conn.execute("SELECT COUNT(*) FROM zahlung WHERE kategorie='Vorschuss WEG' OR weg_topf=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM zahlung z JOIN werteliste w ON w.id=z.kategorie_id "
+                        "WHERE w.text='Vorschuss WEG' OR z.weg_topf=1").fetchone()[0] == 0
     # Vorschuss, Rückzahlung, Rücklagen-Bewegung: Golden-Schlüssel bleiben gleich
     buche(conn, "Vorschuss WEG", "840", "Vorschuss WEG", steuerart="keine", datum="2026-03-01")
     buche(conn, "Vorschuss zurück", "840", "Vorschuss WEG", richtung="Einnahme", datum="2026-11-01")
@@ -249,8 +252,8 @@ def test_golden_2026_bleibt_mit_weg_topf_unveraendert(conn, fixture_xlsx):
     assert all(w1[k] == w0[k] for k in GOLDEN)
     assert w1["weg_topf_cent"] == 32100 and w1["ruecklage_bestand_cent"] == 4108 + 10000
     # Markierung an einer bestehenden Ausgabe ändert keine Golden-Summe, nur den Topf
-    hausgeld = conn.execute("SELECT id, betrag_cent FROM zahlung WHERE kategorie='Hausgeld' AND richtung='Ausgabe' "
-                            "ORDER BY id LIMIT 1").fetchone()
+    hausgeld = conn.execute("SELECT z.id, z.betrag_cent FROM zahlung z JOIN werteliste w ON w.id=z.kategorie_id "
+                            "WHERE w.text='Hausgeld' AND z.richtung='Ausgabe' ORDER BY z.id LIMIT 1").fetchone()
     core.zahlung_aendern(conn, hausgeld["id"], {"weg_topf": 1}, "Test Markierung")
     w2 = auswertung.jahreswerte(conn, 2026)
     assert all(w2[k] == w0[k] for k in GOLDEN)

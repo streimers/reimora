@@ -57,8 +57,9 @@ def _nach_006(conn: sqlite3.Connection) -> None:
 NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
 # 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern),
-# 011 die WEG-Sollstellung (Spalten weg): alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
-OHNE_FK = {8, 10, 11}
+# 011 die WEG-Sollstellung (Spalten weg), 012 Wertelisten-Textspalten weg/Tabellen-Neubau:
+# alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
+OHNE_FK = {8, 10, 11, 12}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -177,6 +178,75 @@ def _nach_011(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[11] = _nach_011
+
+
+def _tabelle_neubau(conn: sqlite3.Connection, tabelle: str, ersetzen: list[tuple[str, str]],
+                    ohne_spalten: tuple = ()) -> None:
+    """Tabellen-Neubau wie _nach_008/_nach_010/_nach_011: DDL aus sqlite_master textlich ersetzen,
+    Daten und Indizes übernehmen (Fremdschlüssel sind aus — OHNE_FK). `ohne_spalten`: alte Spalten,
+    die im Neubau nicht mehr existieren (werden beim Kopieren weggelassen)."""
+    r = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (tabelle,)).fetchone()
+    if not r:
+        raise RuntimeError(f"Migration: Tabelle {tabelle} fehlt")
+    ddl = r["sql"]
+    for alt, neu in ersetzen:
+        if alt not in ddl:
+            raise RuntimeError(f"Migration: {tabelle}-DDL nicht in erwarteter Form ({alt[:40]!r} fehlt)")
+        ddl = ddl.replace(alt, neu, 1)
+    if f'CREATE TABLE "{tabelle}"' in ddl:
+        ddl = ddl.replace(f'CREATE TABLE "{tabelle}"', f'CREATE TABLE "{tabelle}_neu"', 1)
+    elif f"CREATE TABLE {tabelle} " in ddl:
+        ddl = ddl.replace(f"CREATE TABLE {tabelle} ", f"CREATE TABLE {tabelle}_neu ", 1)
+    else:
+        raise RuntimeError(f"Migration: CREATE TABLE der Tabelle {tabelle} nicht in erwarteter Form")
+    idx = [x["sql"] for x in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL", (tabelle,))]
+    cols = [c["name"] for c in conn.execute(f"PRAGMA table_info({tabelle})") if c["name"] not in ohne_spalten]
+    conn.execute(ddl)
+    collist = ", ".join(cols)
+    conn.execute(f'INSERT INTO "{tabelle}_neu"({collist}) SELECT {collist} FROM {tabelle}')
+    conn.execute(f"DROP TABLE {tabelle}")
+    conn.execute(f'ALTER TABLE "{tabelle}_neu" RENAME TO "{tabelle}"')
+    for s in idx:
+        conn.execute(s)
+
+
+def _nach_012(conn: sqlite3.Connection) -> None:
+    """012: Wertelisten (A-106) — 1. Altwerte normalisieren (kein Nebenkosten-VZ/Zuführung/Korrektur als
+    Listeneintrag), 2. Seed (Code-Werte + Bestandstexte), 3. neue *_id-Spalten befüllen, Textspalten weg,
+    4. sollstellung (CHECK art) und ruecklage_bewegung (art → art_id) neu bauen, 5. W6-Backfill,
+    6. FTS neu (Kategorie/Rolle/Art heißen jetzt Texte aus werteliste)."""
+    from . import suche, wertelisten
+    conn.execute("PRAGMA ignore_check_constraints=ON")     # Normalisierung vor dem Tabellen-Neubau
+    conn.execute("UPDATE sollstellung SET art='Nebenkosten' WHERE art='Nebenkosten-VZ'")
+    conn.execute("UPDATE zahlung SET kategorie='Nebenkosten' WHERE kategorie='Nebenkosten-VZ'")
+    conn.execute("UPDATE ruecklage_bewegung SET art='Einzahlung' WHERE art='Zuführung'"
+                 " OR (art='Korrektur' AND betrag_cent>0)")
+    conn.execute("UPDATE ruecklage_bewegung SET art='Entnahme' WHERE art='Korrektur' AND betrag_cent<0")
+    wertelisten.seed(conn)
+    for liste, (tab, col) in wertelisten._ALTE_SPALTE.items():
+        conn.execute(f"UPDATE {tab} SET {col}_id=(SELECT w.id FROM werteliste w WHERE w.liste=? AND w.text={tab}.{col}) "
+                     f"WHERE {col} IS NOT NULL AND {col}_id IS NULL", (liste,))
+    for tab, col in wertelisten._ALTE_SPALTE.values():
+        if (tab, col) != ("ruecklage_bewegung", "art"):
+            conn.execute(f"ALTER TABLE {tab} DROP COLUMN {col}")
+    _tabelle_neubau(conn, "sollstellung",
+                    [("art TEXT NOT NULL CHECK (art IN ('Miete','Stellplatz','Küche','Nebenkosten-VZ'))",
+                      "art TEXT NOT NULL CHECK (art IN ('Miete','Stellplatz','Küche','Nebenkosten'))")])
+    # art_id steht schon im DDL (ALTER oben); die alte art-Zeile mit CHECK entfällt
+    _tabelle_neubau(conn, "ruecklage_bewegung",
+                    [("  art TEXT NOT NULL CHECK (art IN ('Anfangsbestand','Zuführung','Entnahme','Zins','Korrektur')),\n",
+                      "")],
+                    ohne_spalten=("art",))
+    # W6-Backfill (0.10.x-Sperre bleibt erhalten): jede Miete-Einnahme am Mietverhältnis galt als
+    # Vorgangsbuchung; alles andere (inkl. Live-DB ohne Monatsvorgänge) bleibt 0 = selbst erfasst.
+    conn.execute("UPDATE zahlung SET vorgangsbuchung=1 WHERE richtung='Einnahme' AND mietverhaeltnis_id IS NOT NULL"
+                 " AND kategorie_id=(SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='miete')")
+    conn.execute("PRAGMA ignore_check_constraints=OFF")
+    suche.rebuild(conn)
+
+
+NACH_MIGRATION[12] = _nach_012
 
 
 def neueste_version() -> int:

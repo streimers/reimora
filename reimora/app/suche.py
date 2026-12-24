@@ -7,9 +7,17 @@ def _del(conn, typ, ref):
     conn.execute("DELETE FROM suche WHERE typ=? AND ref=?", (typ, str(ref)))
 
 
+def _hat_werteliste(conn) -> bool:
+    """Erst ab Migration 012 (0.11.0): Die Reindex- Funktionen laufen auch innerhalb älterer
+    Migrationen (rebuild in _nach_005/_nach_006), bevor werteliste existiert — dann alte Textspalten."""
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='werteliste'").fetchone())
+
+
 def reindex_zahlung(conn, zid):
     _del(conn, "zahlung", zid)
-    r = conn.execute("SELECT * FROM zahlung WHERE id=?", (zid,)).fetchone()
+    r = conn.execute(("SELECT z.*, w.text AS kategorie FROM zahlung z "
+                      "JOIN werteliste w ON w.id=z.kategorie_id" if _hat_werteliste(conn) else
+                      "SELECT z.*, z.kategorie FROM zahlung z") + " WHERE z.id=?", (zid,)).fetchone()
     if not r or r["status"] != "aktiv":
         return
     text = " ".join(str(x) for x in (r["empfaenger"], r["notiz"], r["rechnungsnr"], r["quelle"], r["kategorie"]) if x)
@@ -19,11 +27,14 @@ def reindex_zahlung(conn, zid):
 
 def reindex_kontakt(conn, kid):
     _del(conn, "kontakt", kid)
-    k = conn.execute("SELECT * FROM kontakt WHERE id=?", (kid,)).fetchone()
+    k = conn.execute(("SELECT k.*, w.text AS rolle FROM kontakt k "
+                      "JOIN werteliste w ON w.id=k.rolle_id" if _hat_werteliste(conn) else
+                      "SELECT k.*, k.rolle FROM kontakt k") + " WHERE k.id=?", (kid,)).fetchone()
     if not k or k["ausgeblendet"]:
         return
     text = " ".join(str(x) for x in (k["rolle"], k["email"], k["telefon"], k["adresse"], k["notiz"]) if x)
-    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('kontakt',?,?,?)", (str(kid), k["name"], text))
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('kontakt',?,?,?)",
+                 (str(kid), k["name"], text))
 
 
 def reindex_objekt(conn, oid):
@@ -65,8 +76,9 @@ def reindex_ereignis(conn, eid):
 def reindex_vertrag(conn, vid):
     """Vertrag: Titel = Bezeichnung; Text = Art, Partner-Name, Kündigungsfrist, Verweis, Notiz."""
     _del(conn, "vertrag", vid)
-    v = conn.execute("SELECT v.*, k.name AS partner FROM vertrag v LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id "
-                     "WHERE v.id=?", (vid,)).fetchone()
+    v = conn.execute("SELECT v.*, k.name AS partner, wa.text AS art FROM vertrag v "
+                     "LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id "
+                     "LEFT JOIN werteliste wa ON wa.id=v.art_id WHERE v.id=?", (vid,)).fetchone()
     if not v:
         return
     text = " ".join(str(x) for x in (v["art"], v["partner"], v["kuendigungsfrist"], v["verweis"], v["notiz"]) if x)
@@ -177,13 +189,18 @@ def reindex_vorgang(conn, vid):
     _del(conn, "vorgang", vid)
     for e in conn.execute("SELECT id FROM eintrag WHERE vorgang_id=?", (vid,)).fetchall():
         _del(conn, "eintrag", e["id"])
-    v = conn.execute("SELECT v.*, k.name AS kontakt FROM vorgang v LEFT JOIN kontakt k ON k.id=v.kontakt_id "
-                     "WHERE v.id=?", (vid,)).fetchone()
+    hat_wl = _hat_werteliste(conn)
+    v = conn.execute(("SELECT v.*, k.name AS kontakt, wk.text AS kategorie FROM vorgang v "
+                      "LEFT JOIN kontakt k ON k.id=v.kontakt_id LEFT JOIN werteliste wk ON wk.id=v.kategorie_id" if hat_wl else
+                      "SELECT v.*, k.name AS kontakt, v.kategorie FROM vorgang v "
+                      "LEFT JOIN kontakt k ON k.id=v.kontakt_id") + " WHERE v.id=?", (vid,)).fetchone()
     if not v:
         return
     tags = " ".join(r["tag"] for r in conn.execute("SELECT tag FROM vorgang_tag WHERE vorgang_id=?", (vid,)))
     text = " ".join(str(x) for x in (v["nummer"], v["beschreibung"], v["kategorie"], v["kontakt"], tags) if x)
     conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('vorgang',?,?,?)", (str(vid), v["titel"], text))
-    for e in conn.execute("SELECT id, text, art FROM eintrag WHERE vorgang_id=?", (vid,)).fetchall():
+    for e in conn.execute(("SELECT e.id, e.text, wa.text AS art FROM eintrag e "
+                           "LEFT JOIN werteliste wa ON wa.id=e.art_id" if hat_wl else
+                           "SELECT e.id, e.text, e.art FROM eintrag e") + " WHERE e.vorgang_id=?", (vid,)).fetchall():
         conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('eintrag',?,?,?)",
                      (str(e["id"]), f'{v["nummer"] or ""} {v["titel"]}'.strip(), f'{e["art"] or ""} {e["text"] or ""}'))

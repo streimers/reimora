@@ -150,7 +150,7 @@ def test_zahlungen_vorschlaege(client):
     assert "Meyer" in v["empfaenger"] and "WEG Nord" in v["empfaenger"]
     assert v["letzte"]["verwendung"] == "Hausgeld Dezember" and v["letzte"]["steuerart"] == "Sofort"
     assert v["vorlagen"]["Sanitär Reparatur"]["empfaenger"] == "Meyer GmbH"      # jüngste Buchung zur Verwendung
-    assert "Reparatur" in v["kategorien"] and "Sofort" in v["steuerarten"]
+    assert "Reparatur" in v["kategorien_ausgabe"] and "Sofort" in v["steuerarten"]
 
 
 def test_vorschlaege_ohne_buchungen_und_ohne_storno(client):
@@ -259,7 +259,11 @@ def test_mcp_stammdaten_kette(mcp):
     assert a["ok"]
     s = mcp_call(mcp, "sollstellung_neu", {"mietverhaeltnis_id": mv["id"], "bis": "2027-12"})
     assert s["ok"] and s["sollstellungen"] is not None
-    assert mcp_call(mcp, "faelligkeitstag_setzen", {"faelligkeitstag": 4})["faelligkeitstag"] == 4
+    # 0.11.0 (W0): faelligkeitstag_setzen entfällt — stattdessen Wertelisten-Pflege über MCP
+    neu_wl = mcp_call(mcp, "werteliste_neu", {"liste": "zahlung_kategorie", "text": "MCP-Kategorie", "gilt_fuer": "beide"})
+    assert neu_wl["ok"] and neu_wl["text"] == "MCP-Kategorie"
+    wl = mcp_call(mcp, "wertelisten", {})
+    assert any(e["text"] == "MCP-Kategorie" for e in wl["zahlung_kategorie"])
     # Änderungsverlauf trägt wer=mcp
     c = db.connect()
     try:
@@ -327,7 +331,8 @@ def test_mcp_fehlerfaelle_und_validierung(mcp):
     mcp_call(mcp, "mietverhaeltnis_neu", {"objekt_id": 1, "beginn": "2026-01-01", "mieter_kontakt_ids": []}, fehler=True)
     mcp_call(mcp, "zahlung_ausblenden", {"id": 1}, fehler=True)
     mcp_call(mcp, "zahlung_aendern", {"id": 1, "notiz": "x"}, fehler=True)           # Grund Pflicht
-    mcp_call(mcp, "faelligkeitstag_setzen", {"faelligkeitstag": 31}, fehler=True)
+    mcp_call(mcp, "werteliste_loeschen", {"id": 999999}, fehler=True)                # unbekannter Eintrag
+    mcp_call(mcp, "werteliste_neu", {"liste": "gibtsnicht", "text": "X"}, fehler=True)
 
 
 def test_mcp_schreibwerkzeuge_ohne_token_abgelehnt(client):

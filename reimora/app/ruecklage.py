@@ -1,8 +1,9 @@
-"""Erhaltungsrücklage: manuell gepflegte Bewegungen (Anfangsbestand, Zuführung, Entnahme, Zins, Korrektur).
+"""Erhaltungsrücklage: manuell gepflegte Bewegungen (Anfangsbestand, Einzahlung, Entnahme, Zins — A-106).
 
 Die laufenden Zuführungen aus dem Hausgeld kommen weiter automatisch aus den Buchungen der Kategorie
 `Erhaltungsrücklage` (auswertung.py); hier stehen nur die Ergänzungen von Hand. Vorzeichen: positiv = Zugang,
 negativ = Abgang (nie 0). Ändern/Löschen mit Verlauf (aenderung), wie bei Ereignissen.
+Art (Rücklagenart) ist eine pflegbare Werteliste (0.11.0): Speicherung als art_id, Anzeige bleibt Text.
 """
 import re
 import sqlite3
@@ -11,8 +12,9 @@ from .core import Fehler, _iso
 from .db import log_aenderung, tx
 from .money import fmt_cent, parse_cent
 
-ARTEN = ("Anfangsbestand", "Zuführung", "Entnahme", "Zins", "Korrektur")
 FELDER = ("jahr", "datum", "art", "betrag_cent", "notiz")
+_SEL = ("SELECT b.*, wa.text AS art FROM ruecklage_bewegung b "
+        "LEFT JOIN werteliste wa ON wa.id=b.art_id")
 
 
 def _text(v):
@@ -54,20 +56,20 @@ def _cent(roh: dict, alt=None):
     return c
 
 
-def _werte(roh: dict, alt=None) -> dict:
+def _werte(conn, roh: dict, alt=None) -> dict:
     """Prüft/normalisiert vollständig (vor jeder Schreiboperation). `alt`: bestehende Zeile (Ändern)."""
+    from . import wertelisten
     def wert(k):
         return roh.get(k) if (k in roh or alt is None) else alt[k]
 
-    w = {"jahr": _jahr(wert("jahr")), "datum": _iso(wert("datum"), "datum"), "art": wert("art"), "notiz": _text(wert("notiz"))}
-    if w["art"] not in ARTEN:
-        raise Fehler(f"art: {', '.join(ARTEN)}")
+    w = {"jahr": _jahr(wert("jahr")), "datum": _iso(wert("datum"), "datum"), "notiz": _text(wert("notiz"))}
+    w["art_id"] = wertelisten.id_aus_text(conn, "ruecklage_art", wert("art"))
     w["betrag_cent"] = _cent(roh, alt["betrag_cent"] if alt is not None else None)
     return w
 
 
 def _holen(conn, rid):
-    r = conn.execute("SELECT * FROM ruecklage_bewegung WHERE id=?", (rid,)).fetchone()
+    r = conn.execute(_SEL + " WHERE b.id=?", (rid,)).fetchone()
     if not r:
         raise Fehler("Rücklagen-Bewegung nicht gefunden")
     return r
@@ -84,14 +86,14 @@ def detail(conn, rid) -> dict:
 
 
 def liste(conn, jahr=None) -> list[dict]:
-    sql, par = "SELECT * FROM ruecklage_bewegung", ()
+    sql, par = _SEL, ()
     if jahr not in (None, ""):
-        sql, par = sql + " WHERE jahr=?", (int(jahr),)
-    return [_dict(r) for r in conn.execute(sql + " ORDER BY jahr, COALESCE(datum, ''), id", par)]
+        sql, par = _SEL + " WHERE b.jahr=?", (int(jahr),)
+    return [_dict(r) for r in conn.execute(sql + " ORDER BY b.jahr, COALESCE(b.datum, ''), b.id", par)]
 
 
 def anlegen(conn, body: dict, wer="App") -> dict:
-    w = _werte(body)
+    w = _werte(conn, body)
     try:
         with tx(conn):
             cur = conn.execute(f"INSERT INTO ruecklage_bewegung({','.join(w)}) VALUES ({','.join('?' * len(w))})",
@@ -107,12 +109,13 @@ def aendern(conn, rid, body: dict, wer="App") -> dict:
     for k in body:
         if k not in FELDER + ("betrag", "grund", "id"):
             raise Fehler(f"Feld {k!r} ist nicht änderbar")
-    w = _werte(body, alt)
+    w = _werte(conn, body, alt)
     neu = {k: v for k, v in w.items() if alt[k] != v}
     if neu:
         with tx(conn):
             conn.execute(f"UPDATE ruecklage_bewegung SET {', '.join(k + '=?' for k in neu)} WHERE id=?", (*neu.values(), rid))
-            log_aenderung(conn, "ruecklage_bewegung", rid, wer, "geändert", body.get("grund"), {k: alt[k] for k in neu})
+            log_aenderung(conn, "ruecklage_bewegung", rid, wer, "geändert", body.get("grund"),
+                          {("art" if k == "art_id" else k): alt[k] for k in neu})
     return detail(conn, rid)
 
 

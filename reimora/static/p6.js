@@ -25,7 +25,8 @@ function monatsvorgangZeile(x) {
     h("a", { class: "booking-row-main", href: x.href },
       h("span", { class: "ic" }, icon("check")),
       h("span", { class: "booking-copy" }, h("strong", {}, x.titel), h("small", {}, x.unter),
-        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "openT") }, x.ueberfaellig ? "überfällig" : "offen"))),
+        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "openT") }, x.ueberfaellig ? "überfällig" : "offen"),
+        h("span", { class: "tag gelb" }, "zu bestätigen"))),   // W6: hinter der Zeile steht noch eine Bestätigung aus
     h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "Monatsvorgang")));
 }
 

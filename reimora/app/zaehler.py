@@ -12,16 +12,26 @@ def _text(v):
 
 
 def _holen(conn, tabelle, rid, name):
-    r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
+    if tabelle == "zaehler":    # Einheit als Text aus werteliste (A-106)
+        r = conn.execute("SELECT z.*, w.text AS einheit FROM zaehler z "
+                         "JOIN werteliste w ON w.id=z.einheit_id WHERE z.id=?", (rid,)).fetchone()
+    else:
+        r = conn.execute(f"SELECT * FROM {tabelle} WHERE id=?", (rid,)).fetchone()
     if not r:
         raise Fehler(f"{name} nicht gefunden")
     return r
 
 
+def _einheit_id(conn, einheit) -> int:
+    """Einheit (Text) → id; Vorgabe kWh, fehlt sie → erster Eintrag alphabetisch (A-106)."""
+    from . import wertelisten
+    return wertelisten.aus_text_oder_standard(conn, "zaehler_einheit", einheit if einheit not in (None, "") else "kWh")
+
+
 def zaehler_fuer_objekt(conn, oid) -> list[dict]:
     return [dict(r) for r in conn.execute(
-        "SELECT z.*, (SELECT COUNT(*) FROM zaehlerstand s WHERE s.zaehler_id=z.id) AS staende "
-        "FROM zaehler z WHERE objekt_id=? ORDER BY id", (oid,))]
+        "SELECT z.*, w.text AS einheit, (SELECT COUNT(*) FROM zaehlerstand s WHERE s.zaehler_id=z.id) AS staende "
+        "FROM zaehler z JOIN werteliste w ON w.id=z.einheit_id WHERE z.objekt_id=? ORDER BY z.id", (oid,))]
 
 
 def zaehler_anlegen(conn, body: dict, wer="App") -> dict:
@@ -33,13 +43,13 @@ def zaehler_anlegen(conn, body: dict, wer="App") -> dict:
     bez = _text(body.get("bezeichnung"))
     if not bez:
         raise Fehler("bezeichnung fehlt")
-    einheit = _text(body.get("einheit")) or "kWh"
+    einheit_id = _einheit_id(conn, _text(body.get("einheit")))
     nummer = _text(body.get("nummer"))
     roh = {k: body.get(k) for k in ("mietverhaeltnis_id", "datum", "wert", "stand_notiz")}
     hat_stand = any(v not in (None, "") for v in roh.values())
     with tx(conn):
-        cur = conn.execute("INSERT INTO zaehler(objekt_id,bezeichnung,nummer,einheit,notiz) VALUES (?,?,?,?,?)",
-                           (oid, bez, nummer, einheit, _text(body.get("notiz"))))
+        cur = conn.execute("INSERT INTO zaehler(objekt_id,bezeichnung,nummer,einheit_id,notiz) VALUES (?,?,?,?,?)",
+                           (oid, bez, nummer, einheit_id, _text(body.get("notiz"))))
         zid = cur.lastrowid
         log_aenderung(conn, "zaehler", zid, wer, "angelegt")
         if hat_stand:
@@ -71,7 +81,7 @@ def zaehler_aendern(conn, zid, body: dict, wer="App") -> dict:
     if "nummer" in body:
         neu["nummer"] = _text(body["nummer"])
     if "einheit" in body:
-        neu["einheit"] = _text(body["einheit"]) or "kWh"
+        neu["einheit_id"] = _einheit_id(conn, _text(body["einheit"]))
     if "notiz" in body:
         neu["notiz"] = _text(body["notiz"])
     neu = {k: v for k, v in neu.items() if alt[k] != v}
@@ -166,8 +176,8 @@ def _verbrauch(conn, s) -> float | None:
     return round(s["wert"] - v["wert"], 3)
 
 
-_SEL = ("SELECT s.*, z.bezeichnung AS zaehler, z.nummer AS nummer, z.einheit AS einheit FROM zaehlerstand s "
-"JOIN zaehler z ON z.id=s.zaehler_id ")
+_SEL = ("SELECT s.*, z.bezeichnung AS zaehler, z.nummer AS nummer, w.text AS einheit FROM zaehlerstand s "
+"JOIN zaehler z ON z.id=s.zaehler_id JOIN werteliste w ON w.id=z.einheit_id ")
 
 
 def stand_detail(conn, sid) -> dict:

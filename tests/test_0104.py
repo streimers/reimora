@@ -60,7 +60,7 @@ def test_n1_haken_weg_nach_teilzahlung_abgelehnt(c):
     assert "bereits gezahlt" in r2.json()["detail"]
     # unberührte Zeile bleibt erlaubt
     r3 = _bestaetigen(c, mv, periode, [{"sollstellung_id": pos["Stellplatz"]["id"], "haken": False, "grund": "entfällt"},
-                                       {"sollstellung_id": pos["Nebenkosten-VZ"]["id"], "betrag": "180,00"}])
+                                       {"sollstellung_id": pos["Nebenkosten"]["id"], "betrag": "180,00"}])
     assert r3.status_code == 200, r3.text
     assert _positionen(c, mv["id"], periode)["Stellplatz"]["soll_cent"] == 0
     # Soll 0 ist bereits 0 → Haken weg abgelehnt

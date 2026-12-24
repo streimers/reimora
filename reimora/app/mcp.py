@@ -169,8 +169,19 @@ TOOLS = [
     {"name": "vorgang_status_setzen", "description": "Status eines Tickets (Vorgangs) setzen: neu, in Arbeit, "
      "wartet auf Antwort, erledigt, geschlossen. Nur von Hand/auf Anweisung, nie automatisch. grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "status": STRING, "grund": STRING}, ("id", "status", "grund"))},
-    {"name": "faelligkeitstag_setzen", "description": "Standard-Fälligkeitstag der Miete (1–28) für neue Mietverhältnisse.",
-     "inputSchema": _schema({"faelligkeitstag": INTEGER}, ("faelligkeitstag",))},
+    {"name": "wertelisten", "description": "Alle pflegbaren Wertelisten mit je id, text, schluessel (nur Systemwerte), "
+     "gilt_fuer (nur Buchungskategorie) und verwendet-Zähler, alphabetisch: Kontakt-Rolle, Ticket-Kategorie, "
+     "Eintrag-Art, Vertragsart, Zähler-Einheit, Buchungskategorie, Rücklagenart.",
+     "inputSchema": _schema()},
+    {"name": "werteliste_neu", "description": "Wertelisten-Eintrag anlegen. Pflicht: liste, text (je Liste eindeutig, "
+     "max. 60 Zeichen); gilt_fuer (ausgabe|einnahme|beide) nur und Pflicht bei liste=zahlung_kategorie.",
+     "inputSchema": _schema({"liste": STRING, "text": STRING, "gilt_fuer": STRING}, ("liste", "text"))},
+    {"name": "werteliste_umbenennen", "description": "Wertelisten-Eintrag umbenennen — auch benutzte (die Anzeige ändert "
+     "sich überall, Speicherung ist die id). gilt_fuer (ausgabe|einnahme|beide) nur bei Buchungskategorie.",
+     "inputSchema": _schema({"id": INTEGER, "text": STRING, "gilt_fuer": STRING}, ("id", "text"))},
+    {"name": "werteliste_loeschen", "description": "Unbenutzten Wertelisten-Eintrag löschen. In Benutzung → Fehler "
+     "(erst Verwendung umstellen); der letzte Eintrag einer Liste bleibt.",
+     "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "mietverhaeltnis_detail", "description": "Ein Mietverhältnis mit Personen, Ereignissen (Chronik), Zählerständen (mit Verbrauch) und Tickets des Mieters laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "objekt_detail", "description": "Ein Objekt mit Mietverhältnissen, Ereignissen, Zählern, Verträgen und Tickets laden.",
@@ -252,7 +263,7 @@ TOOLS = [
      "Der Bestand (ruecklage_bestand_cent) steht in auswertung/uebersicht.",
      "inputSchema": _schema({"jahr": INTEGER})},
     {"name": "ruecklage_bewegung_neu", "description": "Bewegung der Erhaltungsrücklage erfassen. Pflicht: jahr, art "
-     "(Anfangsbestand|Zuführung|Entnahme|Zins|Korrektur), betrag (Text, z. B. \"-20,00\"; positiv = Zugang, negativ = Abgang, nie 0); "
+     "(Anfangsbestand|Einzahlung|Entnahme|Zins — pflegbare Werteliste), betrag (Text, z. B. \\\"-20,00\\\"; positiv = Zugang, negativ = Abgang, nie 0); "
      "datum (JJJJ-MM-TT) und notiz optional. Die laufenden Zuführungen aus dem Hausgeld kommen automatisch aus den Buchungen "
      "der Kategorie Erhaltungsrücklage — hier nur Ergänzungen von Hand.",
      "inputSchema": _schema({"jahr": INTEGER, "art": STRING, "betrag": STRING, "datum": STRING, "notiz": STRING},
@@ -296,8 +307,8 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "weg_einheit_loeschen", "description": "WEG-Einheit löschen (Grund Pflicht); ihre WEG-Sollstellungen werden mitgelöscht.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
-    {"name": "mieteingang_offen", "description": "Offene Mieteingang-Monate auflisten: je (Mietverhältnis, Periode) die vier "
-     "Soll-Zeilen (Miete, Stellplatz, Küche, Nebenkosten-VZ) mit Rest; künftige zählen nicht.",
+    {"name": "mieteingang_offen", "description": "Offene Mieteingang-Monate auflisten: je (Mietverhaeltnis, Periode) die vier "
+     "Soll-Zeilen (Miete, Stellplatz, Küche, Nebenkosten) mit Rest; künftige zählen nicht.",
      "inputSchema": _schema({"stand": STRING})},
     {"name": "mieteingang_monat", "description": "Monatsansicht Mieteingang laden (alle Soll-Zeilen der Periode).",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "periode": STRING, "stand": STRING},
@@ -381,7 +392,7 @@ def _dispatch(name, args, conn):
     if name == "uebersicht":
         return main.uebersicht(args.get("jahr"), conn)
     if name == "auswertung":
-        return main.auswertung_jahr(args["jahr"], conn)
+        return main.auswertung_jahr(args["jahr"], conn=conn)
     if name == "kontakte":
         return main.kontakte(conn)
     if name == "objekte":
@@ -528,8 +539,15 @@ def _schreiben(name, args, conn):
         _grund(args)
         r = vorgaenge.aendern(conn, args["id"], {"status": args["status"]}, wer=w, grund=args.get("grund"))
         return _ok(r, nummer=r["nummer"], status=r["status"])
-    if name == "faelligkeitstag_setzen":
-        return {"ok": True, "faelligkeitstag": stammdaten.faelligkeitstag_setzen(conn, args["faelligkeitstag"])}
+    if name in ("wertelisten", "werteliste_neu", "werteliste_umbenennen", "werteliste_loeschen"):
+        from . import wertelisten as wl
+        if name == "wertelisten":
+            return wl.alle(conn)
+        if name == "werteliste_neu":
+            return {**wl.neu(conn, args["liste"], args["text"], args.get("gilt_fuer"), wer=w), "ok": True}
+        if name == "werteliste_umbenennen":
+            return {**wl.umbenennen(conn, args["id"], args["text"], args.get("gilt_fuer"), wer=w), "ok": True}
+        return wl.loeschen(conn, args["id"], wer=w)
     return _schreiben_p5(name, args, conn)
 
 

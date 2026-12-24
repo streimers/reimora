@@ -7,7 +7,8 @@ from app import auswertung, core, db
 
 def _mv(conn, beginn="2026-11-01", ende=None, **kw):
     conn.execute("INSERT INTO objekt(bezeichnung) VALUES ('Whg 20')")
-    conn.execute("INSERT INTO kontakt(name,rolle) VALUES ('Mieter Test','Mieter')")
+    conn.execute("INSERT INTO kontakt(name,rolle_id) VALUES ('Mieter Test',"
+                 "(SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND schluessel='mieter'))")
     w = dict(objekt_id=1, mieter_kontakt_id=1, beginn=beginn, ende=ende, grundmiete_cent=120000,
              stellplatz_cent=5000, kueche_cent=7500, nebenkosten_vz_cent=18000, faellig_tag=3)
     w.update(kw)

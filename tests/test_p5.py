@@ -126,7 +126,7 @@ def test_jahresabrechnung_mit_anpassung_atomar(conn):
     a = conn.execute("SELECT * FROM mietanpassung WHERE id=?", (e["mietanpassung_id"],)).fetchone()
     assert (a["ab_monat"], a["grundmiete_cent"], a["stellplatz_cent"], a["nebenkosten_vz_cent"], a["grund"]) == ("2026-09", 120000, 5000, 21000, "NK 2025")
     assert "sollstellungen" in e
-    s = conn.execute("SELECT soll_cent FROM sollstellung WHERE mietverhaeltnis_id=? AND periode='2026-09' AND art='Nebenkosten-VZ'", (mv["id"],)).fetchone()
+    s = conn.execute("SELECT soll_cent FROM sollstellung WHERE mietverhaeltnis_id=? AND periode='2026-09' AND art='Nebenkosten'", (mv["id"],)).fetchone()
     assert s["soll_cent"] == 21000
     assert conn.execute("SELECT 1 FROM aenderung WHERE tabelle='mietverhaeltnis' AND aktion='mietanpassung'").fetchone()
 
@@ -486,14 +486,14 @@ def test_migration_6_auf_stand_5_mit_daten(tmp_path):
     tabellen = ["zahlung", "vorgang", "eintrag", "kontakt", "objekt", "mietverhaeltnis", "sollstellung", "mietanpassung", "aenderung"]
     vor = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen}
     assert c.execute("PRAGMA user_version").fetchone()[0] == 5
-    assert db.migrate(c) == 11 and db.migrate(c) == 11                  # idempotent
+    assert db.migrate(c) == 12 and db.migrate(c) == 12                  # idempotent
     assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen} == vor
     for t in ("ereignis", "zaehler", "zaehlerstand", "vertrag"):
         assert c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert not c.execute("SELECT 1 FROM suche WHERE typ='geist'").fetchone()                  # FTS neu aufgebaut
-    assert db.neueste_version() == 11 and db.NACH_MIGRATION[6] is db._nach_006
+    assert db.neueste_version() == 12 and db.NACH_MIGRATION[6] is db._nach_006
     with pytest.raises(sqlite3.IntegrityError):
         c.execute("INSERT INTO ereignis(art,datum) VALUES ('Einzug','2026-01-01')")
     with pytest.raises(sqlite3.IntegrityError):

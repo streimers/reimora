@@ -23,8 +23,8 @@ def _faellig(periode, tag):
 
 
 def _faellig_tag_weg(conn) -> int:
-    from . import stammdaten
-    return stammdaten.faelligkeitstag(conn)
+    from .stammdaten import FAELLIGKEIT_STANDARD      # 0.11.0 (W0): feste Vorbelegung, keine Einstellung mehr
+    return FAELLIGKEIT_STANDARD
 
 
 def _einheiten_dict(r):
@@ -388,6 +388,7 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                     "richtung": "Ausgabe", "kategorie": "Hausgeld", "steuerart": "Sofort", "betrag_cent": hg,
                     "verwendung": f"Hausgeld {bezeichnung} {monat}", "bezahlt": "ja", "datum_zahlung": datum,
                     "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle, "notiz": grund,
+                    "vorgangsbuchung": True,
                 }, wer=wer, heute=heute)
                 out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "art": "Hausgeld", "id": z1["id"], "betrag": z1["betrag"]})
             else:
@@ -398,7 +399,7 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                     "betrag_cent": -rl,        # negative Gegenzeile: mindert gesamt/sofort, nicht den WEG-Topf
                     "verwendung": f"(davon Erhaltungsrücklage) {bezeichnung} {monat}", "bezahlt": "ja",
                     "datum_zahlung": datum, "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle,
-                    "notiz": grund,
+                    "notiz": grund, "vorgangsbuchung": True,
                 }, wer=wer, heute=heute)
                 out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "art": "Erhaltungsrücklage", "id": z2["id"],
                                          "betrag": z2["betrag"]})

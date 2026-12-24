@@ -195,6 +195,9 @@ def excel_importieren(conn, path, wer="Import") -> dict:
                 res["ausgeblendet"] += 1
             if alt:
                 res["geaendert"] += 1
+            # A-106 (0.11.0): Kategorie als id aus der Werteliste (Textspalte gibt es nicht mehr)
+            from . import wertelisten
+            rec["kategorie_id"] = wertelisten.id_aus_text(conn, "zahlung_kategorie", rec.pop("kategorie"))
             cols = ",".join(rec)
             cur = conn.execute(f"INSERT INTO zahlung({cols},herkunft,kostenwirksam) VALUES ({','.join('?' * len(rec))},'Import',1)",
                                tuple(rec.values()))

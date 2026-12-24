@@ -161,6 +161,18 @@ input.breit,textarea { width:100%; }
 .sub a.active { font-weight:600; }
 .sub a.active:before { left:-16px; top:9px; bottom:9px; width:3px; }
 .sideFoot { padding:14px; border-top:1px solid var(--sidebar-line); margin-top:auto; }
+/* W0: Admin als Akkordeon im Footer — Unterseiten Betrieb/Einstellungen (wie „Daten“) */
+.sideFoot .navRow { position:relative; margin-bottom:2px; }
+.sideFoot .navRow>a { display:flex; align-items:center; gap:14px; min-height:48px; padding:0 14px; border-radius:10px; font-size:15px; font-weight:600; color:var(--sidebar-muted); position:relative; text-decoration:none; }
+.sideFoot .navRow>a svg { width:24px; height:24px; flex:0 0 24px; opacity:.9; }
+.sideFoot .navRow>a:hover { background:rgba(255,255,255,.06); color:var(--sidebar-text); }
+.sideFoot .navRow>a.active { background:rgba(207,140,51,.14); color:var(--sidebar-text); }
+.sideFoot .navRow>a.active:before { content:""; position:absolute; left:-14px; top:10px; bottom:10px; width:4px; border-radius:99px; background:var(--accent); }
+.sideFoot .navRow>a.active svg { color:var(--accent); }
+.sideFoot .navRow>a { padding-right:58px!important; }
+.admin-gruppe { margin:14px 0 18px; }
+.admin-gruppe h3 { margin:12px 0 8px; font-size:16px; }
+.admin-gruppe .liste { margin-bottom:10px; }
 .themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
 .themeSwitch>span { display:flex; align-items:center; gap:14px; }
 .themeSwitch>span>svg { width:24px; height:24px; flex:0 0 24px; opacity:.9; }
@@ -292,7 +304,8 @@ body.dialog-open { overflow:hidden; }
 body.panel-offen .fab { display:none; }
 @media(max-width:880px) {
   .titleRow { align-items:stretch; flex-direction:column; gap:12px; }
-  .title-action { width:100%; margin:0; }
+  /* W8: die schwarzen „… erfassen“-Knöpfe entfallen mobil — der FAB macht dasselbe (Desktop unverändert) */
+  .title-action { display:none; }
   .open-numbers { margin-bottom:16px; }
   .number-cell { padding:12px 9px; }
   .number-label { gap:5px; font-size:12px; letter-spacing:.04em; }
@@ -328,7 +341,11 @@ body.panel-offen .fab { display:none; }
   .mHead .logoMark { width:28px; height:30px; flex-basis:28px; }
   .mHead>b { font-size:18px; line-height:1; letter-spacing:-.03em; }
   .mHead>b span { color:var(--accent); }
-  .mobileTheme { margin-left:auto; width:44px; height:44px; border-radius:50%; display:grid; place-items:center; background:var(--dark-2); color:var(--accent); padding:0; }
+  /* W9: mobil Lupe (Suche) und Zahnrad (Admin/Einstellungen) im Kopf — Lupe schubst die Gruppe nach rechts */
+  .mKopf { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; background:var(--dark-2); color:var(--accent); padding:0; text-decoration:none; }
+  .mKopf svg { width:19px; height:19px; }
+  .mKopf-suche { margin-left:auto; }
+  .mobileTheme { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; background:var(--dark-2); color:var(--accent); padding:0; }
   .mobileTheme svg { width:19px; height:19px; }
   .mobileTheme svg:last-child { display:none; }
   html[data-theme="dark"] .mobileTheme svg:first-child { display:none; }
@@ -353,4 +370,7 @@ body.panel-offen .fab { display:none; }
   .item { gap:2px 8px; padding-left:10px; padding-right:10px; }
   .tabbar a { font-size:10px; gap:2px; }
   .tabbar a svg { width:22px; height:22px; }
+  /* W8-Zusatz: große Beträge dürfen umbrechen, statt an den Kachelrand zu stoßen (390-px-Sichtprüfung) */
+  .number-cell>strong { font-size:15px; white-space:normal; overflow-wrap:anywhere; }
+  .number-cell { align-self:stretch; }
 }

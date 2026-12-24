@@ -79,13 +79,15 @@ def test_personen_verwalten(c):
 
 
 def test_faelligkeit_1_standard_und_einstellung(c):
-    assert c.get("/api/einstellungen/faelligkeitstag").json() == {"faelligkeitstag": 1}
+    """W0 (0.11.0): „Miete fällig am“ ist keine Einstellung mehr — der Endpunkt entfällt; Vorbelegung
+    neuer Mietverhältnisse ist fest 1, der Tag steht am Mietverhaeltnis (faellig_tag 1–28)."""
+    assert c.get("/api/einstellungen/faelligkeitstag").status_code == 404
     _, _, mv = basis(c)
     assert mv["faellig_tag"] == 1
     a = c.get(f"/api/mietverhaeltnisse/{mv['id']}/abgleich?stand=2026-12-10").json()
     assert {z["faellig"] for z in a["zeilen"] if z["periode"] == "2026-12"} == {"2026-12-01"}
-    assert c.put("/api/einstellungen/faelligkeitstag", json={"faelligkeitstag": 5}).json()["faelligkeitstag"] == 5
-    assert c.put("/api/einstellungen/faelligkeitstag", json={"faelligkeitstag": 31}).status_code == 422
+    assert c.put(f"/api/mietverhaeltnisse/{mv['id']}", json={"faellig_tag": 5, "grund": "Monatsmitte"}).json()["faellig_tag"] == 5
+    assert c.put(f"/api/mietverhaeltnisse/{mv['id']}", json={"faellig_tag": 31, "grund": "x"}).status_code == 422
 
 
 def test_rueckstandswarnung_ab_monatsmitte(c):
@@ -196,6 +198,6 @@ def test_beleg_und_neue_endpunkte_brauchen_login(data_dir):
     auth.reset_limiter()
     with TestClient(app, base_url="http://testserver") as cl:
         for m, u in (("post", "/api/mieteingaenge"), ("post", "/api/ausgaben"), ("get", "/api/mietverhaeltnisse/1"),
-                     ("put", "/api/sollstellungen/1"), ("put", "/api/einstellungen/faelligkeitstag"),
+                     ("put", "/api/sollstellungen/1"), ("get", "/api/wertelisten"),
                      ("post", "/api/zahlungen/1/beleg"), ("post", "/api/mietverhaeltnisse/1/personen")):
             assert getattr(cl, m)(u).status_code == 401, u

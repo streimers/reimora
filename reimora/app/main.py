@@ -163,7 +163,7 @@ def objekt_aendern(oid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 @api.get("/kontakte")
 def kontakte(conn=Depends(get_conn)):
-    return [dict(r) for r in conn.execute("SELECT * FROM kontakt WHERE ausgeblendet=0 ORDER BY name")]
+    return [dict(r) for r in conn.execute(stammdaten.KONTAKT_SEL + " WHERE k.ausgeblendet=0 ORDER BY k.name")]
 
 
 @api.post("/kontakte")
@@ -224,14 +224,44 @@ def soll_aendern(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
                                   differenz=body.get("differenz"))
 
 
-@api.get("/einstellungen/faelligkeitstag")
-def faelligkeit_lesen(conn=Depends(get_conn)):
-    return {"faelligkeitstag": stammdaten.faelligkeitstag(conn)}
+# W0 (0.11.0): „Miete fällig am“ entfällt — GET/PUT /api/einstellungen/faelligkeitstag sind entfernt;
+# Vorbelegung neuer Mietverhaeltnisse ist stammdaten.FAELLIGKEIT_STANDARD (= 1), der Tag steht am
+# Mietverhaeltnis (faellig_tag 1–28). Migration 012 löscht die alte Einstellung.
+
+@api.get("/einstellungen/auswertung")
+def auswertung_anzeige_lesen(conn=Depends(get_conn)):
+    """W2 (A-102): Auswahl der zwei Jahreswert-Blöcke; fehlt/leer = Standard (alles wie heute)."""
+    return auswertung.anzeige_lesen(conn)
 
 
-@api.put("/einstellungen/faelligkeitstag")
-def faelligkeit_setzen(body: dict = Body(...), conn=Depends(get_conn)):
-    return {"faelligkeitstag": stammdaten.faelligkeitstag_setzen(conn, body.get("faelligkeitstag"))}
+@api.put("/einstellungen/auswertung")
+def auswertung_anzeige_setzen(body: dict = Body(...), conn=Depends(get_conn)):
+    return auswertung.anzeige_setzen(conn, body.get("auswahl"))
+
+
+# --- Wertelisten pflegbar (A-106/U-17, 0.11.0): sieben Listen, Pflege über Admin und MCP
+@api.get("/wertelisten")
+def wertelisten_lesen(conn=Depends(get_conn)):
+    from . import wertelisten as wl
+    return {"listen": wl.LABELS, **wl.alle(conn)}
+
+
+@api.post("/wertelisten")
+def werteliste_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    from . import wertelisten as wl
+    return wl.neu(conn, body.get("liste"), body.get("text"), body.get("gilt_fuer"))
+
+
+@api.put("/wertelisten/{wid}")
+def werteliste_aendern(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    from . import wertelisten as wl
+    return wl.umbenennen(conn, wid, body.get("text"), body.get("gilt_fuer"))
+
+
+@api.delete("/wertelisten/{wid}")
+def werteliste_loeschen(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    from . import wertelisten as wl
+    return wl.loeschen(conn, wid)
 
 
 # --- Monatsvorgang Mieteingang (B2): offene Monate, Monatsansicht, Bestätigen
@@ -350,9 +380,9 @@ def mv_abgleich(mid: int, stand: str | None = None, conn=Depends(get_conn)):
 @api.get("/zahlungen")
 def zahlungen(jahr: int | None = None, kategorie: str | None = None, steuerart: str | None = None,
               richtung: str | None = None, bezahlt: str | None = None, ausgeblendet: bool = False,
-              limit: int = 500, offset: int = 0, conn=Depends(get_conn)):
+              weg_topf: bool | None = None, limit: int = 500, offset: int = 0, conn=Depends(get_conn)):
     return core.zahlungen_liste(conn, jahr, kategorie, steuerart, richtung, bezahlt, ausgeblendet,
-                                min(limit, 2000), offset)
+                                min(limit, 2000), offset, weg_topf=1 if weg_topf else None)
 
 
 @api.post("/zahlungen")
@@ -424,8 +454,14 @@ def zahlung_zuordnen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 # --- Auswertung / Übersicht / Suche
 @api.get("/auswertung/{jahr}")
-def auswertung_jahr(jahr: int, conn=Depends(get_conn)):
-    return auswertung.jahreswerte(conn, jahr)
+def auswertung_jahr(jahr: int, kategorien: str | None = None, von: str | None = None, bis: str | None = None,
+                    conn=Depends(get_conn)):
+    """Jahreswerte unverändert; `filter` (W2, „Selbst filtern“) nur wenn Filterparameter gesetzt sind."""
+    w = auswertung.jahreswerte(conn, jahr)
+    kat = [k.strip() for k in (kategorien or "").split(",") if k.strip()]
+    if kat or von or bis:
+        w["filter"] = auswertung.filter_werte(conn, jahr, kat or None, von, bis)
+    return w
 
 
 @api.get("/uebersicht")
@@ -698,8 +734,13 @@ def vorgaenge_liste(status: str | None = None, kategorie: str | None = None, kon
 
 @api.get("/vorgaenge/optionen")
 def vorgaenge_optionen(conn=Depends(get_conn)):
-    return {"status": list(vorgaenge.STATUS), "kategorien": list(vorgaenge.KATEGORIEN),
-            "arten": list(vorgaenge.ARTEN), "richtungen": list(vorgaenge.RICHTUNGEN),
+    """Kategorien (Tickets) und Arten (Einträge) aus den pflegbaren Wertelisten, alphabetisch (A-106)."""
+    from . import wertelisten as wl
+    alle = wl.alle(conn)
+    return {"status": list(vorgaenge.STATUS),
+            "kategorien": [x["text"] for x in alle["vorgang_kategorie"]],
+            "arten": [x["text"] for x in alle["eintrag_art"]],
+            "richtungen": list(vorgaenge.RICHTUNGEN),
             "tags": vorgaenge.tags_alle(conn)}
 
 

@@ -89,9 +89,11 @@ def beleg_setzen(conn, zid, dokument_id, wer="App"):
 def vorschlaege(conn, limit=300) -> dict:
     """Auswahl aus bestehenden (aktiven, nicht stornierten) Buchungen: Verwendungen, Empfänger, Kategorien, Steuerarten,
     Vorlagen je Verwendung und die zuletzt gebuchte Ausgabe/Einnahme (zum Vorbelegen; Datum und Betrag ändert Sören)."""
-    basis = "FROM zahlung WHERE status='aktiv' AND storno_von_id IS NULL AND storniert_durch_id IS NULL"
-    neueste = " ORDER BY COALESCE(datum_zahlung, datum_rechnung, '') DESC, id DESC"
-    zeilen = conn.execute("SELECT id, verwendung, empfaenger, kategorie, steuerart, richtung, betrag_cent " + basis + neueste).fetchall()
+    basis = ("FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id "
+             "WHERE z.status='aktiv' AND z.storno_von_id IS NULL AND z.storniert_durch_id IS NULL")
+    neueste = " ORDER BY COALESCE(z.datum_zahlung, z.datum_rechnung, '') DESC, z.id DESC"
+    zeilen = conn.execute("SELECT z.id, z.verwendung, z.empfaenger, wk.text AS kategorie, z.steuerart, "
+                          "z.richtung, z.betrag_cent " + basis + neueste).fetchall()
     verwendungen, vorlagen, empf = [], {}, {}
     for r in zeilen:
         v = (r["verwendung"] or "").strip()
@@ -104,11 +106,19 @@ def vorschlaege(conn, limit=300) -> dict:
             empf[e] = empf.get(e, 0) + 1
     empfaenger = [e for e, _ in sorted(empf.items(), key=lambda t: (-t[1], t[0].lower()))][:limit]
 
-    def letzte(richtung, extra=""):
-        r = conn.execute("SELECT verwendung, kategorie, steuerart, empfaenger, richtung, betrag_cent " + basis
-                         + " AND richtung=?" + extra + neueste + " LIMIT 1", (richtung,)).fetchone()
+    def letzte(richtung, extra="", extra_par=()):
+        r = conn.execute("SELECT z.verwendung, wk.text AS kategorie, z.steuerart, z.empfaenger, z.richtung, "
+                         "z.betrag_cent " + basis + " AND z.richtung=?" + extra + neueste + " LIMIT 1",
+                         (richtung, *extra_par)).fetchone()
         return ({**{k: r[k] for k in ("verwendung", "kategorie", "steuerart", "empfaenger", "richtung")},
                  "betrag": core.fmt_cent(r["betrag_cent"])} if r else None)
+
+    from . import wertelisten
+    miete = wertelisten.schluessel_text(conn, "zahlung_kategorie", "miete")
+    # „letzte Einnahme ohne Miete“: Miete hat ihr eigenes Formular (Schlüssel miete, ggf. umbenannt)
+    letzte_einnahme = letzte("Einnahme", " AND wk.text<>?", (miete,)) if miete else letzte("Einnahme")
     return {"verwendungen": verwendungen, "empfaenger": empfaenger, "vorlagen": vorlagen,
-            "kategorien": list(core.KATEGORIEN), "steuerarten": list(core.STEUERARTEN),
-            "letzte": letzte("Ausgabe"), "letzte_einnahme": letzte("Einnahme", " AND kategorie<>'Miete'")}
+            "kategorien_ausgabe": wertelisten.kategorien_fuer_richtung(conn, "Ausgabe"),
+            "kategorien_einnahme": wertelisten.kategorien_fuer_richtung(conn, "Einnahme"),
+            "miete_kategorie": miete, "steuerarten": list(core.STEUERARTEN),
+            "letzte": letzte("Ausgabe"), "letzte_einnahme": letzte_einnahme}

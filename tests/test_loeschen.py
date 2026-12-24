@@ -38,8 +38,9 @@ def test_kontakt_loeschen_kaskadiert_mietverhaeltnis_und_verlauf(conn):
                                     "datum_zahlung": "2026-01-03", "bezahlt": "ja", "mietverhaeltnis_id": mv["id"]})
     storno = core.storno(conn, z["id"], "falsch gebucht")
     v = vorgaenge.anlegen(conn, {"titel": "Heizung", "kontakt_id": k["id"]})
-    vert = conn.execute("INSERT INTO vertrag(objekt_id,art,bezeichnung,partner_kontakt_id) VALUES (?,?,?,?)",
-                        (o["id"], "Energie", "Strom", k["id"])).lastrowid
+    vert = conn.execute("INSERT INTO vertrag(objekt_id,art_id,bezeichnung,partner_kontakt_id) "
+                        "SELECT ?, (SELECT id FROM werteliste WHERE liste='vertrag_art' AND text='Energie'), ?, ?",
+                        (o["id"], "Strom", k["id"])).lastrowid
     r = loeschen.loeschen(conn, "kontakt", k["id"], "Doppelt angelegt")
     assert r["ok"] and r["geloescht"]["mietverhaeltnis"] == 1 and r["geloescht"]["zahlung"] == 2    # Storno-Paar mit
     assert r["geloescht"]["zuordnung"] >= 1 and r["geloescht"]["sollstellung"] >= 6
@@ -183,7 +184,7 @@ def test_migration_008_auf_daten(tmp_path, monkeypatch):
     c.execute("INSERT INTO mietverhaeltnis(id,objekt_id,mieter_kontakt_id,beginn) VALUES (9,5,7,'2026-01-01')")
     c.execute("INSERT INTO zahlung(id,jahr,verwendung,betrag_cent,richtung,mietverhaeltnis_id) VALUES (11,2026,'Miete',1000,'Einnahme',9)")
     c.execute("INSERT INTO zaehler(id,objekt_id,bezeichnung,nummer) VALUES (3,5,'Strom','N-1')")
-    assert db.migrate(c) == 11
+    assert db.migrate(c) == 12
     assert [r[0] for r in c.execute("SELECT id FROM zahlung")] == [11]
     assert c.execute("SELECT mietverhaeltnis_id FROM zahlung").fetchone()[0] == 9
     assert c.execute("SELECT nummer FROM zaehler WHERE id=3").fetchone()[0] == "N-1"

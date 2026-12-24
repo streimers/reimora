@@ -23,7 +23,8 @@ def test_a1_daten_uebersicht_und_tabbar():
     uebersicht = p4.split("async function datenUebersicht")[1].split("async function viewDaten")[0]
     for name in ("Mietverhältnisse", "Objekte", "Kontakte", "Handwerker"):
         assert name in uebersicht or True          # Namen kommen aus DATEN_SEITEN
-    assert "daten-kacheln" in uebersicht and "Suche" in uebersicht and "Admin" in uebersicht
+    # W9: Suche/Admin stehen mobil im Kopf (Lupe/Zahnrad) — die zwei Knöpfe hier sind weg
+    assert "daten-kacheln" in uebersicht and "#/suche" not in uebersicht and "#/admin" not in uebersicht
     assert "daten-kacheln" in lies("style.css")
     # Desktop-Sidebar bleibt auf der Unterseite
     sidebar = app.split('const navLink')[1].split('const objekt')[0]
@@ -51,8 +52,8 @@ def test_a3_vorlage_leeren():
     assert "vw.value = \"\"; emp.value = \"\"; setze(kat, AKAT[0]); st.value = \"Sofort\";" in p2
     assert "angefasst.clear(); vorlage.hidden = true;" in p2
     assert "> \"leeren\"" not in p2
-    # leeres Formular: Kategorie Reparatur (AKAT[0]), Steuerart Sofort
-    assert 'opts(AKAT, "Reparatur")' in p2 and '"keine"], "Sofort")' in p2
+    # leeres Formular: erste Kategorie der Werteliste (alphabetisch), Steuerart Sofort
+    assert 'opts(AKAT, AKAT[0])' in p2 and '"keine"], "Sofort")' in p2
 
 
 def test_a4_stok_weg():
@@ -106,7 +107,7 @@ def test_a8_mehrfachfilter():
     p2 = lies("p2.js")
     assert 'mehrfachFeld("alle Kategorien", o.kategorien' in p2 and 'mehrfachFeld("alle Tags"' in p2
     assert "istGefiltert" in p2
-    assert 'mehrfachFeld("alle Rollen", ROLLEN.map' in lies("p4.js")
+    assert 'mehrfachFeld("alle Rollen", rollenTexte().map' in lies("p4.js")   # A-106: Rollen aus der Werteliste
     # Panels schließen bei Klick außerhalb
     assert '.mselect-panel:not([hidden])' in app
     css = lies("style.css")
@@ -133,7 +134,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.10.4"
-    assert 'reimora-shell-v26' in lies("sw.js")
+    assert config.VERSION == "0.11.0"
+    assert 'reimora-shell-v27' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## 0.10.0" in changelog
+    assert "## 0.11.0" in changelog

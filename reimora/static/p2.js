@@ -134,7 +134,11 @@ async function viewTickets() {
     qf.addEventListener("input", () => { clearTimeout(timer); nr++; timer = setTimeout(suche, 300); });   // nr++ sofort: laufende Antworten werden schon beim Tippen verworfen
     // Ein Einstieg: Titel-Aktion „Ticket erfassen“ (?neu=1); ohne Tickets und ohne Suche öffnet das Formular von selbst
     const zeigeForm = neu || (!liste.length && !suchtext && !alle);
-    const panel = zeigeForm ? h("section", { class: "neu-panel" }, h("div", { class: "listHead" }, h("h2", {}, "Neues Ticket"), neu ? h("a", { class: "btn sek", href: "#/tickets" + (params().size ? "?" + params() : "") }, "Abbrechen") : null), ticketForm(o, kontakte, q.get("kontakt_id") || "")) : null;
+    const tform = ticketForm(o, kontakte, q.get("kontakt_id") || "");
+    // W3 (A-107): Abbrechen fragt nach, wenn Felder geändert wurden (leeres Formular schließt sofort)
+    const abbruchZiel = "#/tickets" + (params().size ? "?" + params() : "");
+    const panel = zeigeForm ? h("section", { class: "neu-panel" }, h("div", { class: "listHead" }, h("h2", {}, "Neues Ticket"),
+      neu ? abbrechenLink(tform, formSchnappschuss(tform), abbruchZiel) : null), tform) : null;
     box.replaceChildren(
       panel,
       h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); suche(); } }, qf, h("button", { type: "submit", class: "sek" }, icon("suche"), "Suchen")),
@@ -150,20 +154,23 @@ async function viewTickets() {
   });
 }
 
-// Eintrag bearbeiten (U-23/A7): Datum, Zeit, Art, Richtung, Text; Grund Pflicht (landet im Verlauf)
+// Eintrag bearbeiten (U-23/A7): Datum, Zeit, Art, Richtung, Text; Grund Pflicht (landet im Verlauf).
+// W3 (A-107): Abbrechen fragt nach, wenn sich ein Feld geändert hat.
 function eintragBearbeiten(e, o, neuladen) {
   const msg = h("div");
   const art = h("select", {}, opts(o.arten, e.art)), richt = h("select", {}, opts([["", "–"], ["ein", "eingehend"], ["aus", "ausgehend"]], e.richtung || ""));
   const datum = h("input", { type: "date", required: true, value: e.datum }), zeit = h("input", { type: "time", value: (e.zeit || "").slice(0, 5) });
   const text = h("textarea", { rows: 3 }, e.text || "");
   const grund = h("input", { placeholder: "Grund der Änderung", required: true });
-  return h("form", { class: "grid", onsubmit: async (ev) => {
+  const form = h("form", { class: "grid", onsubmit: async (ev) => {
     ev.preventDefault();
     try { await api("/eintraege/" + e.id, { method: "PUT", json: { datum: datum.value, zeit: zeit.value, art: art.value, richtung: richt.value, text: text.value, grund: grund.value } }); neuladen(); }
     catch (err) { meldung(msg, err.message); }
   } }, h("div", { class: "voll" }, h("strong", {}, "Eintrag ändern")), fld("Datum", datum), fld("Zeit", zeit), fld("Art", art), fld("Richtung", richt),
     fld("Text", text, "voll"), fld("Grund (Änderungsverlauf)", grund, "voll"),
-    h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ", h("button", { type: "button", class: "sek", onclick: neuladen }, "Abbrechen")), msg);
+    h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+      abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);
+  return form;
 }
 
 async function viewTicket(id) {
@@ -253,17 +260,19 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
     const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
     const dr = h("input", { type: "date", value: lokalHeute() }), bez = h("select", {}, opts(["ja", "nein"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
-    const AKAT = ["Reparatur", "Hausgeld", "Versicherung", "Vermietungskosten", "Erwerbsnebenkosten", "Zinsen", "Tilgung", "Kaufpreis", "Küche", "Erhaltungsrücklage", "Vorschuss WEG", "Sonstiges"];
-    const kat = h("select", {}, opts(AKAT, "Reparatur"));
+    // A-106 (0.11.0): Kategorien aus der Werteliste — Ausgabe zeigt ausgabe+beide, Einnahme einnahme+beide
+    const AKAT = vs.kategorien_ausgabe.length ? vs.kategorien_ausgabe : ["Sonstiges"];
+    const kat = h("select", {}, opts(AKAT, AKAT[0]));
     const st = h("select", {}, opts(["Sofort", "AfA Wohnung", "AfA Küche", "Finanzierung", "keine"], "Sofort"));   // U-26/A4: Dropdown gilt, kein Bestätigungshäkchen
     // WEG-Topf: Sören markiert selbst (kein Automatismus); Vorschuss WEG ist Zufluss und braucht keine Markierung
     const wegTopf = h("input", { type: "checkbox" });
     const wegZeile = h("label", { class: "voll check" }, wegTopf, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)");
     const vorschussHinweis = h("div", { class: "hinweis voll", hidden: true }, "Vorschuss WEG: Zufluss an die WEG, steuerlich „keine“ und in keiner Kostensumme. Die Rückzahlung buchen Sie als „Andere Einnahme“ mit derselben Kategorie.");
+    const vorschussText = katTextFuer("vorschuss_weg") || "Vorschuss WEG";   // umbenannt? Text kommt aus der Werteliste
     const katPruefen = () => {
-      const v = kat.value === "Vorschuss WEG";
+      const v = kat.value === vorschussText;
       vorschussHinweis.hidden = !v; wegZeile.hidden = v;
-      if (v) { wegTopf.checked = false; st.value = "keine"; } else if (st.value === "keine" && kat.dataset.vorher === "Vorschuss WEG") st.value = "Sofort";
+      if (v) { wegTopf.checked = false; st.value = "keine"; } else if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
       kat.dataset.vorher = kat.value;
     };
     kat.addEventListener("change", katPruefen);
@@ -301,7 +310,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       try {
         const body = { verwendung: vw.value, betrag: ab.value, datum_rechnung: dr.value, bezahlt: bez.value, datum_zahlung: dz.value, faellig: fa.value,
           kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value };
-        if (wegTopf.checked && kat.value !== "Vorschuss WEG") body.weg_topf = true;
+        if (wegTopf.checked && kat.value !== vorschussText) body.weg_topf = true;
         if (vg.value) body.vorgang_id = +vg.value;
         const z = await api("/ausgaben", { json: body });
         if (beleg.files[0]) { const fd = new FormData(); fd.append("datei", beleg.files[0]); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
@@ -316,9 +325,11 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
 
     // --- andere Einnahme (z. B. Darlehensrückfluss)
     const ev = h("input", { required: true, placeholder: "Verwendung", list: "vwlist" }), eb = h("input", { inputmode: "decimal", required: true }), ed = h("input", { type: "date", value: lokalHeute(), required: true });
-    const ekat = h("select", {}, opts(KAT.filter((k) => k !== "Miete"), "Sonstiges")), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en = h("input", { placeholder: "optional" });
+    // „Andere Einnahme“ ohne Miete (Miete hat ihr eigenes Formular); Texte aus der Werteliste
+    const EKAT = vs.kategorien_einnahme.filter((k) => k !== vs.miete_kategorie);
+    const ekat = h("select", {}, opts(EKAT.length ? EKAT : vs.kategorien_einnahme, EKAT[0] || vs.kategorien_einnahme[0])), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en = h("input", { placeholder: "optional" });
     const ehinweis = h("div", { class: "hinweis voll", hidden: true }, "Rückzahlung des Vorschusses WEG: wird nicht als Minderung markiert, der Topf sinkt um den Betrag.");
-    ekat.addEventListener("change", () => { ehinweis.hidden = ekat.value !== "Vorschuss WEG"; });
+    ekat.addEventListener("change", () => { ehinweis.hidden = ekat.value !== vorschussText; });
     const eform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
