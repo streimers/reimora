@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2 — Kleinigkeiten (D-21, D-22)
+- Sidebar unten: „Darstellung“ an die Navigationszeilen angeglichen (15 px Schrift, 48 px hoch, Abstand 14 px, Icon 24 px) — „Darstellung“, „Suche“, „Admin“ stehen gleich hoch mit gleicher Icon-Spalte.
+- Auswertungen: Jahresauswahl ohne kleines „Steuerjahr“-Label (Select mit `aria-label="Steuerjahr"` wie auf Buchungen); nicht mehr gebrauchte CSS-Regel entfernt.
+- Service-Worker-Cache `reimora-shell-v16`; Backend, MCP und Berechnungen unverändert.
+
 ## 0.8.1 — UI-Fixpaket aus dem Funktionstest 0.8.0
 - **Theme (hoch):** Das Boot-Skript stand inline in `index.html` und wurde von der CSP (`script-src 'self'`) blockiert — Theme blieb immer hell, `prefers-color-scheme` und die gespeicherte Wahl griffen nie. Jetzt `/theme.js`, synchron im `<head>` (kein Aufblitzen), CSP unverändert. Alle Inline-`style`-Attribute (von `style-src 'self'` ohnehin geblockt) sind Klassen in `style.css`.
 - Version: `/api/health`, `config.yaml`, Changelog einheitlich 0.8.1; Service-Worker-Cache `reimora-shell-v14` (+ `/theme.js` in der Shell).
