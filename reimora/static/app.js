@@ -251,12 +251,12 @@ async function viewAuswertungen() {
     const [w, offeneZahlungen] = await Promise.all([api("/auswertung/" + jahr), api(`/zahlungen?jahr=${jahr}&bezahlt=nein`)]);
     const offen = offeneZahlungen.filter(istOffen);
     const msg = h("div");
-    const sel = h("select", { onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
+    const sel = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: j === jahr }, j)));
     const werte = [["Gesamtkosten", w.anzeige.gesamt], ["AfA Basis (inkl. offener Raten)", w.anzeige.afa_wohnung_leitwert], ["davon bezahlt", w.anzeige.afa_wohnung_davon_bezahlt],
       ["AfA Küche (inkl. offener Raten)", w.anzeige.afa_kueche_leitwert], ["Finanzierung", w.anzeige.finanzierung], ["Sofort", w.anzeige.sofort], ["Zinsen", w.anzeige.zinsen],
       ["Kredit Rest", w.anzeige.kredit_rest], ["Eigenkapital", w.anzeige.eigenkapital], ["Tilgung", w.anzeige.tilgung], ["Rücklage", w.anzeige.ruecklage]];
-    box.replaceChildren(h("div", { class: "year-picker" }, h("label", {}, "Steuerjahr", sel)),
+    box.replaceChildren(h("div", { class: "year-picker" }, sel),
       zahlenReihe(
         zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`, "bezahlt"),
         zahlenZelle("Offen", w.anzeige.offen + " €", `im Steuerjahr ${jahr}`, "open", w.offen_cent > 0, offenLink(jahr)),

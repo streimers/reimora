@@ -152,9 +152,9 @@ input.breit,textarea { width:100%; }
 .subToggle[aria-expanded="true"] svg { transform:rotate(180deg); }
 .sub { margin:0 0 6px; }
 .sideFoot { padding:14px; border-top:1px solid var(--sidebar-line); margin-top:auto; }
-.themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:13px; font-weight:600; margin-bottom:4px; background:transparent; }
-.themeSwitch>span { display:flex; align-items:center; gap:10px; }
-.themeSwitch svg { width:19px; height:19px; }
+.themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
+.themeSwitch>span { display:flex; align-items:center; gap:14px; }
+.themeSwitch>span>svg { width:24px; height:24px; flex:0 0 24px; opacity:.9; }
 .themePill { width:58px; height:30px; border-radius:99px; background:var(--sidebar-2); border:1px solid var(--sidebar-line); display:flex; align-items:center; padding:3px; gap:2px; }
 .themePill i { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:var(--sidebar-muted); font-style:normal; }
 .themePill i svg { width:15px; height:15px; }
@@ -257,7 +257,6 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .search-form input { width:100%; }
 .search-form button { min-width:112px; }
 .year-picker { display:flex; align-items:center; gap:10px; margin:0 0 12px; }
-.year-picker label { display:flex; align-items:center; gap:8px; color:var(--mut); font-size:13px; }
 .year-values-section { margin:20px 0 22px; }
 .year-values { display:grid; grid-template-columns:minmax(0,1fr) auto; margin:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--card); }
 .year-values dt,.year-values dd { margin:0; padding:11px 16px; border-top:1px solid var(--line-2); }
