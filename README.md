@@ -10,6 +10,8 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.9.0:** WEG-Topf (Markierung „mindert WEG-Topf“ an Ausgaben, Zufluss aus Hausgeld und Vorschuss), Kategorie Vorschuss WEG (nie kostenwirksam), Erhaltungsrücklage als geführter Bestand mit manuellen Bewegungen, MCP mit 65 Werkzeugen. Migration 009. Details: `CHANGELOG.md`.
+
 **0.6.1:** MCP `initialize` beantwortet eine andere angebotene Protokollversion mit der eigenen (`2025-06-18`) statt abzulehnen — Hermes kann den Reimora-MCP-Server damit als regulären MCP-Server einbinden.
 
 **0.6.0 (P5):** Ereignisse (Chronik am Mietverhältnis/Objekt, Jahresabrechnung mit direkter Mietanpassung), Zähler/Zählerstände, Verträge als Info-Liste, Chronik in den Detailseiten, Suche und Vollexport erweitert, MCP mit 53 Werkzeugen. Migration 006. Details: `docs/NOTES-P5.md`.

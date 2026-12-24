@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, ruecklage, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -433,6 +433,27 @@ def ereignis_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
 @api.delete("/ereignisse/{eid}")
 def ereignis_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return ereignisse.loeschen(conn, eid, body.get("grund"))
+
+
+# --- Erhaltungsrücklage: manuelle Bewegungen (Bestand rechnet auswertung.py live)
+@api.get("/ruecklage")
+def ruecklage_liste(jahr: int | None = None, conn=Depends(get_conn)):
+    return ruecklage.liste(conn, jahr)
+
+
+@api.post("/ruecklage")
+def ruecklage_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return ruecklage.anlegen(conn, body)
+
+
+@api.put("/ruecklage/{rid}")
+def ruecklage_aendern(rid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return ruecklage.aendern(conn, rid, body)
+
+
+@api.delete("/ruecklage/{rid}")
+def ruecklage_loeschen(rid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return ruecklage.loeschen(conn, rid, _grund(body))
 
 
 @api.post("/zaehler")

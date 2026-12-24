@@ -248,7 +248,7 @@ async function viewAuswertungen() {
     const q = hashQuery();
     const u = await api("/uebersicht"); state.jahre = u.jahre;
     const jahr = +(q.get("jahr") || state.jahr || u.jahr);
-    const [w, offeneZahlungen] = await Promise.all([api("/auswertung/" + jahr), api(`/zahlungen?jahr=${jahr}&bezahlt=nein`)]);
+    const [w, offeneZahlungen, ruecklage] = await Promise.all([api("/auswertung/" + jahr), api(`/zahlungen?jahr=${jahr}&bezahlt=nein`), api("/ruecklage")]);
     const offen = offeneZahlungen.filter(istOffen);
     const msg = h("div");
     const sel = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
@@ -256,6 +256,9 @@ async function viewAuswertungen() {
     const werte = [["Gesamtkosten", w.anzeige.gesamt], ["AfA Basis (inkl. offener Raten)", w.anzeige.afa_wohnung_leitwert], ["davon bezahlt", w.anzeige.afa_wohnung_davon_bezahlt],
       ["AfA Küche (inkl. offener Raten)", w.anzeige.afa_kueche_leitwert], ["Finanzierung", w.anzeige.finanzierung], ["Sofort", w.anzeige.sofort], ["Zinsen", w.anzeige.zinsen],
       ["Kredit Rest", w.anzeige.kredit_rest], ["Eigenkapital", w.anzeige.eigenkapital], ["Tilgung", w.anzeige.tilgung], ["Rücklage", w.anzeige.ruecklage]];
+    const wegWerte = [["WEG-Topf (kumuliert)", w.anzeige.weg_topf], [`Zufluss an die WEG ${jahr}`, w.anzeige.weg_topf_zufluss_jahr], [`Minderung WEG-Topf ${jahr}`, w.anzeige.weg_topf_minderung_jahr],
+      ["Vorschuss WEG (kumuliert)", w.anzeige.vorschuss_weg], ["Erhaltungsrücklage Bestand", w.anzeige.ruecklage_bestand],
+      [`Rücklage: Zuführung aus Hausgeld ${jahr}`, w.anzeige.ruecklage_zugefuehrt_jahr], [`Rücklage: manuelle Bewegungen ${jahr}`, w.anzeige.ruecklage_bewegung_jahr]];
     box.replaceChildren(h("div", { class: "year-picker" }, sel),
       zahlenReihe(
         zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", `${w.anzahl_zeilen} Buchungszeilen`, "bezahlt"),
@@ -264,6 +267,10 @@ async function viewAuswertungen() {
       h("p", { class: "muted" }, `${w.anzahl_zeilen} Buchungszeilen im Jahr ${jahr}. AfA hängt an den Anschaffungskosten (inkl. offener Raten), „davon bezahlt“ ist der Zahlungsstand.`),
       h("section", { class: "year-values-section" }, h("div", { class: "listHead" }, h("h2", {}, "Weitere Jahreswerte"), h("span", {}, String(jahr))),
         h("dl", { class: "year-values" }, werte.flatMap(([name, betrag]) => [h("dt", {}, name), h("dd", {}, betrag + " €")]))),
+      h("section", { class: "year-values-section" }, h("div", { class: "listHead" }, h("h2", {}, "WEG-Topf und Rücklage"), h("span", {}, String(jahr))),
+        h("dl", { class: "year-values" }, wegWerte.flatMap(([name, betrag]) => [h("dt", {}, name), h("dd", {}, betrag + " €")])),
+        h("p", { class: "muted" }, "WEG-Topf = Hausgeld und Vorschuss an die WEG, abzüglich der Ausgaben, die Sie in der Buchung als „mindert WEG-Topf“ markiert haben (Betrag = Ihr Anteil laut WEG). Der Vorschuss zählt in keiner Kosten- oder Steuersumme.")),
+      ruecklageBlock(ruecklage, jahr, () => viewAuswertungen()),
       h("h2", {}, "Export"),
       h("div", { class: "row" },
         h("button", { onclick: async () => { try { const r = await api("/exporte/finanz", { json: {} }); msg.replaceChildren(h("div", { class: "ok" }, "Finanz-Export erstellt: ", h("a", { href: r.download }, r.datei))); } catch (e) { meldung(msg, e.message); } } }, "Finanz-Export (Excel)"),
@@ -286,7 +293,7 @@ function filterListe(daten, zeile, suchtext, leer, vorbelegt) {
   return h("div", {}, h("div", { class: "row" }, q), zaehler, liste);
 }
 
-const KAT = ["Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage", "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten", "Darlehensrückfluss", "Reparatur", "Versicherung", "Sonstiges"];
+const KAT = ["Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage", "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten", "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges"];
 const STEUER = ["keine", "AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort"];
 
 async function viewBuchungen(oeffnen = false) {
@@ -376,9 +383,20 @@ function buchungZeile(z) {
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
-      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status)),
+      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status), z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null),
       h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
     h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen/neu?wiederholen=" + z.id, "aria-label": `Aus Buchung „${z.verwendung}“ neu anlegen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "aus dieser Buchung neu anlegen")));
+}
+
+// WEG-Topf-Markierung nachträglich setzen/entfernen (die WEG teilt den Anteil oft erst später mit): nur aktive Ausgaben, kein Vorschuss, keine Storno-Paare
+function wegTopfKnopf(z, id, msg) {
+  if (z.richtung !== "Ausgabe" || z.status !== "aktiv" || z.kategorie === "Vorschuss WEG" || z.storno_von_id || z.storniert_durch_id) return null;
+  const setzen = !z.weg_topf;
+  return h("div", { class: "row" }, h("button", { class: "sek", type: "button", onclick: async () => {
+    const grund = frageGrund(setzen ? "Als Minderung des WEG-Topfs markieren" : "WEG-Topf-Markierung entfernen");
+    if (!grund) return;
+    try { await api("/zahlungen/" + id, { method: "PUT", json: { weg_topf: setzen ? 1 : 0, grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); }
+  } }, setzen ? "mindert WEG-Topf (markieren)" : "WEG-Topf-Markierung entfernen"));
 }
 
 async function viewBuchung(id) {
@@ -394,7 +412,7 @@ async function viewBuchung(id) {
     const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v;
     const rows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
       ["Empfänger", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", fmtD(z.datum_rechnung)], ["Fälligkeit", fmtD(z.faellig)],
-      ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle], ["Kommentar", z.notiz], ["Status", z.status], ["Herkunft", z.herkunft]]
+      ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle], ["Kommentar", z.notiz], ["WEG-Topf", z.weg_topf ? "mindert den WEG-Topf" : ""], ["Status", z.status], ["Herkunft", z.herkunft]]
       .map(([k, v]) => [k, anzeige(v)])
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
     const vorschl = h("div");
@@ -413,6 +431,7 @@ async function viewBuchung(id) {
       vorschl,
       z.richtung === "Ausgabe" && z.steuerjahr && z.datum_zahlung && /-(12-(2[2-9]|3[01])|01-(0[1-9]|10))$/.test(z.datum_zahlung)
         ? steuerjahrWahl({ id: z.id, steuerjahr_hinweis: { hinweis: "Zahlung im 10-Tage-Fenster um den Jahreswechsel (§ 11 Abs. 2 EStG) – Steuerjahr bewusst wählen.", standard: +z.datum_zahlung.slice(0, 4), alternative: z.datum_zahlung.slice(5, 7) === "12" ? +z.datum_zahlung.slice(0, 4) + 1 : +z.datum_zahlung.slice(0, 4) - 1 } }) : null,
+      wegTopfKnopf(z, id, msg),
       h("div", { class: "row" },
         z.status === "aktiv" ? [!z.storno_von_id && !z.storniert_durch_id ? aktion("storno", "Stornieren", true, "gefahr") : null,
           !z.storno_von_id && !z.storniert_durch_id ? aktion("ausblenden", "Ausblenden") : null] : aktion("wiederherstellen", "Wiederherstellen", false),

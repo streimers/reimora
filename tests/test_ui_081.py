@@ -40,13 +40,13 @@ def test_kein_plus_in_knoepfen():
 
 def test_service_worker_cache_hochgezaehlt_und_theme_im_shell():
     sw = lies("sw.js")
-    assert 'reimora-shell-v16' in sw and '"/theme.js"' in sw and '"/wasserzeichen.svg"' in sw
+    assert 'reimora-shell-v17' in sw and '"/theme.js"' in sw and '"/wasserzeichen.svg"' in sw
 
 
 def test_version_konsistent():
     cfg = (STATIC.parent / "config.yaml").read_text(encoding="utf-8")
     assert f'version: "{config.VERSION}"' in cfg
-    assert config.VERSION == "0.8.2"
+    assert config.VERSION == "0.9.0"
     assert f"## {config.VERSION}" in (STATIC.parent / "CHANGELOG.md").read_text(encoding="utf-8")
 
 

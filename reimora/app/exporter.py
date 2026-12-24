@@ -281,12 +281,12 @@ def vollexport_wb(conn, von=None, bis=None):
         ("Datum Rechnung", "datum"), ("Rechnungsnr.", "text"), ("Fälligkeit", "datum"), ("bezahlt", "text"),
         ("Datum Zahlung", "datum"), ("Quelle", "text"), ("Notiz", "text"), ("Mieter", "text"), ("kostenwirksam", "text"),
         ("Status", "text"), ("Storno zu ID", "int"), ("storniert durch ID", "int"), ("Herkunft", "text"),
-        ("Vorgang-ID", "int"), ("Beleg-Anhang-ID", "int"), ("angelegt", "zeit")],
+        ("Vorgang-ID", "int"), ("Beleg-Anhang-ID", "int"), ("mindert WEG-Topf", "text"), ("angelegt", "zeit")],
         ([z["id"], z["jahr"], z["steuerjahr"], z["nr"], z["richtung"], z["kategorie"], z["steuerart"], z["verwendung"],
           z["empfaenger"], _eur_c(z["betrag_cent"]), "ja" if z["betrag_fehlt"] else None, _dz(z, "datum_rechnung"),
           z["rechnungsnr"], _dz(z, "faellig"), z["bezahlt"], _dz(z, "datum_zahlung"), z["quelle"], z["notiz"],
           z["mieter"], "ja" if z["kostenwirksam"] else "nein", z["status"], z["storno_von_id"], z["storniert_durch_id"],
-          z["herkunft"], z["vorgang_id"], z["beleg_dokument_id"], _zeit(z["erstellt"])] for z in zrows))
+          z["herkunft"], z["vorgang_id"], z["beleg_dokument_id"], "ja" if z["weg_topf"] else None, _zeit(z["erstellt"])] for z in zrows))
     zids = {z["id"] for z in zrows}
 
     anzahl["Mietverhältnisse"] = _blatt(wb, "Mietverhältnisse", [
@@ -392,6 +392,11 @@ def vollexport_wb(conn, von=None, bis=None):
           _datum(v["ende"]), v["kuendigungsfrist"], v["verweis"], v["notiz"]]
          for v in q("""SELECT v.*, o.bezeichnung AS objekt, k.name AS partner FROM vertrag v JOIN objekt o ON o.id=v.objekt_id
               LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id ORDER BY v.id""")))
+    anzahl["Ruecklage"] = _blatt(wb, "Ruecklage", [
+        ("ID", "int"), ("Jahr", "int"), ("Datum", "datum"), ("Art", "text"), ("Betrag (Zugang +, Abgang −)", "euro"), ("Notiz", "text"),
+        ("angelegt", "zeit")],
+        ([b["id"], b["jahr"], _datum(b["datum"]), b["art"], _eur_c(b["betrag_cent"]), b["notiz"], _zeit(b["erstellt"])]
+         for b in q("SELECT * FROM ruecklage_bewegung ORDER BY jahr, COALESCE(datum, ''), id")))
     w, p = lim("a.zeit")
     anzahl["Änderungsverlauf"] = _blatt(wb, "Änderungsverlauf", [
         ("ID", "int"), ("Zeit", "zeit"), ("Tabelle", "text"), ("Datensatz-ID", "int"), ("wer", "text"), ("Aktion", "text"),

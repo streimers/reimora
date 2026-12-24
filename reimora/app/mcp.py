@@ -44,7 +44,7 @@ TOOLS = [
      "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
-    {"name": "auswertung", "description": "Jahresauswertung der Buchungen.",
+    {"name": "auswertung", "description": "Jahresauswertung der Buchungen, inkl. WEG-Topf (weg_topf_cent kumuliert, Zufluss/Minderung je Jahr), Vorschuss WEG und Erhaltungsrücklage-Bestand.",
      "inputSchema": _schema({"jahr": INTEGER}, ("jahr",))},
     {"name": "kontakte", "description": "Sichtbare Kontakte auflisten.", "inputSchema": _schema()},
     {"name": "objekte", "description": "Objekte auflisten.", "inputSchema": _schema()},
@@ -73,11 +73,13 @@ TOOLS = [
     {"name": "mieteingang_neu", "description": "Mieteingang erfassen; Zuordnung berechnet das Backend.",
      "inputSchema": _schema({"datum": STRING, "betrag": STRING, "von": STRING, "notiz": STRING,
                               "mietverhaeltnis_id": INTEGER}, ("datum", "betrag"))},
-    {"name": "ausgabe_neu", "description": "Ausgabe mit Steuerzuordnung erfassen.",
+    {"name": "ausgabe_neu", "description": "Ausgabe mit Steuerzuordnung erfassen. weg_topf=true markiert die Ausgabe als Minderung des WEG-Topfs "
+     "(Betrag = Anteil, den die WEG mitteilt; nur bewusst setzen). Kategorie 'Vorschuss WEG' braucht steuerart='keine' und ist nie kostenwirksam.",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "kategorie": STRING, "steuerart": STRING,
                               "datum_rechnung": STRING, "rechnungsnr": STRING, "faellig": STRING, "bezahlt": STRING,
                               "datum_zahlung": STRING, "empfaenger": STRING, "notiz": STRING, "vorgang_id": INTEGER,
-                              "steuerjahr": INTEGER, "quelle": STRING}, ("verwendung", "betrag", "kategorie", "steuerart"))},
+                              "steuerjahr": INTEGER, "quelle": STRING, "weg_topf": BOOLEAN},
+                             ("verwendung", "betrag", "kategorie", "steuerart"))},
     {"name": "soll_aendern", "description": "Eine Sollstellung mit Grund als Betrag oder Prozent anpassen.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "betrag": STRING, "prozent": STRING},
                              ("id", "grund"))},
@@ -139,19 +141,21 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_neu", "description": "Allgemeine Buchung anlegen (Ausgabe oder Einnahme). Pflicht: verwendung, betrag; "
      "richtung Ausgabe|Einnahme, kategorie, steuerart, datum_zahlung/datum_rechnung, bezahlt ja|nein. "
-     "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu.",
+     "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu. weg_topf=true (nur Ausgabe) mindert den WEG-Topf. "
+     "Kategorie 'Vorschuss WEG' = Zufluss an die WEG (Ausgabe, steuerart='keine'; kostenwirksam wird immer 0); "
+     "die Rückzahlung ist eine Einnahme derselben Kategorie, ohne weg_topf.",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "richtung": STRING, "kategorie": STRING,
                               "steuerart": STRING, "datum_rechnung": STRING, "datum_zahlung": STRING, "faellig": STRING,
                               "bezahlt": STRING, "empfaenger": STRING, "rechnungsnr": STRING, "quelle": STRING,
                               "notiz": STRING, "steuerjahr": INTEGER, "grund": STRING, "mietverhaeltnis_id": INTEGER,
-                              "vorgang_id": INTEGER}, ("verwendung", "betrag"))},
+                              "vorgang_id": INTEGER, "weg_topf": BOOLEAN}, ("verwendung", "betrag"))},
     {"name": "zahlung_aendern", "description": "Buchung ändern (Betrag/Richtung nicht änderbar: Storno + neue Buchung). "
      "Grund Pflicht (Änderungsverlauf). Felder: verwendung, empfaenger, kategorie, steuerart, datum_rechnung, "
-     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr.",
+     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr, weg_topf (Minderung des WEG-Topfs, nur Ausgaben).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "verwendung": STRING, "empfaenger": STRING,
                               "kategorie": STRING, "steuerart": STRING, "datum_rechnung": STRING, "rechnungsnr": STRING,
                               "faellig": STRING, "datum_zahlung": STRING, "quelle": STRING, "notiz": STRING,
-                              "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER}, ("id", "grund"))},
+                              "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER, "weg_topf": BOOLEAN}, ("id", "grund"))},
     {"name": "zahlung_ausblenden", "description": "Buchung ausblenden (Grund Pflicht; zählt dann nicht mehr, bleibt im Verlauf).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_wiederherstellen", "description": "Ausgeblendete Buchung wiederherstellen.",
@@ -237,6 +241,21 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "eintrag_loeschen", "description": "Verlaufseintrag eines Tickets löschen (Grund Pflicht); Anhangsverknüpfungen werden mitgelöscht (Dateien bleiben).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "ruecklage_bewegungen", "description": "Manuelle Bewegungen der Erhaltungsrücklage auflisten (optional jahr). "
+     "Der Bestand (ruecklage_bestand_cent) steht in auswertung/uebersicht.",
+     "inputSchema": _schema({"jahr": INTEGER})},
+    {"name": "ruecklage_bewegung_neu", "description": "Bewegung der Erhaltungsrücklage erfassen. Pflicht: jahr, art "
+     "(Anfangsbestand|Zuführung|Entnahme|Zins|Korrektur), betrag (Text, z. B. \"-20,00\"; positiv = Zugang, negativ = Abgang, nie 0); "
+     "datum (JJJJ-MM-TT) und notiz optional. Die laufenden Zuführungen aus dem Hausgeld kommen automatisch aus den Buchungen "
+     "der Kategorie Erhaltungsrücklage — hier nur Ergänzungen von Hand.",
+     "inputSchema": _schema({"jahr": INTEGER, "art": STRING, "betrag": STRING, "datum": STRING, "notiz": STRING},
+                             ("jahr", "art", "betrag"))},
+    {"name": "ruecklage_bewegung_aendern", "description": "Rücklagen-Bewegung ändern (nur angegebene Felder: jahr, art, betrag, datum, notiz). "
+     "grund (Pflicht) landet im Änderungsverlauf.",
+     "inputSchema": _schema({"id": INTEGER, "jahr": INTEGER, "art": STRING, "betrag": STRING, "datum": STRING, "notiz": STRING,
+                              "grund": STRING}, ("id", "grund"))},
+    {"name": "ruecklage_bewegung_loeschen", "description": "Rücklagen-Bewegung löschen (Grund Pflicht, Verlauf bleibt).",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_loeschen", "description": "Buchung endgültig löschen (Grund Pflicht). Kaskade: Zuordnungen; eine stornierte Buchung "
      "löscht das Storno-Paar mit. Summen ändern sich entsprechend.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
@@ -313,6 +332,9 @@ def _dispatch(name, args, conn):
         return _page_result(page, offset)
     if name == "zahlung_detail":
         return main.zahlung_detail(args["id"], conn)
+    if name == "ruecklage_bewegungen":
+        from . import ruecklage
+        return {"bewegungen": ruecklage.liste(conn, args.get("jahr"))}
     if name == "vorgaenge":
         page = vorgaenge.liste(conn, status=args.get("status"), kategorie=args.get("kategorie"), q=args.get("q"),
                                limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
@@ -467,6 +489,18 @@ def _schreiben_p5(name, args, conn):
     if name == "vertrag_aendern":
         _grund(args)
         return _ok(vertraege.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "ruecklage_bewegung_neu":
+        from . import ruecklage
+        r = ruecklage.anlegen(conn, args, wer=w)
+        return _ok(r, betrag=r["betrag"])
+    if name == "ruecklage_bewegung_aendern":
+        from . import ruecklage
+        _grund(args)
+        r = ruecklage.aendern(conn, args["id"], _ohne(args, "id"), wer=w)
+        return _ok(r, betrag=r["betrag"])
+    if name == "ruecklage_bewegung_loeschen":
+        from . import ruecklage
+        return ruecklage.loeschen(conn, args["id"], args["grund"], wer=w)
     if name == "vertrag_loeschen":
         return vertraege.loeschen(conn, args["id"], args["grund"], wer=w)
     loesch_tools = {"kontakt_loeschen": "kontakt", "objekt_loeschen": "objekt",

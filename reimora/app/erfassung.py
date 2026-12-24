@@ -40,7 +40,7 @@ def ausgabe(conn, d: dict, wer="App", heute: date | None = None) -> dict:
         vorgaenge.holen(conn, int(d["vorgang_id"]))
     felder = {k: d.get(k) for k in ("verwendung", "betrag", "betrag_cent", "kategorie", "steuerart", "datum_rechnung",
                                     "rechnungsnr", "faellig", "bezahlt", "datum_zahlung", "empfaenger", "notiz",
-                                    "vorgang_id", "steuerjahr", "quelle") if d.get(k) not in (None, "")}
+                                    "vorgang_id", "steuerjahr", "quelle", "weg_topf") if d.get(k) not in (None, "")}
     felder.update(richtung="Ausgabe", bezahlt=bezahlt)
     if not felder.get("kategorie"):
         raise Fehler("kategorie fehlt")

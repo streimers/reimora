@@ -58,8 +58,10 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         # 0.7.0: Löschen mit Schranke für alle Datensätze
         "kontakt_loeschen", "objekt_loeschen", "mietverhaeltnis_loeschen", "mietanpassung_loeschen",
         "sollstellung_loeschen", "vorgang_loeschen", "eintrag_loeschen", "zahlung_loeschen",
+        # 0.9.0: Erhaltungsrücklage
+        "ruecklage_bewegungen", "ruecklage_bewegung_neu", "ruecklage_bewegung_aendern", "ruecklage_bewegung_loeschen",
     }
-    assert len(r.json()["result"]["tools"]) == 61                      # 18 + 21 + 14 + 8
+    assert len(r.json()["result"]["tools"]) == 65                      # 18 + 21 + 14 + 8 + 4
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

@@ -13,7 +13,8 @@ RICHTUNGEN = ("Einnahme", "Ausgabe")
 STEUERARTEN = ("AfA Wohnung", "AfA Küche", "Finanzierung", "Sofort", "keine")
 KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ", "Hausgeld", "Erhaltungsrücklage",
               "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten",
-              "Darlehensrückfluss", "Reparatur", "Versicherung", "Sonstiges")
+              "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges")
+VORSCHUSS = "Vorschuss WEG"      # Zufluss an die WEG: nie kostenwirksam, nie steuerlich (KONZEPT 24.12.2026)
 ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten-VZ")
 WARN_TAG = 15      # Rückstandswarnung ab Monatsmitte (Sören 21.12.)
 
@@ -220,6 +221,28 @@ def _steuerjahr_pruefen(sj, bezahlt, dz):
     return sj
 
 
+def _flag(v, feld) -> int:
+    if v in (None, "", 0, "0", False, "nein"):
+        return 0
+    if v in (1, "1", True, "ja"):
+        return 1
+    raise Fehler(f"{feld}: 0/1 (ja/nein) erwartet")
+
+
+def _vorschuss_pruefen(kategorie, richtung, steuerart, kostenwirksam=None, weg_topf=0):
+    """Vorschuss WEG: zwingend kostenwirksam=0 und steuerart='keine'; kein weg_topf; weg_topf nur bei Ausgaben."""
+    if weg_topf and richtung != "Ausgabe":
+        raise Fehler("weg_topf: nur bei Ausgaben (die Markierung mindert den WEG-Topf)")
+    if kategorie != VORSCHUSS:
+        return
+    if kostenwirksam not in (None, "", 0, "0", False, "nein"):
+        raise Fehler("Vorschuss WEG ist nie kostenwirksam (kostenwirksam=0 ist zwingend)")
+    if steuerart != "keine":
+        raise Fehler("Vorschuss WEG trägt keine Steuerzuordnung (steuerart='keine' ist zwingend)")
+    if weg_topf:
+        raise Fehler("weg_topf: Vorschuss WEG ist Zufluss, nicht Minderung (Rückzahlung = Einnahme, ohne Markierung)")
+
+
 def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
     """d: verwendung, betrag (Text/Zahl) oder betrag_cent, richtung, kategorie, steuerart, … Einnahmen werden
     negativ gespeichert (Kostensicht); bei mietverhaeltnis_id wird automatisch/vorschlagsweise zugeordnet."""
@@ -257,6 +280,8 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
     kategorie = d.get("kategorie") or ("Miete" if richtung == "Einnahme" else "Sonstiges")
     if kategorie not in KATEGORIEN:
         raise Fehler(f"kategorie: {KATEGORIEN}")
+    weg_topf = _flag(d.get("weg_topf"), "weg_topf")
+    _vorschuss_pruefen(kategorie, richtung, steuerart, d.get("kostenwirksam"), weg_topf)
     verw = (d.get("verwendung") or "").strip()
     if not verw:
         raise Fehler("verwendung fehlt")
@@ -268,12 +293,13 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
         cur = conn.execute(
             """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
                rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,vorgang_id,herkunft,
-               steuerjahr,steuerjahr_herkunft)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               steuerjahr,steuerjahr_herkunft,weg_topf)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
              d.get("empfaenger"), cent, richtung, kategorie, steuerart, dr, d.get("rechnungsnr"),
              _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"),
-             0 if richtung == "Einnahme" else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk))
+             0 if (richtung == "Einnahme" or kategorie == VORSCHUSS) else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk,
+             weg_topf))
         zid = cur.lastrowid
         log_aenderung(conn, "zahlung", zid, wer, "angelegt",
                       (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
@@ -368,7 +394,7 @@ def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
 
 # ---------------------------------------------------------------- Ändern / Ausblenden / Storno
 AENDERBAR = ("verwendung", "empfaenger", "kategorie", "steuerart", "datum_rechnung", "rechnungsnr", "faellig",
-            "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr")
+            "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf")
 
 
 def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
@@ -389,6 +415,8 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler(f"kategorie: {KATEGORIEN}")
         if k == "bezahlt" and v not in ("ja", "nein", "n/a"):
             raise Fehler("bezahlt: ja|nein|n/a")
+        if k == "weg_topf":
+            v = _flag(v, "weg_topf")
         neu[k] = v
     if neu.get("steuerjahr") == "":
         neu["steuerjahr"] = None
@@ -397,6 +425,14 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
     vorher = {k: z[k] for k in neu}
     if not neu:
         return _zahlung_dict(z)
+    # Vorschuss WEG / WEG-Topf: Endzustand prüfen (kostenwirksam ist nicht änderbar, wird nur mit der Kategorie mitgeführt)
+    kat_neu, st_neu, wt_neu = neu.get("kategorie", z["kategorie"]), neu.get("steuerart", z["steuerart"]), neu.get("weg_topf", z["weg_topf"])
+    if {"kategorie", "steuerart", "weg_topf"} & set(neu):
+        _vorschuss_pruefen(kat_neu, z["richtung"], st_neu, None, wt_neu)
+    if "kategorie" in neu and z["richtung"] == "Ausgabe" and (kat_neu == VORSCHUSS) != (z["kategorie"] == VORSCHUSS):
+        # kostenwirksam hängt an der Kategorie: Wechsel von/zu Vorschuss WEG kippt Kostensummen → nur per Storno + neue Buchung
+        raise Fehler("Kategorie 'Vorschuss WEG' lässt sich bei Ausgaben nicht nachträglich setzen oder entfernen "
+                     "(kostenwirksam würde kippen): Storno + neue Buchung")
     if {"bezahlt", "datum_zahlung", "steuerjahr"} & set(neu):
         bez, dz = neu.get("bezahlt", z["bezahlt"]), neu.get("datum_zahlung", z["datum_zahlung"])
         if bez == "ja" and not dz:
@@ -464,12 +500,12 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
     with tx(conn):
         cur = conn.execute(
             """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
-               rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,storno_von_id,herkunft)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,storno_von_id,herkunft,weg_topf)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (z["jahr"], None, f"STORNO: {z['verwendung']}", z["empfaenger"], -z["betrag_cent"], z["richtung"],
              z["kategorie"], z["steuerart"], z["datum_rechnung"], z["rechnungsnr"], z["faellig"], z["bezahlt"],
              datum if z["bezahlt"] == "ja" else z["datum_zahlung"], z["quelle"], f"Storno zu #{zid}: {grund}",
-             z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer))
+             z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer, z["weg_topf"]))
         sid = cur.lastrowid
         conn.execute("UPDATE zahlung SET storniert_durch_id=? WHERE id=?", (sid, zid))
         for a in conn.execute("SELECT * FROM zuordnung WHERE zahlung_id=?", (zid,)).fetchall():

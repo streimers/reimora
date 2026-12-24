@@ -228,10 +228,21 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
     const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
     const dr = h("input", { type: "date", value: lokalHeute() }), bez = h("select", {}, opts(["ja", "nein"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
-    const AKAT = ["Reparatur", "Hausgeld", "Versicherung", "Vermietungskosten", "Erwerbsnebenkosten", "Zinsen", "Tilgung", "Kaufpreis", "Küche", "Erhaltungsrücklage", "Sonstiges"];
+    const AKAT = ["Reparatur", "Hausgeld", "Versicherung", "Vermietungskosten", "Erwerbsnebenkosten", "Zinsen", "Tilgung", "Kaufpreis", "Küche", "Erhaltungsrücklage", "Vorschuss WEG", "Sonstiges"];
     const kat = h("select", {}, opts(AKAT, "Reparatur"));
     const st = h("select", {}, opts(["Sofort", "AfA Wohnung", "AfA Küche", "Finanzierung", "keine"], "Sofort"));
     const stOk = h("input", { type: "checkbox", required: true });
+    // WEG-Topf: Sören markiert selbst (kein Automatismus); Vorschuss WEG ist Zufluss und braucht keine Markierung
+    const wegTopf = h("input", { type: "checkbox" });
+    const wegZeile = h("label", { class: "voll check" }, wegTopf, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)");
+    const vorschussHinweis = h("div", { class: "hinweis voll", hidden: true }, "Vorschuss WEG: Zufluss an die WEG, steuerlich „keine“ und in keiner Kostensumme. Die Rückzahlung buchen Sie als „Andere Einnahme“ mit derselben Kategorie.");
+    const katPruefen = () => {
+      const v = kat.value === "Vorschuss WEG";
+      vorschussHinweis.hidden = !v; wegZeile.hidden = v;
+      if (v) { wegTopf.checked = false; st.value = "keine"; } else if (st.value === "keine" && kat.dataset.vorher === "Vorschuss WEG") st.value = "Sofort";
+      kat.dataset.vorher = kat.value;
+    };
+    kat.addEventListener("change", katPruefen);
     const emp = h("input", { list: "emplist", autocomplete: "off" }), rnr = h("input"), vg = h("select", {}, opts(tickets.map((v) => [v.id, `${v.nummer} ${v.titel}`]), "", "– ohne Ticket –"));
     const beleg = h("input", { type: "file", accept: "image/*,.pdf" });
     const vorlage = h("div", { class: "hinweis voll", hidden: true });
@@ -263,21 +274,24 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       try {
         const body = { verwendung: vw.value, betrag: ab.value, datum_rechnung: dr.value, bezahlt: bez.value, datum_zahlung: dz.value, faellig: fa.value,
           kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value };
+        if (wegTopf.checked && kat.value !== "Vorschuss WEG") body.weg_topf = true;
         if (vg.value) body.vorgang_id = +vg.value;
         const z = await api("/ausgaben", { json: body });
         if (beleg.files[0]) { const fd = new FormData(); fd.append("datei", beleg.files[0]); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Ausgabe ${z.betrag} € gebucht (${z.steuerart}${z.steuerjahr ? ", Steuerjahr " + z.steuerjahr : ", offen"}). `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")),
           z.steuerjahr_hinweis ? steuerjahrWahl(z) : null);
-        ab.value = ""; stOk.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
+        ab.value = ""; stOk.checked = false; wegTopf.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
       } catch (err) { meldung(ergebnis, err.message); }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
-      fld("Kategorie", kat), fld("Steuerart (bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"),
+      fld("Kategorie", kat), fld("Steuerart (bitte bestätigen)", st, "steuer"), h("label", { class: "voll check" }, stOk, " Steuerart stimmt (Sofort = voll im Jahr absetzbar, AfA = über Jahre)"), vorschussHinweis, wegZeile,
       fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
 
     // --- andere Einnahme (z. B. Darlehensrückfluss)
     const ev = h("input", { required: true, placeholder: "Verwendung", list: "vwlist" }), eb = h("input", { inputmode: "decimal", required: true }), ed = h("input", { type: "date", value: lokalHeute(), required: true });
     const ekat = h("select", {}, opts(KAT.filter((k) => k !== "Miete"), "Sonstiges")), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en = h("input", { placeholder: "optional" });
+    const ehinweis = h("div", { class: "hinweis voll", hidden: true }, "Rückzahlung des Vorschusses WEG: wird nicht als Minderung markiert, der Topf sinkt um den Betrag.");
+    ekat.addEventListener("change", () => { ehinweis.hidden = ekat.value !== "Vorschuss WEG"; });
     const eform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -285,7 +299,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag.replace("-", "")} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
         ev.value = ""; eb.value = ""; eq.value = ""; en.value = "";
       } catch (err) { meldung(ergebnis, err.message); }
-    } }, fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), fld("Quelle", eq), fld("Notiz", en, "voll"),
+    } }, fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), ehinweis, fld("Quelle", eq), fld("Notiz", en, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Einnahme buchen")));
 
     const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhältnis anlegen."), einnahme: eform };
@@ -303,7 +317,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       } else {
         typ.value = "ausgabe"; vw.value = quelle.verwendung || ""; ab.value = betrag; dr.value = lokalHeute();
         bez.value = "nein"; dz.value = ""; fa.value = quelle.faellig || "";
-        setze(kat, quelle.kategorie); setze(st, quelle.steuerart); emp.value = quelle.empfaenger || ""; rnr.value = quelle.rechnungsnr || "";
+        setze(kat, quelle.kategorie); setze(st, quelle.steuerart); katPruefen(); emp.value = quelle.empfaenger || ""; rnr.value = quelle.rechnungsnr || "";
         stOk.checked = false;
       }
       vorlage.hidden = false;

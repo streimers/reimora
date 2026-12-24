@@ -12,6 +12,37 @@ def _zeilen(conn, bis_jahr: int):
         "SELECT * FROM zahlung WHERE status='aktiv' AND kostenwirksam=1 AND jahr<=? ORDER BY jahr", (bis_jahr,)).fetchall()
 
 
+def weg_topf_werte(conn, jahr: int) -> dict:
+    """WEG-Topf und Erhaltungsrücklage, live aus den Buchungen (keine gespeicherten Salden).
+
+    Basis ist `status='aktiv'` (nicht `kostenwirksam=1`: Vorschuss WEG ist 0). Zufluss = Hausgeld + Vorschuss WEG mit
+    Vorzeichen (Erstattung/Rückzahlung = Einnahme = negativ); Minderung = Buchungen mit weg_topf=1 (Ausgabe positiv)."""
+    def summe(sql, par=()):
+        return conn.execute(sql, par).fetchone()[0] or 0
+
+    kat = ("Hausgeld", "Vorschuss WEG")
+    zufluss = "SELECT SUM(betrag_cent) FROM zahlung WHERE status='aktiv' AND kategorie IN (?,?) AND jahr{op}?"
+    minderung = "SELECT SUM(betrag_cent) FROM zahlung WHERE status='aktiv' AND weg_topf=1 AND jahr{op}?"
+    ruecklage = "SELECT SUM(betrag_cent) FROM zahlung WHERE status='aktiv' AND kategorie='Erhaltungsrücklage' AND jahr{op}?"
+    bewegung = "SELECT SUM(betrag_cent) FROM ruecklage_bewegung WHERE jahr{op}?"
+    zu_k, zu_j = summe(zufluss.format(op="<="), (*kat, jahr)), summe(zufluss.format(op="="), (*kat, jahr))
+    mi_k, mi_j = summe(minderung.format(op="<="), (jahr,)), summe(minderung.format(op="="), (jahr,))
+    vor_k = summe("SELECT SUM(betrag_cent) FROM zahlung WHERE status='aktiv' AND kategorie='Vorschuss WEG' AND jahr<=?", (jahr,))
+    vor_j = summe("SELECT SUM(betrag_cent) FROM zahlung WHERE status='aktiv' AND kategorie='Vorschuss WEG' AND jahr=?", (jahr,))
+    rz_k, rz_j = -summe(ruecklage.format(op="<="), (jahr,)), -summe(ruecklage.format(op="="), (jahr,))
+    rb_k, rb_j = summe(bewegung.format(op="<="), (jahr,)), summe(bewegung.format(op="="), (jahr,))
+    return {
+        "weg_topf_cent": zu_k - mi_k,
+        "weg_topf_zufluss_jahr_cent": zu_j,
+        "weg_topf_minderung_jahr_cent": mi_j,
+        "vorschuss_weg_cent": vor_k,                  # Vorschuss WEG kumuliert (Rückzahlung bereits abgezogen)
+        "vorschuss_weg_jahr_cent": vor_j,
+        "ruecklage_zugefuehrt_jahr_cent": rz_j,       # = ruecklage_cent (Split-Anteil aus dem Hausgeld)
+        "ruecklage_bewegung_jahr_cent": rb_j,         # manuelle Bewegungen des Jahres
+        "ruecklage_bestand_cent": rz_k + rb_k,        # kumuliert: Zuführungen aus Buchungen + manuelle Bewegungen
+    }
+
+
 def jahreswerte(conn, jahr: int) -> dict:
     alle = _zeilen(conn, jahr)
     j = [r for r in alle if r["jahr"] == jahr]
@@ -56,6 +87,7 @@ def jahreswerte(conn, jahr: int) -> dict:
     w["kredit_rest_cent"] = summe - w["kredit_gesamt_cent"]
     w["eigenkapital_cent"] = s(alle) - s(alle, quelle=Q355) - s(alle, quelle=Q100)
     w["anzahl_zeilen"] = len(j)
+    w.update(weg_topf_werte(conn, jahr))
     w["anzeige"] = {k[:-5]: fmt_cent(v) for k, v in w.items() if k.endswith("_cent")}
     return w
 

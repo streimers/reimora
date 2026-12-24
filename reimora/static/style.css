@@ -72,6 +72,7 @@ form.grid .voll { grid-column:1/-1; }
 .item .b { grid-row:1/span 2; grid-column:2; text-align:right; font-variant-numeric:tabular-nums; align-self:center; }
 .item.aus { opacity:.55; text-decoration:line-through; }
 .tag { display:inline-block; font-size:12px; padding:4px 8px; border-radius:99px; background:var(--accent-soft); color:var(--accent-ink); margin-right:4px; font-weight:650; }
+.tag.weg { background:var(--accent-soft); color:var(--accent-ink); }
 .tag.rot { background:var(--open-bg); color:var(--open); }
 .tag.blau,.tag.gelb { background:var(--accent-soft); color:var(--accent-ink); }
 .err { background:var(--open-bg); color:var(--open); border:1px solid var(--open); padding:10px 12px; border-radius:10px; margin:8px 0; }

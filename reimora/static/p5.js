@@ -4,6 +4,7 @@
 const EREIGNIS_ARTEN = ["Einzug", "Jahresabrechnung", "Auszug", "Sonstiges"];
 const VERTRAG_ARTEN = ["Versicherung", "Finanzierung", "Energie", "Hausverwaltung", "Sonstiges"];
 const EINHEITEN = ["kWh", "m³", "MWh"];
+const RUECKLAGE_ARTEN = ["Anfangsbestand", "Zuführung", "Entnahme", "Zins", "Korrektur"];
 const zahl = (x) => Number(x).toLocaleString("de-DE", { maximumFractionDigits: 3 });
 
 // „1.234,56“, „-12,5“, „+7“ → ganze Cent (negativ erlaubt); leer → null
@@ -24,7 +25,7 @@ const verweisLink = (v) => !v ? null : /^https?:\/\//i.test(v) ? h("a", { href: 
 const LOESCH_PFAD = {
   kontakt: "/kontakte/", objekt: "/objekte/", mietverhaeltnis: "/mietverhaeltnisse/", mietanpassung: "/mietanpassungen/",
   sollstellung: "/sollstellungen/", vorgang: "/vorgaenge/", eintrag: "/eintraege/", zahlung: "/zahlungen/",
-  zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/",
+  zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/", ruecklage_bewegung: "/ruecklage/",
 };
 async function loesche(tabelle, id, was, nachher, msg) {
   try {
@@ -279,4 +280,43 @@ function vertragBearbeiten(v, kontakte, neuladen) {
     e.preventDefault();
     try { await api("/vertraege/" + v.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
   } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ", h("button", { type: "button", class: "sek", onclick: neuladen }, "Abbrechen")), msg);
+}
+
+// ---------------------------------------------------------------- Erhaltungsrücklage (0.9.0): manuelle Bewegungen; der Bestand rechnet das Backend
+// Zuführungen aus dem Hausgeld stehen schon in den Buchungen (Kategorie Erhaltungsrücklage) und kommen automatisch hinzu.
+function ruecklageFormular(b, jahr, fertig) {
+  const msg = h("div");
+  const j = h("input", { type: "number", min: 1990, max: 2100, required: true, value: b ? b.jahr : jahr });
+  const art = h("select", { required: true }, opts(RUECKLAGE_ARTEN, b ? b.art : "Anfangsbestand"));
+  const betrag = h("input", { inputmode: "decimal", required: true, placeholder: "z. B. 100,00 oder -20,00", value: b ? cents(b.betrag_cent) : "" });
+  const datum = h("input", { type: "date", value: b && b.datum ? b.datum : "" }), notiz = h("input", { placeholder: "optional", value: b && b.notiz ? b.notiz : "" });
+  const grund = h("input", { placeholder: "Grund der Änderung", required: !!b });
+  return h("form", { class: "grid", onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      const body = { jahr: ganz(j.value), art: art.value, betrag_cent: eurCent(betrag.value, "Betrag"), datum: datum.value, notiz: notiz.value };
+      if (b) await api("/ruecklage/" + b.id, { method: "PUT", json: { ...body, grund: grund.value } });
+      else await api("/ruecklage", { json: body });
+      fertig();
+    } catch (err) { meldung(msg, err.message); }
+  } }, b ? h("div", { class: "voll" }, h("strong", {}, "Bewegung ändern")) : null,
+    fld("Jahr", j), fld("Art", art), fld("Betrag € (+ Zugang, − Abgang)", betrag), fld("Datum (optional)", datum), fld("Notiz", notiz, "voll"),
+    b ? fld("Grund (Änderungsverlauf)", grund, "voll") : null,
+    h("div", { class: "voll" }, h("button", { type: "submit" }, b ? "Speichern" : "Bewegung speichern"), " ",
+      b ? h("button", { type: "button", class: "sek", onclick: fertig }, "Abbrechen") : null), msg);
+}
+
+function ruecklageBlock(bewegungen, jahr, neuladen) {
+  const msg = h("div");
+  const zeile = (b) => {
+    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${b.art}: ${b.betrag} €`),
+      h("div", { class: "s" }, [`Jahr ${b.jahr}`, b.datum ? fmtD(b.datum) : null, b.notiz].filter(Boolean).join(" · ")),
+      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ruecklageFormular(b, jahr, neuladen)) }, "ändern"), " ",
+        h("button", { class: "sek", type: "button", onclick: () => loesche("ruecklage_bewegung", b.id, `Rücklagen-Bewegung „${b.art} ${b.betrag} €“`, neuladen, msg) }, "löschen")));
+    return el;
+  };
+  return h("div", {}, h("h2", {}, "Erhaltungsrücklage pflegen"),
+    h("p", { class: "muted" }, "Hier stehen nur Bewegungen von Hand (Anfangsbestand, Zinsen, Entnahmen …). Die Zuführungen aus dem Hausgeld kommen automatisch aus den Buchungen der Kategorie Erhaltungsrücklage."),
+    h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Bewegung erfassen")), ruecklageFormular(null, jahr, neuladen)), msg,
+    bewegungen.length ? h("div", { class: "liste" }, bewegungen.map(zeile)) : h("p", { class: "muted" }, "Noch keine manuellen Bewegungen."));
 }

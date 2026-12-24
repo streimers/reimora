@@ -16,20 +16,20 @@ TABELLEN = {
     "mietverhaeltnis_person": "Person", "mietanpassung": "Mietanpassung", "sollstellung": "Sollstellung",
     "vorgang": "Ticket", "eintrag": "Eintrag", "zahlung": "Buchung", "zuordnung": "Zuordnung",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstand", "vertrag": "Vertrag", "ereignis": "Ereignis",
-    "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung",
+    "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung", "ruecklage_bewegung": "Rücklagen-Bewegung",
 }
 _MEHRZAHL = {
     "kontakt": "Kontakte", "objekt": "Objekte", "mietverhaeltnis": "Mietverhältnisse",
     "mietverhaeltnis_person": "Personen", "mietanpassung": "Mietanpassungen", "sollstellung": "Sollstellungen",
     "vorgang": "Tickets", "eintrag": "Einträge", "zahlung": "Buchungen", "zuordnung": "Zuordnungen",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstände", "vertrag": "Verträge", "ereignis": "Ereignisse",
-    "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen",
+    "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen", "ruecklage_bewegung": "Rücklagen-Bewegungen",
 }
 LOESBAR = ("kontakt", "objekt", "mietverhaeltnis", "mietanpassung", "sollstellung", "vorgang", "eintrag",
-           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis")
+           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis", "ruecklage_bewegung")
 # Reihenfolge der DELETE-Anweisungen: Kind vor Elter (Foreign Keys in SQLite sind sofort gültig)
 _REIHENFOLGE = ("zuordnung", "eintrag_anhang", "vorgang_tag", "eintrag", "zaehlerstand", "mietverhaeltnis_person",
-                "sollstellung", "mietanpassung", "zahlung", "ereignis", "vertrag", "zaehler", "vorgang",
+                "sollstellung", "mietanpassung", "zahlung", "ereignis", "ruecklage_bewegung", "vertrag", "zaehler", "vorgang",
                 "mietverhaeltnis", "kontakt", "objekt")
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — WEG-Topf, Vorschuss WEG, Erhaltungsrücklage (KONZEPT 24.12.2026)
+- **Migration 009:** `zahlung.weg_topf` (0/1, Standard 0) und Tabelle `ruecklage_bewegung` (Jahr, Datum optional, Art Anfangsbestand|Zuführung|Entnahme|Zins|Korrektur, Betrag mit Vorzeichen, nie 0, Notiz; Ändern/Löschen mit Grund im Verlauf).
+- **Kategorie `Vorschuss WEG`:** wird zwingend mit `kostenwirksam=0` und `steuerart='keine'` gespeichert (sonst Fehlermeldung), liegt damit in keiner Kosten-, AfA-, Finanzierungs- oder Sofortsumme. Rückzahlung = Einnahme derselben Kategorie, ohne Markierung. Bei Ausgaben lässt sich die Kategorie nicht nachträglich setzen/entfernen (Storno + neue Buchung). Die Excel-Infozelle „INFO - Vorschuss WEG“ wird nicht importiert.
+- **WEG-Topf (live aus den Buchungen, keine gespeicherten Salden):** Zufluss = Summe `Hausgeld` + `Vorschuss WEG` (mit Vorzeichen), Minderung = Summe der Ausgaben mit Markierung `weg_topf=1`; kumuliert bis zum gewählten Jahr, dazu Zufluss/Minderung je Jahr. Storno führt die Markierung in die Gegenbuchung mit; Ausblenden nimmt die Buchung aus der Rechnung.
+- **Erhaltungsrücklage:** Bestand = Zuführungen aus den Buchungen (Kategorie `Erhaltungsrücklage`, bleiben unverändert in `sofort_cent`) + manuelle Bewegungen, kumuliert.
+- Neue Werte in `/api/auswertung`, `/api/uebersicht` und MCP `auswertung`: `weg_topf_cent`, `weg_topf_zufluss_jahr_cent`, `weg_topf_minderung_jahr_cent`, `vorschuss_weg_cent`, `vorschuss_weg_jahr_cent`, `ruecklage_zugefuehrt_jahr_cent`, `ruecklage_bewegung_jahr_cent`, `ruecklage_bestand_cent`. Bestehende Schlüssel und Golden-Zahlen unverändert.
+- **Oberfläche:** Ausgabe-Formular mit Kontrollkästchen „mindert WEG-Topf“ (bei Vorschuss WEG ausgeblendet, Steuerart automatisch „keine“); Kennzeichen „WEG-Topf“ in der Buchungszeile und im Detail, Markierung dort nachträglich setzbar/entfernbar (mit Grund); Auswertungen: Abschnitt „WEG-Topf und Rücklage“ und „Erhaltungsrücklage pflegen“ (Bewegung erfassen/ändern/löschen).
+- **MCP: 65 Werkzeuge** (4 neu: `ruecklage_bewegungen`, `ruecklage_bewegung_neu`, `ruecklage_bewegung_aendern`, `ruecklage_bewegung_loeschen`); `zahlung_neu`, `zahlung_aendern`, `ausgabe_neu` kennen `weg_topf`.
+- Vollexport: Spalte „mindert WEG-Topf“ im Blatt Zahlungen, neues Blatt „Ruecklage“. REST: `GET/POST /api/ruecklage`, `PUT/DELETE /api/ruecklage/{id}`.
+- Service-Worker-Cache `reimora-shell-v17`.
+
 ## 0.8.2 — Kleinigkeiten (D-21, D-22)
 - Sidebar unten: „Darstellung“ an die Navigationszeilen angeglichen (15 px Schrift, 48 px hoch, Abstand 14 px, Icon 24 px) — „Darstellung“, „Suche“, „Admin“ stehen gleich hoch mit gleicher Icon-Spalte.
 - Auswertungen: Jahresauswahl ohne kleines „Steuerjahr“-Label (Select mit `aria-label="Steuerjahr"` wie auf Buchungen); nicht mehr gebrauchte CSS-Regel entfernt.
