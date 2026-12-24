@@ -98,12 +98,19 @@ TOOLS = [
     {"name": "kontakt_aendern", "description": "Kontakt ändern (nur angegebene Felder); grund (Pflicht) landet im Änderungsverlauf.",
      "inputSchema": _schema({"id": INTEGER, "name": STRING, "rolle": STRING, "email": STRING, "telefon": STRING,
                               "adresse": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
-    {"name": "objekt_neu", "description": "Objekt (Wohnung) anlegen. Pflicht: bezeichnung; typ vermietet|selbstgenutzt.",
+    {"name": "objekt_neu", "description": "Objekt (Wohnung) anlegen. Pflicht: bezeichnung; typ vermietet|selbstgenutzt. "
+     "Optionale Steuerangaben: bodenwert (Euro-Text), afa_beginn (JJJJ-MM), afa_methode (linear|degressiv), "
+     "afa_wechsel_jahr (nur degressiv) — AfA ist nur an einem Objekt möglich.",
      "inputSchema": _schema({"bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
-                              "stellplatz": STRING, "keller": STRING, "notiz": STRING}, ("bezeichnung",))},
-    {"name": "objekt_aendern", "description": "Objekt ändern (nur angegebene Felder); grund (Pflicht) landet im Änderungsverlauf.",
+                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "bodenwert": STRING,
+                              "bodenwert_cent": INTEGER, "afa_beginn": STRING, "afa_methode": STRING,
+                              "afa_wechsel_jahr": INTEGER}, ("bezeichnung",))},
+    {"name": "objekt_aendern", "description": "Objekt ändern (nur angegebene Felder); grund (Pflicht) landet im Änderungsverlauf. "
+     "Steuerfelder wie bei objekt_neu (leer = löschen).",
      "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "typ": STRING, "einheit": STRING, "adresse": STRING,
-                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
+                              "stellplatz": STRING, "keller": STRING, "notiz": STRING, "bodenwert": STRING,
+                              "bodenwert_cent": INTEGER, "afa_beginn": STRING, "afa_methode": STRING,
+                              "afa_wechsel_jahr": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "mietverhaeltnis_neu", "description": "Mietverhältnis anlegen; Sollstellungen entstehen automatisch. "
      "Pflicht: objekt_id, beginn, mieter_kontakt_ids (mindestens ein Kontakt). mitbewohner: Liste aus {name, verhaeltnis}. "
      "Beträge (grundmiete, stellplatz, kueche, nebenkosten_vz, kaution) als Text.",

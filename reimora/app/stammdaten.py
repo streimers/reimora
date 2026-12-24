@@ -249,7 +249,8 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differe
 
 # ------------------------------------------------------------------ Kontakte und Objekte
 KON = ("name", "rolle", "email", "telefon", "adresse", "notiz")     # API-Feld „rolle“ bleibt Text (A-106)
-OBJ = ("typ", "bezeichnung", "einheit", "adresse", "stellplatz", "keller", "notiz")
+OBJ = ("typ", "bezeichnung", "einheit", "adresse", "stellplatz", "keller", "notiz",
+       "bodenwert_cent", "afa_beginn", "afa_methode", "afa_wechsel_jahr")   # 0.12.0: Steuer (optional)
 OBJEKT_TYPEN = ("vermietet", "selbstgenutzt")
 KONTAKT_SEL = ("SELECT k.*, w.text AS rolle, w.schluessel AS rolle_schluessel FROM kontakt k "
                "JOIN werteliste w ON w.id=k.rolle_id")
@@ -328,24 +329,86 @@ def kontakt_aendern(conn, kid: int, body: dict, wer="App") -> dict:
     return _stamm_aendern(conn, "kontakt", kid, neu, body.get("grund"), wer, _kontakt_nach)
 
 
-def _objekt_pruefen(w: dict) -> dict:
+def _steuer_normalisieren(body: dict) -> dict:
+    """bodenwert (Euro-Text) → bodenwert_cent, leere Formularstrings → None (CHECK erlaubt nur
+    NULL oder linear/degressiv). Liefert nur die Steuerfelder, die im body stehen."""
+    out = {}
+    if "bodenwert" in body and "bodenwert_cent" not in body:
+        v = body["bodenwert"]
+        out["bodenwert_cent"] = None if v in (None, "") else _cent_feld(body, "bodenwert")
+    if "bodenwert_cent" in body:
+        v = body["bodenwert_cent"]
+        if v in (None, ""):
+            out["bodenwert_cent"] = None
+        else:
+            try:
+                out["bodenwert_cent"] = int(v) if not isinstance(v, str) else parse_cent(v)
+            except ValueError as e:
+                raise Fehler(f"bodenwert: {e}")
+    if "afa_wechsel_jahr" in body:
+        v = body["afa_wechsel_jahr"]
+        if v in (None, ""):
+            out["afa_wechsel_jahr"] = None
+        else:
+            try:
+                out["afa_wechsel_jahr"] = int(v)
+            except (TypeError, ValueError):
+                raise Fehler("afa_wechsel_jahr: Jahr erwartet")
+    return out
+
+
+def _objekt_pruefen(conn, w: dict, alt: sqlite3.Row | None = None) -> dict:
+    """Validiert die optionalen Steuerfelder (0.12.0). alt = bestehende Objektzeile: Felder,
+    die im body nicht stehen, gelten mit ihrem bisherigen Wert (Wechseljahr braucht afa_beginn)."""
     if "typ" in w and w["typ"] not in OBJEKT_TYPEN:
         raise Fehler(f"typ: {OBJEKT_TYPEN}")
+    ist = dict(alt) if alt is not None else {}
+    beginn = w.get("afa_beginn", ist.get("afa_beginn"))
+    methode = w.get("afa_methode", ist.get("afa_methode"))
+    wechsel = w.get("afa_wechsel_jahr", ist.get("afa_wechsel_jahr"))
+    boden = w.get("bodenwert_cent", ist.get("bodenwert_cent"))
+    if boden is not None and (not isinstance(boden, int) or isinstance(boden, bool) or boden < 0):
+        raise Fehler("bodenwert_cent: ganze Cent ≥ 0")
+    if beginn is not None and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", str(beginn)):
+        raise Fehler("afa_beginn: JJJJ-MM erwartet (Monat 01–12)")
+    if methode is not None and methode not in ("linear", "degressiv"):
+        raise Fehler("afa_methode: linear|degressiv")
+    if methode and not beginn:
+        raise Fehler("afa_beginn fehlt (JJJJ-MM) — AfA braucht einen Beginn")
+    if wechsel is not None:
+        if methode != "degressiv":
+            raise Fehler("afa_wechsel_jahr: nur bei afa_methode=degressiv")
+        startjahr = int(str(beginn)[:4])
+        if not startjahr <= wechsel <= startjahr + 32:
+            raise Fehler(f"afa_wechsel_jahr: zwischen {startjahr} und {startjahr + 32} (Restnutzungsdauer ≥ 1 Jahr)")
+    if methode:      # AfA nur an einem Objekt (zahlung trägt keine objekt_id)
+        sql = "SELECT id FROM objekt WHERE afa_methode IS NOT NULL"
+        par = []
+        if alt is not None:
+            sql += " AND id<>?"
+            par.append(alt["id"])
+        r = conn.execute(sql, par).fetchone()
+        if r:
+            raise Fehler("AfA ist nur an einem Objekt möglich")
     return w
 
 
 def objekt_anlegen(conn, body: dict, wer="App") -> dict:
-    w = _text(_pick(body, OBJ))
+    w = {**_text(_pick(body, OBJ)), **_steuer_normalisieren(body)}
     if "typ" in w and not w["typ"]:
         w.pop("typ")                         # Spaltenvorgabe „vermietet“
-    _objekt_pruefen(w)
+    _objekt_pruefen(conn, w)
     if not (w.get("bezeichnung") or "").strip():
         raise Fehler("bezeichnung fehlt")
     return _stamm_anlegen(conn, "objekt", w, wer, suche.reindex_umfeld_objekt)
 
 
 def objekt_aendern(conn, oid: int, body: dict, wer="App") -> dict:
-    neu = _objekt_pruefen(_text(_pick(body, OBJ)))
+    alt = conn.execute("SELECT * FROM objekt WHERE id=?", (oid,)).fetchone()
+    if not alt:
+        raise Fehler("Objekt nicht gefunden")
+    neu = {**_text(_pick(body, OBJ)), **_steuer_normalisieren(body)}
+    _objekt_pruefen(conn, neu, alt)
     if "bezeichnung" in neu and not (neu["bezeichnung"] or "").strip():
         raise Fehler("bezeichnung fehlt")
     return _stamm_aendern(conn, "objekt", oid, neu, body.get("grund"), wer, suche.reindex_umfeld_objekt)
@@ -396,7 +459,9 @@ def kontakt_detail(conn, kid: int) -> dict:
 
 
 def objekt_detail(conn, oid: int) -> dict:
+    from . import afa
     o = _holen(conn, "objekt", oid)
+    o["steuer"] = afa.steuer_detail(conn, o)     # None ohne afa_methode und bodenwert_cent
     o["mietverhaeltnisse"] = _mv_kurz(conn, "m.objekt_id=?", (oid,))
     o["tickets"] = _tickets_kurz(conn, "objekt_id=?", (oid,))
     o["ereignisse"] = ereignisse.fuer_objekt(conn, oid)

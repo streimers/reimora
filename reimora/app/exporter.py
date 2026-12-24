@@ -89,6 +89,17 @@ def _sheet_jahr(wb, conn, jahr):
     ws.cell(a + 6, 7, f"{jahr} - 100K:"); put(a + 6, 8, _eur(w["kredit_100_jahr_cent"]))
     ws.cell(a + 7, 2, "AfA Basis (Spalte E) = Anschaffungskosten kumuliert inkl. Vorjahre und offener Raten (Leitwert); "
             f"davon bezahlt: Wohnung {w['anzeige']['afa_wohnung_davon_bezahlt']} €, Küche {w['anzeige']['afa_kueche_davon_bezahlt']} €")
+    # 0.12.0 (S6): Block „Steuer <jahr>“ — nur Text/Zahlen in Spalte C/D, keine Formeln,
+    # nur wenn mindestens ein Wert ≠ 0; Excel-Spiegel (A–N, Summen, Import-Stoppzeile) bleibt unverändert
+    steuer = [("Einnahmen", w["einnahmen_cent"]), ("AfA Wohnung (berechnet)", w["afa_wohnung_cent"]),
+              ("AfA Küche (berechnet)", w["afa_kueche_cent"]), ("AfA gesamt", w["afa_gesamt_cent"]),
+              ("Einkünfte", w["einkuenfte_cent"])]
+    if any(v for _, v in steuer):
+        r = a + 9
+        ws.cell(r, 3, f"Steuer {jahr}:").font = Font(bold=True)
+        for i, (label, v) in enumerate(steuer, 1):
+            ws.cell(r + i, 3, label)
+            put(r + i, 4, _eur(v))
     ws.auto_filter.ref = f"A2:N{max(r_i, 3)}"
     for col, wd in zip("ABCDEFGHIJKLMN", (6, 38, 26, 14, 10, 12, 8, 14, 22, 12, 9, 14, 18, 40)):
         ws.column_dimensions[col].width = wd
@@ -105,7 +116,8 @@ def _sheet_einnahmen(wb, conn, von=None, bis=None):
         FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id
         LEFT JOIN mietverhaeltnis m ON m.id=z.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
         WHERE z.richtung='Einnahme' AND z.kostenwirksam=0 AND z.status='aktiv'
-          AND (? IS NULL OR z.datum_zahlung >= ?) AND (? IS NULL OR z.datum_zahlung <= ?)
+          AND (? IS NULL OR COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER)) >= CAST(substr(?,1,4) AS INTEGER))
+          AND (? IS NULL OR COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER)) <= CAST(substr(?,1,4) AS INTEGER))
         ORDER BY z.datum_zahlung, z.id""", (von, von, bis, bis)).fetchall()
     summe = 0
     r_i = 1

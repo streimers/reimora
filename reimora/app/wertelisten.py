@@ -33,13 +33,14 @@ _SEED = {
                       ("Entnahme", None, None), ("Zins", None, None)],
     "zahlung_kategorie": [
         ("Miete", "miete", "einnahme"), ("Stellplatz", None, "einnahme"), ("Küche", None, "beide"),
-        ("Nebenkosten", None, "einnahme"), ("Hausgeld", "hausgeld", "ausgabe"),
+        ("Nebenkosten", "nebenkosten", "einnahme"), ("Hausgeld", "hausgeld", "ausgabe"),
         ("Erhaltungsrücklage", "erhaltungsruecklage", "beide"), ("Zinsen", "zinsen", "ausgabe"),
         ("Tilgung", "tilgung", "ausgabe"), ("Kaufpreis", None, "ausgabe"),
         ("Erwerbsnebenkosten", None, "ausgabe"), ("Vermietungskosten", None, "ausgabe"),
         ("Darlehensrückfluss", "darlehensrueckfluss", "einnahme"), ("Reparatur", "reparatur", "ausgabe"),
-        ("Versicherung", None, "ausgabe"), ("Vorschuss WEG", "vorschuss_weg", "ausgabe"),
-        ("Sonstiges", "sonstiges", "beide")],
+        ("Versicherung", "versicherung", "ausgabe"), ("Vorschuss WEG", "vorschuss_weg", "ausgabe"),
+        ("Sonstiges", "sonstiges", "beide"),
+        ("Erhaltungsrücklage verbraucht", "ruecklage_verbraucht", "ausgabe")],
 }
 
 # Tabelle/Spalte, die eine Liste verwendet (verwendet-Zähler, Löschsperre, Backfill)

@@ -57,9 +57,10 @@ def _nach_006(conn: sqlite3.Connection) -> None:
 NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
 # 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern),
-# 011 die WEG-Sollstellung (Spalten weg), 012 Wertelisten-Textspalten weg/Tabellen-Neubau:
-# alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
-OHNE_FK = {8, 10, 11, 12}
+# 011 die WEG-Sollstellung (Spalten weg), 012 Wertelisten-Textspalten weg/Tabellen-Neubau,
+# 013 zahlung (CHECK steuerjahr_herkunft um 'regel'): alle brauchen PRAGMA foreign_keys=OFF
+# außerhalb der Transaktion
+OHNE_FK = {8, 10, 11, 12, 13}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -247,6 +248,17 @@ def _nach_012(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[12] = _nach_012
+
+
+def _nach_013(conn: sqlite3.Connection) -> None:
+    """013: zahlung neu bauen — CHECK steuerjahr_herkunft um 'regel' erweitern (Muster wie
+    _nach_011/_nach_012). Auf zahlung hängen keine Trigger; Indizes/IDs werden übernommen."""
+    _tabelle_neubau(conn, "zahlung",
+                    [("CHECK (steuerjahr_herkunft IN ('auto','manuell'))",
+                      "CHECK (steuerjahr_herkunft IN ('auto','manuell','regel'))")])
+
+
+NACH_MIGRATION[13] = _nach_013
 
 
 def neueste_version() -> int:

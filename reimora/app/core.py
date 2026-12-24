@@ -18,6 +18,10 @@ KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten", "Hausgeld", "Erhal
               "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten",
               "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges")
 VORSCHUSS_SCHLUESSEL = "vorschuss_weg"      # Zufluss an die WEG: nie kostenwirksam, nie steuerlich (KONZEPT 24.12.2026)
+VERBRAUCH_SCHLUESSEL = "ruecklage_verbraucht"   # 0.12.0: von der WEG verausgabte Erhaltungsrücklage (Sofort, bezahlt n/a)
+# 0.12.0 (§ 11 Abs. 1 Satz 2 EStG): regelmäßig wiederkehrende Zahlungen, für die der
+# 10-Tage-Vorschlag gilt (Schlüssel aus Migration 013/Seed, kein Text-Fallback, A-124)
+REGELMAESSIGE_SCHLUESSEL = ("miete", "nebenkosten", "hausgeld", "zinsen", "versicherung")
 ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten")
 WARN_TAG = 15      # Rückstandswarnung ab Monatsmitte (Sören 21.12.)
 
@@ -207,7 +211,9 @@ def steuerjahr_aus(bezahlt, datum_zahlung):
 
 
 def steuerjahr_hinweis(datum_zahlung):
-    """§ 11 Abs. 2 EStG (10-Tage-Regel): Zahlung 22.12.–10.01. → Warnhinweis, Entscheidung per Hand.
+    """§ 11 Abs. 1 Satz 2 EStG (10-Tage-Regel): Zahlung 22.12.–10.01. → Hinweis, Entscheidung per Hand.
+    Der automatische Vorschlag (steuerjahr_vorschlag) greift nur mit Fälligkeit im Gegenfenster
+    und einer regelmäßig wiederkehrenden Kategorie — sonst bleibt es bei diesem Hinweis.
     Liefert None oder {hinweis, standard, alternative}."""
     if not datum_zahlung:
         return None
@@ -218,10 +224,35 @@ def steuerjahr_hinweis(datum_zahlung):
         alt = d.year - 1
     else:
         return None
-    return {"hinweis": (f"Zahlung {d.strftime('%d.%m.%Y')} liegt im 10-Tage-Fenster um den Jahreswechsel (§ 11 Abs. 2 EStG): "
-                        f"regelmäßig wiederkehrende Ausgaben gehören zum Fälligkeitsjahr, sonst zum Zahlungsjahr. "
+    return {"hinweis": (f"Zahlung {d.strftime('%d.%m.%Y')} liegt im 10-Tage-Fenster um den Jahreswechsel "
+                        f"(§ 11 Abs. 1 Satz 2 EStG). Regelmäßig wiederkehrende Zahlungen gelten im Jahr der "
+                        f"Fälligkeit — hier fehlt die Fälligkeit im Gegenfenster oder die Zahlung ist nicht "
+                        f"regelmäßig wiederkehrend, dann gilt das Zahlungsjahr. "
                         f"Steuerjahr {d.year} (Zahlung) oder {alt}? Bitte bewusst entscheiden."),
             "standard": d.year, "alternative": alt}
+
+
+def steuerjahr_vorschlag(kat_schluessel, bezahlt, faellig, datum_zahlung):
+    """10-Tage-Regel (§ 11 Abs. 1 Satz 2 EStG), automatische Vorbelegung (0.12.0): regelmäßig
+    wiederkehrende Zahlung (Schlüssel), bezahlt, mit Fälligkeit im Gegenfenster.
+    Zahlung 22.12.–31.12. + fällig 01.01.–10.01. des Folgejahres → Folgejahr; Zahlung
+    01.01.–10.01. + fällig 22.12.–31.12. des Vorjahres → Vorjahr. Sonst None."""
+    if bezahlt != "ja" or not datum_zahlung or not faellig:
+        return None
+    if kat_schluessel not in REGELMAESSIGE_SCHLUESSEL:
+        return None
+    z = date.fromisoformat(str(datum_zahlung)[:10])
+    f = date.fromisoformat(str(faellig)[:10])
+    if z.month == 12 and z.day >= 22 and f.month == 1 and f.day <= 10 and f.year == z.year + 1:
+        vorschlag, richtung = z.year + 1, "gilt als im Folgejahr zugeflossen"
+    elif z.month == 1 and z.day <= 10 and f.month == 12 and f.day >= 22 and f.year == z.year - 1:
+        vorschlag, richtung = z.year - 1, "gilt als im Vorjahr abgeflossen"
+    else:
+        return None
+    return {"vorschlag": vorschlag,
+            "text": (f"{richtung} (10-Tage-Regel, § 11 Abs. 1 Satz 2 EStG): regelmäßig wiederkehrend, "
+                     f"fällig am {f.strftime('%d.%m.%Y')}, gezahlt am {z.strftime('%d.%m.%Y')}"),
+            "standard": z.year, "alternative": vorschlag}
 
 
 def _steuerjahr_pruefen(sj, bezahlt, dz):
@@ -330,6 +361,23 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
         raise Fehler("Ausgabe braucht einen positiven Betrag (Rückbuchung: Storno; negativ nur bei Erhaltungsrücklage)")
     weg_topf = _flag(d.get("weg_topf"), "weg_topf")
     _vorschuss_pruefen(kat, richtung, steuerart, d.get("kostenwirksam"), weg_topf)
+    if kat.get("schluessel") == VERBRAUCH_SCHLUESSEL:      # 0.12.0: Verausgabung durch die WEG
+        if richtung != "Ausgabe":
+            raise Fehler("Erhaltungsrücklage verbraucht ist eine Ausgabe (Ihr Anteil laut WEG-Mitteilung)")
+        if steuerart != "Sofort":
+            raise Fehler("Erhaltungsrücklage verbraucht: steuerart='Sofort' ist zwingend (Abzug erst bei Verausgabung)")
+        if d.get("kostenwirksam") in (0, "0", False, "nein"):
+            raise Fehler("Erhaltungsrücklage verbraucht ist kostenwirksam (kostenwirksam=1 ist zwingend)")
+        if dz:
+            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (bezahlt n/a — kein Geldabfluss)")
+        if d.get("steuerjahr") not in (None, ""):
+            raise Fehler("Erhaltungsrücklage verbraucht trägt kein steuerjahr (bezahlt n/a)")
+        bezahlt, sj, sj_herk = "n/a", None, None          # steuerjahr bleibt NULL, jahr folgt datum_rechnung/heute
+    # 0.12.0 (S4b): 10-Tage-Vorschlag (§ 11 Abs. 1 Satz 2) — nur ohne Handentscheidung (steuerjahr leer)
+    vorschlag = None if kat.get("schluessel") == VERBRAUCH_SCHLUESSEL else \
+        steuerjahr_vorschlag(kat.get("schluessel"), bezahlt, d.get("faellig"), dz)
+    if vorschlag and d.get("steuerjahr") in (None, ""):
+        sj, sj_herk = vorschlag["vorschlag"], "regel"
     verw = (d.get("verwendung") or "").strip()
     if not verw:
         raise Fehler("verwendung fehlt")
@@ -349,13 +397,18 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
          d.get("vorgang_id"), wer, sj, sj_herk, weg_topf, 1 if d.get("vorgangsbuchung") else 0))
     zid = cur.lastrowid
     log_aenderung(conn, "zahlung", zid, wer, "angelegt",
-                  (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
+                  "10-Tage-Regel (§ 11 Abs. 1 Satz 2)" if sj_herk == "regel"
+                  else ((d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None))
     auto = None
     if richtung == "Einnahme" and mv_id and not ohne_auto:
         auto = _auto_zuordnen(conn, zid, heute or config.heute(), wer)
     suche.reindex_zahlung(conn, zid)
     out = _zahlung_dict(zahlung_holen(conn, zid))
-    out["steuerjahr_hinweis"] = steuerjahr_hinweis(dz) if sj is not None else None
+    if sj_herk == "regel" and vorschlag:
+        out["steuerjahr_hinweis"] = {"hinweis": vorschlag["text"], "standard": vorschlag["standard"],
+                                     "alternative": vorschlag["vorschlag"]}
+    else:
+        out["steuerjahr_hinweis"] = steuerjahr_hinweis(dz) if sj is not None else None
     out["zuordnung"] = auto
     if richtung == "Einnahme" and mv_id and auto and not auto["zugeordnet"]:
         out["vorschlaege"] = vorschlaege(conn, zid, heute)
@@ -515,14 +568,45 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         # kostenwirksam hängt an der Kategorie: Wechsel von/zu Vorschuss WEG kippt Kostensummen → nur per Storno + neue Buchung
         raise Fehler("Kategorie 'Vorschuss WEG' lässt sich bei Ausgaben nicht nachträglich setzen oder entfernen "
                      "(kostenwirksam würde kippen): Storno + neue Buchung")
-    if {"bezahlt", "datum_zahlung", "steuerjahr"} & set(neu):
+    # 0.12.0 (S3): Endzustand „Erhaltungsrücklage verbraucht“ — Sofort/n-a erzwingen (Anlegen wie Ändern)
+    kat_alt = _kategorie_holen(conn, z["kategorie_id"])
+    verbrauch_neu = kat_neu.get("schluessel") == VERBRAUCH_SCHLUESSEL
+    verbrauch_alt = kat_alt.get("schluessel") == VERBRAUCH_SCHLUESSEL
+    if verbrauch_neu:
+        if z["richtung"] != "Ausgabe":
+            raise Fehler("Erhaltungsrücklage verbraucht ist eine Ausgabe (Ihr Anteil laut WEG-Mitteilung)")
+        if st_neu != "Sofort":
+            raise Fehler("Erhaltungsrücklage verbraucht: steuerart='Sofort' ist zwingend (Abzug erst bei Verausgabung)")
+        if not verbrauch_alt and "bezahlt" not in neu:
+            neu["bezahlt"] = "n/a"               # Kategoriewechsel darauf erzwingt Sofort/n-a
+        elif "bezahlt" in neu and neu["bezahlt"] != "n/a":
+            raise Fehler("bezahlt bleibt n/a (Erhaltungsrücklage verbraucht ist kein Geldabfluss)")
+        if neu.get("datum_zahlung", z["datum_zahlung"]):
+            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (bezahlt n/a — kein Geldabfluss)")
+        neu["steuerjahr"] = None
+        neu["steuerjahr_herkunft"] = None
+        vorher["steuerjahr"] = z["steuerjahr"]
+        vorher["steuerjahr_herkunft"] = z["steuerjahr_herkunft"]
+    elif {"bezahlt", "datum_zahlung", "steuerjahr", "faellig", "kategorie_id"} & set(neu):
+        # 0.12.0 (S4b): Vorschlag neu rechnen bei auto/regel; Handentscheidung (manuell) bleibt stehen
         bez, dz = neu.get("bezahlt", z["bezahlt"]), neu.get("datum_zahlung", z["datum_zahlung"])
         if bez == "ja" and not dz:
             raise Fehler("bezahlt=ja braucht datum_zahlung (Zuflussjahr)")
         wunsch = neu.get("steuerjahr") if "steuerjahr" in neu else None   # neue Zahlungsdaten setzen die Vorgabe zurück
-        neu["steuerjahr"] = _steuerjahr_pruefen(wunsch, bez, dz)
-        neu["steuerjahr_herkunft"] = None if neu["steuerjahr"] is None else ("manuell" if wunsch not in (None, "") else "auto")
-        if neu["steuerjahr_herkunft"] == "manuell" and not (grund or "").strip():
+        if wunsch not in (None, ""):
+            neu["steuerjahr"] = _steuerjahr_pruefen(wunsch, bez, dz)
+            neu["steuerjahr_herkunft"] = "manuell"
+        elif z["steuerjahr_herkunft"] == "manuell":
+            neu.pop("steuerjahr", None)          # Sörens Wahl bleibt (Handentscheidung mit Grund)
+            neu.pop("steuerjahr_herkunft", None)
+        else:
+            v = steuerjahr_vorschlag(kat_neu.get("schluessel"), bez, neu.get("faellig", z["faellig"]), dz)
+            if v:
+                neu["steuerjahr"], neu["steuerjahr_herkunft"] = v["vorschlag"], "regel"
+            else:
+                neu["steuerjahr"] = steuerjahr_aus(bez, dz)
+                neu["steuerjahr_herkunft"] = None if neu["steuerjahr"] is None else "auto"
+        if neu.get("steuerjahr_herkunft") == "manuell" and not (grund or "").strip():
             raise Fehler("Manuelles steuerjahr braucht einen Grund")
         vorher["steuerjahr"] = z["steuerjahr"]
         vorher["steuerjahr_herkunft"] = z["steuerjahr_herkunft"]

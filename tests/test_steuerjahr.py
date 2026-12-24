@@ -70,9 +70,12 @@ def test_herkunft_auto_manuell_und_grund_pflicht(conn):
     a = conn.execute("SELECT grund, vorher_json FROM aenderung WHERE tabelle='zahlung' AND datensatz_id=? ORDER BY id DESC LIMIT 1",
                      (z["id"],)).fetchone()
     assert a["grund"] == "Fälligkeit 1.1." and "auto" in a["vorher_json"]
-    # neue Zahlungsdaten setzen die Handentscheidung zurück
+    # 0.12.0 (S4b): Handentscheidung (manuell) bleibt bei neuen Zahlungsdaten stehen — nur
+    # auto/regel werden neu gerechnet; jahr folgt weiter dem Datum.
     z3 = core.zahlung_aendern(conn, z["id"], {"datum_zahlung": "2026-06-01"}, "Datum korrigiert")
-    assert (z3["steuerjahr"], z3["steuerjahr_herkunft"]) == (2026, "auto")
+    assert (z3["steuerjahr"], z3["steuerjahr_herkunft"]) == (2027, "manuell")
+    z4 = core.zahlung_aendern(conn, z["id"], {"steuerjahr": 2026}, "doch Zahlungsjahr, neue Wahl")
+    assert (z4["steuerjahr"], z4["steuerjahr_herkunft"]) == (2026, "manuell")
     o = ausgabe(conn, bezahlt="nein")
     assert o["steuerjahr_herkunft"] is None
 

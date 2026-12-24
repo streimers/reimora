@@ -169,7 +169,7 @@ function eintragBearbeiten(e, o, neuladen) {
   } }, h("div", { class: "voll" }, h("strong", {}, "Eintrag ändern")), fld("Datum", datum), fld("Zeit", zeit), fld("Art", art), fld("Richtung", richt),
     fld("Text", text, "voll"), fld("Grund (Änderungsverlauf)", grund, "voll"),
     h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
-      abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);
+      abbrechenPlatz(() => form, neuladen)), msg);
   return form;
 }
 
@@ -259,7 +259,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
 
     // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
     const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
-    const dr = h("input", { type: "date", value: lokalHeute() }), bez = h("select", {}, opts(["ja", "nein"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
+    const dr = h("input", { type: "date", value: lokalHeute() }), bez = h("select", {}, opts(["ja", "nein", "n/a"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
     // A-106 (0.11.0): Kategorien aus der Werteliste — Ausgabe zeigt ausgabe+beide, Einnahme einnahme+beide
     const AKAT = vs.kategorien_ausgabe.length ? vs.kategorien_ausgabe : ["Sonstiges"];
     const kat = h("select", {}, opts(AKAT, AKAT[0]));
@@ -269,10 +269,16 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const wegZeile = h("label", { class: "voll check" }, wegTopf, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)");
     const vorschussHinweis = h("div", { class: "hinweis voll", hidden: true }, "Vorschuss WEG: Zufluss an die WEG, steuerlich „keine“ und in keiner Kostensumme. Die Rückzahlung buchen Sie als „Andere Einnahme“ mit derselben Kategorie.");
     const vorschussText = katTextFuer("vorschuss_weg") || "Vorschuss WEG";   // umbenannt? Text kommt aus der Werteliste
+    // 0.12.0: „Erhaltungsrücklage verbraucht“ — Sofort/n/a, mindert den Rücklage-Bestand (kein Geldabfluss);
+    // Datum der Verausgabung laut WEG-Mitteilung gehört ins Feld „Datum Rechnung“ (nur Erhaltungsmaßnahmen)
+    const verbrauchText = katTextFuer("ruecklage_verbraucht") || "Erhaltungsrücklage verbraucht";
+    const verbrauchHinweis = h("div", { class: "hinweis voll", hidden: true }, "Erhaltungsrücklage verbraucht: mindert den Rücklage-Bestand, kein Geldabfluss (bezahlt n/a, kein Zahlungsdatum). Nur Erhaltungsmaßnahmen, als „Datum Rechnung“ das Datum der Verausgabung laut WEG-Mitteilung angeben.");
     const katPruefen = () => {
-      const v = kat.value === vorschussText;
-      vorschussHinweis.hidden = !v; wegZeile.hidden = v;
-      if (v) { wegTopf.checked = false; st.value = "keine"; } else if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
+      const v = kat.value === vorschussText, rv = kat.value === verbrauchText;
+      vorschussHinweis.hidden = !v; verbrauchHinweis.hidden = !rv; wegZeile.hidden = v || rv;
+      if (v) { wegTopf.checked = false; st.value = "keine"; bez.value = "nein"; }
+      else if (rv) { st.value = "Sofort"; bez.value = "n/a"; dz.value = ""; }
+      else if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
       kat.dataset.vorher = kat.value;
     };
     kat.addEventListener("change", katPruefen);
@@ -319,7 +325,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         ab.value = ""; wegTopf.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
       } catch (err) { meldung(ergebnis, err.message); }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
-      fld("Kategorie", kat), fld("Steuerart", st, "steuer"), vorschussHinweis, wegZeile,
+      fld("Kategorie", kat), fld("Steuerart", st, "steuer"), vorschussHinweis, verbrauchHinweis, wegZeile,
       fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
 
@@ -365,10 +371,11 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
   });
 }
 
-function steuerjahrWahl(z) {   // 10-Tage-Regel: Entscheidung per Hand
+function steuerjahrWahl(z) {   // 10-Tage-Regel (§ 11 Abs. 1 Satz 2): Text aus dem Backend, Entscheidung per Hand
   const h2 = z.steuerjahr_hinweis; const m = h("div");
   const setze = async (j) => { try { await api("/zahlungen/" + z.id, { method: "PUT", json: { steuerjahr: j, grund: `Steuerjahr bewusst auf ${j} gesetzt (10-Tage-Regel)` } }); meldung(m, `Steuerjahr ${j} gespeichert.`, "ok"); } catch (e) { meldung(m, e.message); } };
   return h("div", { class: "warnbox" }, h2.hinweis, h("div", { class: "row" },
-    h("button", { class: "sek", onclick: () => setze(h2.standard) }, `Steuerjahr ${h2.standard} (Zahlung)`), h("button", { class: "sek", onclick: () => setze(h2.alternative) }, `Steuerjahr ${h2.alternative}`)), m);
+    h("button", { class: "sek", onclick: () => setze(h2.alternative) }, `Vorschlag ${h2.alternative} übernehmen`),
+    h("button", { class: "sek", onclick: () => setze(h2.standard) }, `Beim Zahlungsjahr ${h2.standard} bleiben`)), m);
 }
 

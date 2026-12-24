@@ -104,6 +104,18 @@ const abbrechenKnopf = (form, initial, schliessen, text = "Abbrechen") => h("but
     e.preventDefault();
     if (await verwerfenPruefen(form, initial)) schliessen();
   } }, text);
+// 0.12.0-Fix (W3-Regression aus 0.11.0): stand `abbrechenKnopf(form, …)` innerhalb des
+// `const form = h(…)`-Initialisierers, warf die Seite „Cannot access 'form' before
+// initialization“ (Buchungs-/Objekt-/Kontakt-/Mietverhältnis-Detail, Eintrag bearbeiten).
+// Der Platzhalter wird per Mikrotask ersetzt, sobald das Formular existiert.
+const abbrechenPlatz = (holeForm, schliessen, text = "Abbrechen") => {
+  const platz = h("span", {});
+  queueMicrotask(() => {
+    const f = holeForm();
+    platz.replaceWith(abbrechenKnopf(f, formSchnappschuss(f), schliessen, text));
+  });
+  return platz;
+};
 const abbrechenLink = (form, initial, href, text = "Abbrechen") => h("a", {
   class: "btn sek", href, onclick: async (e) => {
     e.preventDefault();
@@ -419,6 +431,9 @@ async function viewAuswertungen() {
       weg_topf_zufluss_jahr: `#/buchungen?jahr=${jahr}&kategorie=${[katTextFuer("hausgeld"), katTextFuer("vorschuss_weg")].filter(Boolean).join(",")}`,
       ruecklage_zugefuehrt_jahr: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("erhaltungsruecklage") || "Erhaltungsrücklage"}`,
       weg_topf_minderung_jahr: `#/buchungen?jahr=${jahr}&weg_topf=1`,
+      // 0.12.0: Einnahmen — Texte aller Einnahme-Kategorien (gilt_fuer einnahme|beide), analog weg_topf_zufluss_jahr
+      einnahmen: `#/buchungen?jahr=${jahr}&kategorie=${(state.wertelisten?.zahlung_kategorie || [])
+        .filter((x) => x.gilt_fuer === "einnahme" || x.gilt_fuer === "beide").map((x) => x.text).join(",")}`,
     };
     // W2: Anzeige-Auswahl (einstellung auswertung_anzeige, fehlt/leer = alles); leere Gruppe entfällt
     const auswahl = konfig.auswahl || [];
@@ -435,7 +450,13 @@ async function viewAuswertungen() {
           return [h("dt", {}, x.label + jahrLabel(x.schluessel)),
             links[x.schluessel] ? h("dd", {}, h("a", { href: links[x.schluessel] }, betrag + " €")) : h("dd", {}, betrag + " €")];
         })),
-        gruppe.name === "WEG-Topf und Rücklage" ? h("p", { class: "muted" }, "WEG-Topf = Hausgeld und Vorschuss an die WEG, abzüglich der Ausgaben, die Sie in der Buchung als „mindert WEG-Topf“ markiert haben (Betrag = Ihr Anteil laut WEG). Der Vorschuss zählt in keiner Kosten- oder Steuersumme.") : null);
+        gruppe.name === "WEG-Topf und Rücklage" ? h("p", { class: "muted" }, "WEG-Topf = Hausgeld und Vorschuss an die WEG, abzüglich der Ausgaben, die Sie in der Buchung als „mindert WEG-Topf“ markiert haben (Betrag = Ihr Anteil laut WEG). Der Vorschuss zählt in keiner Kosten- oder Steuersumme.") : null,
+        gruppe.name === "Steuer" ? [
+          (w.einnahmen_je_kategorie || []).length ? h("div", { class: "liste" }, w.einnahmen_je_kategorie.map((x) =>
+            h("div", { class: "item" }, h("div", { class: "t" }, x.kategorie), h("div", { class: "s" }, `${x.anzahl_zeilen} Zeile${x.anzahl_zeilen === 1 ? "" : "n"}`),
+              h("div", { class: "b" }, euro(x.betrag_cent))))) : null,
+          h("p", { class: "muted" }, "Einkünfte = Einnahmen − Finanzierung − Sofort − AfA (Überschuss der Werbungskosten). Die AfA-Werte sind gerechnet, die gebuchten AfA-Basisbeträge stehen oben."),
+        ] : null);
     };
     // W2: „Selbst filtern“ — Kategorien (Mehrfachauswahl), von/bis, Anwenden; Ergebnis unten
     const fKatFeld = mehrfachFeld("alle Kategorien", kategorienTexte().map((k) => [k, k]), fKat, () => {});
@@ -650,7 +671,7 @@ async function viewBuchung(id) {
       z.richtung === "Ausgabe" ? h("label", { class: "check voll" }, eWeg, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)") : null,
       fld("Notiz", eNotiz, "voll"), fld("Grund (Änderungsverlauf)", eGrund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
-        abbrechenKnopf(bearbForm, formSchnappschuss(bearbForm), () => { bearbForm.closest("details")?.removeAttribute("open"); }),
+        abbrechenPlatz(() => bearbForm, () => { bearbForm.closest("details")?.removeAttribute("open"); }),
         h("p", { class: "muted" }, z.vorgangsbuchung
         ? "Vorgangsbuchung (Mieteingang/WEG-Zahlung): bezahlt, Zahlungsdatum und Kategorie werden hier gesperrt — über den Monatsvorgang oder Storno korrigieren. Betrag und Richtung gehen nur über Storno."
         : "Betrag und Richtung lassen sich nicht ändern — dafür die Buchung stornieren und neu anlegen.")), msg);

@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.12.0 — Steuer: Objekt-Steuerangaben, AfA, Einnahmen/Einkünfte, Rücklage-Verbrauch, Regel-Fixes (24.12.2026)
+- **S1 Objekt-Steuerangaben (Migration 013, `user_version` 13):** optionale Felder `bodenwert_cent`
+  (auch `bodenwert` als Euro-Text), `afa_beginn` (JJJJ-MM), `afa_methode` (linear|degressiv),
+  `afa_wechsel_jahr` (nur degressiv, Startjahr bis Startjahr+32) am Objekt; AfA nur an einem Objekt
+  (`zahlung` trägt keine Objektzuordnung). `steuerjahr_herkunft` bekommt den dritten Wert `regel`
+  (Tabellen-Neubau `zahlung` über `_tabelle_neubau`, Fremdschlüsselprüfung nach dem Neubau).
+  MCP-Schemas `objekt_neu`/`objekt_aendern` um die Felder erweitert, `objekt_detail` liefert den
+  Block `steuer` mit (keine neuen Werkzeuge, MCP bleibt 82).
+- **S2 AfA-Engine (`app/afa.py`, Rechengröße — keine Tabelle, keine Buchung):** Gebäude-Basis =
+  Summe `AfA Wohnung` (status aktiv, inkl. offener Raten) − Bodenwert; linear 3 %, degressiv 5 %
+  vom Restwert, 33 AfA-Jahre ab Startjahr (Startjahr anteilig 13 − Startmonat von 12), Wechsel
+  degressiv → linear = Restwert ÷ Restnutzungsdauer, letztes Jahr nimmt den Rest; nachträgliche
+  AK (`zahlung.jahr` > Startjahr) prospektiv mit Hinweis. Küche linear über 120 Monate ab der
+  ersten bezahlten `AfA Küche`-Zahlung (Q4; Hinweis auf Berater-Abgleich im Objekt-Detail).
+  Degressiv ohne Wechsel endet nach 33 Jahren mit Restwert + Hinweis und `empfohlenes_wechsel_jahr`.
+  Neue Jahreswerte `einnahmen_cent` (Zuflussjahr, mit `einnahmen_je_kategorie`),
+  `afa_wohnung_cent`, `afa_kueche_cent`, `afa_gesamt_cent`, `einkuenfte_cent` und Anzeige-Gruppe
+  „Steuer“ (erscheint bei Bestandsinstallationen automatisch, keine Auswahl nötig).
+- **S3 „Erhaltungsrücklage verbraucht“:** neue Buchungskategorie (Schlüssel
+  `ruecklage_verbraucht`); Ausgabe, zwingend `steuerart='Sofort'`, `bezahlt='n/a'`, kein
+  Zahlungsdatum, `steuerjahr` bleibt NULL — der Betrag (Sörens Anteil laut WEG-Mitteilung,
+  `datum_rechnung` = Datum der Verausgabung) mindert `ruecklage_bestand_cent` und erscheint als
+  `ruecklage_verbraucht_jahr_cent` in der Gruppe „WEG-Topf und Rücklage“; `sofort_cent` zählt
+  `bezahlt IN ('ja','n/a')`. Prüfung beim Anlegen und Ändern (Kategorie/Steuerart/bezahlt).
+- **S4 Regel-Fixes:** `zinsen_cent`/`tilgung_cent`/`ruecklage_cent` und der Darlehensrückfluss
+  filtern auf `bezahlt='ja'` und vergleichen über `kategorie_schluessel` (A-124). 10-Tage-Regel
+  (§ 11 Abs. 1 Satz 2 EStG): bei regelmäßig wiederkehrenden Zahlungen (miete, nebenkosten,
+  hausgeld, zinsen, versicherung) mit Fälligkeit im Gegenfenster belegt die App `steuerjahr`
+  automatisch vor (`steuerjahr_herkunft='regel'`, automatischer Grund), Antworttext erklärt
+  Vorschlag; ohne Fälligkeit/Einmalzahlung nur Hinweis. Änderungen an Datum/Fälligkeit/Kategorie
+  rechnen den Vorschlag neu (auto/regel), eine Handentscheidung (`manuell` mit Grund) bleibt
+  stehen.
+- **S5 UI:** Objektformular Abschnitt „Steuer (optional)“ (Bodenwert, AfA-Beginn, Methode,
+  Wechseljahr); Objekt-Detail Block „Steuer“ (Basis, Reihe Jahr/AfA/Restwert, Hinweise);
+  Auswertungsseite Gruppe „Steuer“ mit Einnahmen-Aufschlüsselung je Kategorie und
+  Einkünfte-Erläuterung; Buchungsformular stellt bei „Erhaltungsrücklage verbraucht“ Sofort/n-a
+  ein (Hinweiszeile); Steuerjahr-Wahl zeigt Backend-Texte (Vorschlag übernehmen / beim
+  Zahlungsjahr bleiben).
+- **S6 Export:** Blatt „Einnahmen“ filtert nach Zuflussjahr
+  (`COALESCE(steuerjahr, Jahr(datum_zahlung))`), wie `einnahmen_cent`; unter dem bestehenden
+  Block je Jahr neu „Steuer <jahr>“ (Einnahmen, AfA berechnet, AfA gesamt, Einkünfte; nur bei
+  Wert ≠ 0). Excel-Spiegel (A–N, Summen, Import-Stoppzeile) unverändert.
+- Migration 013 auf Kopie der echten DB geprüft (v12 → v13, Summen identisch,
+  `foreign_key_check` 0); Golden-Zahlen 2025/2026 unverändert; SW-Cache `reimora-shell-v29`;
+  Version 0.12.0.
+
 ## 0.11.1 — A-124: umbenannte Buchungskategorien brechen keine internen Pfade mehr (24.12.2026)
 - **Schlüssel statt Text (Variante a):** Mieteingang-Formular (erfassung), „Mieteingang bestätigen“
   (core) und WEG-Zahlung (weg) legen ihre Buchungen mit `kategorie_schluessel` (miete, hausgeld)
