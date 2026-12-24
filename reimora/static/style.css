@@ -125,6 +125,12 @@ details.aktion[open]>summary { margin-bottom:10px; }
 .neu-panel { margin:0 0 18px; padding:14px 16px 16px; border:1px solid var(--line); border-radius:18px; background:var(--card); box-shadow:0 12px 34px var(--shadow-soft); }
 .neu-panel>form.grid { border:0; padding:0; background:transparent; }
 .neu-panel .listHead { align-items:center; margin-bottom:12px; }
+.bestaetigung { grid-column:1/-1; margin:10px 0; }
+.bestaetigung.gefahr { border-color:var(--open); }
+.bestaetigung .listHead { margin-bottom:6px; }
+.bestaetigung .listHead h2 { margin:0; font-size:17px; }
+.bestaetigung-text { margin:0 0 10px; color:var(--muted,inherit); }
+.bestaetigung .row { margin:4px 0 0; }
 .dialog-backdrop { position:fixed; inset:0; z-index:90; background:rgba(15,20,19,.5); }
 .booking-panel.open { position:relative; z-index:101; }
 .text-action { display:inline-flex; align-items:center; gap:7px; color:var(--accent-ink); font-weight:700; }

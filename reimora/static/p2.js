@@ -48,9 +48,9 @@ function anhangEl(a, nachLoeschen) {
   if (!nachLoeschen) return el;
   const meld = h("div");
   return h("div", { class: "anhang" }, el, h("button", { type: "button", class: "sek", title: "Anhang endgültig löschen", onclick: async () => {
-    const grund = prompt(`„${a.dateiname}“ löschen — Grund:`, "aus UI");
-    if (!grund || !grund.trim()) return;
-    try { await api("/anhaenge/" + a.id, { method: "DELETE", json: { grund: grund.trim() } }); nachLoeschen(); } catch (e) { meldung(meld, e.message); }
+    const b = await bestaetigen(`„${a.dateiname}“ löschen?`, { text: "Datei, Zeile und Verlauf werden endgültig entfernt.", grund: true, ok: "Löschen", gefahr: true });
+    if (!b) return;
+    try { await api("/anhaenge/" + a.id, { method: "DELETE", json: { grund: b.grund } }); nachLoeschen(); } catch (e) { meldung(meld, e.message); }
   } }, icon("trash"), "Endgültig löschen"), meld);
 }
 
@@ -261,10 +261,10 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     };
     if (vs.letzte) uebernehmen(vs.letzte, `Vorbelegt aus der letzten Ausgabe „${vs.letzte.verwendung}“ (${vs.letzte.betrag} €) — Datum und Betrag eintragen.`);
     // Vorlage wählen: Verwendung, Empfänger, Kategorie, Steuerart (nie Betrag/Datum); bereits Getipptes nur nach Rückfrage überschreiben
-    vorlagenSelect.addEventListener("change", () => {
+    vorlagenSelect.addEventListener("change", async () => {
       const name = vorlagenSelect.value, x = vs.vorlagen[name];
       if (!name || !x) return;
-      if (angefasst.size && !confirm("Bereits eingegebene Werte (" + [...angefasst].join(", ") + ") durch die Vorlage ersetzen?")) { vorlagenSelect.value = ""; return; }
+      if (angefasst.size && !await bestaetigen("Vorlage übernehmen?", { text: "Bereits eingegebene Werte (" + [...angefasst].join(", ") + ") durch die Vorlage ersetzen?", ok: "Ersetzen", anker: vorlagenSelect })) { vorlagenSelect.value = ""; return; }
       uebernehmen({ ...x, verwendung: name }, `Vorlage „${name}“ übernommen — Betrag und Datum bitte selbst eintragen.`);
       angefasst.clear();
     });

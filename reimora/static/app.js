@@ -38,6 +38,44 @@ async function api(path, opts = {}) {
 
 function meldung(el, text, art = "err") { el.replaceChildren(h("div", { class: art }, text)); }
 
+// Inline-Bestätigung (0.9.1) statt der nativen Browser-Abfragen: klappt im Panel-Stil (section.neu-panel) direkt unter dem Auslöser auf.
+// bestaetigen(titel, { text, grund, eingabe: { label, placeholder }, ok, gefahr, anker, ziel }) → Promise<{ grund, wert } | null>
+// (null = Abbrechen/Escape). `grund`: Pflicht-Grundfeld; `eingabe`: zusätzliches Pflichtfeld (Rückgabe `wert`);
+// `hinweis`: nur Mitteilung, ein Knopf (kein Abbrechen); `anker`: Auslöser (Standard: zuletzt geklicktes Bedienelement), das Panel erscheint hinter dessen Zeile; `ziel`: stattdessen vorn in diesen Container.
+let letzterKlick = null;
+document.addEventListener("click", (e) => { letzterKlick = e.target.closest ? e.target.closest("button,a,select") : null; }, true);
+let offeneBestaetigung = null;
+function bestaetigen(titel, opt = {}) {
+  if (offeneBestaetigung) offeneBestaetigung(null);
+  return new Promise((resolve) => {
+    const anker = opt.anker || letzterKlick;
+    const fehler = h("div");
+    const wert = opt.eingabe ? h("input", { required: true, placeholder: opt.eingabe.placeholder || "", "aria-label": opt.eingabe.label }) : null;
+    const grund = opt.grund ? h("input", { required: true, placeholder: "Grund (Pflicht)", "aria-label": "Grund (Pflicht)" }) : null;
+    const abbrechen = h("button", { type: "button", class: "sek" }, "Abbrechen");
+    const panel = h("section", { class: "neu-panel bestaetigung" + (opt.gefahr ? " gefahr" : ""), role: "group", "aria-label": titel },
+      h("div", { class: "listHead" }, h("h2", {}, titel)),
+      opt.text ? h("p", { class: "bestaetigung-text" }, opt.text) : null,
+      h("form", { class: "grid", onsubmit: (e) => {
+        e.preventDefault();
+        if (wert && !wert.value.trim()) { meldung(fehler, `${opt.eingabe.label} fehlt`); wert.focus(); return; }
+        if (grund && !grund.value.trim()) { meldung(fehler, "Der Grund ist Pflicht"); grund.focus(); return; }
+        fertig({ grund: grund ? grund.value.trim() : "", wert: wert ? wert.value.trim() : "" });
+      } },
+      wert ? fld(opt.eingabe.label, wert, "voll") : null, grund ? fld("Grund", grund, "voll") : null,
+      h("div", { class: "voll row" }, h("button", { type: "submit", class: opt.gefahr ? "gefahr" : "" }, opt.ok || "Bestätigen"), opt.hinweis ? null : abbrechen), fehler));
+    const fertig = (ergebnis) => { offeneBestaetigung = null; panel.remove(); if (anker && anker.isConnected) anker.focus?.({ preventScroll: true }); resolve(ergebnis); };
+    offeneBestaetigung = fertig;
+    abbrechen.addEventListener("click", () => fertig(null));
+    panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fertig(null); } });
+    if (opt.ziel) opt.ziel.prepend(panel);
+    else if (anker && anker.isConnected) (anker.closest(".item, .anhang, .row, p, label") || anker).after(panel);
+    else $app.prepend(panel);
+    panel.scrollIntoView({ block: "nearest" });
+    (wert || grund || abbrechen).focus({ preventScroll: true });
+  });
+}
+
 // ---------------------------------------------------------------- Login
 function showLogin() {
   const out = h("div");
@@ -344,7 +382,7 @@ async function viewBuchungen(oeffnen = false) {
     const schliessen = () => { setDialogUmgebungInert(false); document.body.classList.remove("dialog-open"); try { sessionStorage.setItem("reimora-focus-buchung-cta", "1"); } catch (_) { /* Speicher gesperrt */ } location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : ""); };
     // Klick außerhalb des Panels: nur bei ungesicherten Eingaben nachfragen, sonst direkt schließen (U-07)
     let ungesichert = false;
-    const backdrop = h("div", { class: "dialog-backdrop", "aria-hidden": "true", onclick: () => { if (!ungesichert || confirm("Dialog beenden? Nicht gespeicherte Eingaben gehen verloren.")) schliessen(); } });
+    const backdrop = h("div", { class: "dialog-backdrop", "aria-hidden": "true", onclick: async () => { if (!ungesichert || await bestaetigen("Dialog beenden?", { text: "Nicht gespeicherte Eingaben gehen verloren.", ok: "Verwerfen", gefahr: true, ziel: panel })) schliessen(); } });
     panel.addEventListener("input", () => { ungesichert = true; });
     panel.addEventListener("change", () => { ungesichert = true; });
     new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.classList.contains("ok") || n.querySelector(".ok"))))) ungesichert = false; })
@@ -393,8 +431,9 @@ function wegTopfKnopf(z, id, msg) {
   if (z.richtung !== "Ausgabe" || z.status !== "aktiv" || z.kategorie === "Vorschuss WEG" || z.storno_von_id || z.storniert_durch_id) return null;
   const setzen = !z.weg_topf;
   return h("div", { class: "row" }, h("button", { class: "sek", type: "button", onclick: async () => {
-    const grund = frageGrund(setzen ? "Als Minderung des WEG-Topfs markieren" : "WEG-Topf-Markierung entfernen");
-    if (!grund) return;
+    const b = await bestaetigen(setzen ? "Als Minderung des WEG-Topfs markieren?" : "WEG-Topf-Markierung entfernen?", { grund: true });
+    if (!b) return;
+    const grund = b.grund;
     try { await api("/zahlungen/" + id, { method: "PUT", json: { weg_topf: setzen ? 1 : 0, grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); }
   } }, setzen ? "mindert WEG-Topf (markieren)" : "WEG-Topf-Markierung entfernen"));
 }
@@ -406,7 +445,7 @@ async function viewBuchung(id) {
     const msg = h("div");
     const aktion = (pfad, text, pflichtGrund = true, cls = "sek") => h("button", { class: cls, onclick: async () => {
       let grund = "";
-      if (pflichtGrund) { grund = prompt(text + " — Grund:"); if (!grund) return; }
+      if (pflichtGrund) { const b = await bestaetigen(`${text}?`, { grund: true, ok: text, gefahr: cls === "gefahr" }); if (!b) return; grund = b.grund; }
       try { await api(`/zahlungen/${id}/${pfad}`, { json: { grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); } } }, text);
     const anzeige = (v) => (typeof v === "string" && v.trim().toLowerCase() === "nicht vorhanden") ? "–" : v;
     const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v;

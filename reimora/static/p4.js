@@ -194,12 +194,13 @@ async function viewMietverhaeltnis(id) {
     const ersterMieter = (m.personen.find((p) => p.rolle === "Mieter") || {}).kontakt_id;
     const person = (p) => h("div", { class: "item" }, h("div", { class: "t" }, [h("span", { class: "tag" }, p.rolle), p.kontakt_id ? h("a", { href: "#/kontakt/" + p.kontakt_id }, p.name) : p.name]),
       h("div", { class: "s" }, [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · ")),
-      h("div", { class: "b" }, h("button", { class: "sek", onclick: async () => { const g = prompt(`${p.name} entfernen — Grund:`); if (!g) return; try { await api(`/mietverhaeltnisse/${id}/personen/${p.id}?grund=${encodeURIComponent(g)}`, { method: "DELETE" }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "entfernen")));
+      h("div", { class: "b" }, h("button", { class: "sek", onclick: async () => { const b = await bestaetigen(`${p.name} entfernen?`, { grund: true, ok: "Entfernen", gefahr: true }); if (!b) return; try { await api(`/mietverhaeltnisse/${id}/personen/${p.id}?grund=${encodeURIComponent(b.grund)}`, { method: "DELETE" }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "entfernen")));
     const mk = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Kontakt –"));
     const bn = h("input", { placeholder: "Name" }), bv = h("input", { placeholder: "Verhältnis" });
     const sollZeile = (z) => h("div", { class: "item" }, h("div", { class: "t" }, `${fmtP(z.periode)} ${z.art}`), h("div", { class: "s" }, [h("span", { class: "tag" + (z.mahnreif ? " rot" : z.status === "bezahlt" ? "" : " gelb") }, z.status), `fällig ${fmtD(z.faellig)}`]),
       h("div", { class: "b" }, euro(z.soll_cent), " ", z.ist_cent === 0 ? h("button", { class: "sek", onclick: async () => {
-        const w = prompt("Neuer Betrag in € — oder Prozent mit % (z. B. -10%):"); if (!w) return; const g = prompt("Grund (Pflicht):"); if (!g) return;
+        const b = await bestaetigen(`Soll-Zeile ${fmtP(z.periode)} ${z.art} ändern`, { eingabe: { label: "Neuer Betrag in € — oder Prozent mit % (z. B. -10%)", placeholder: "z. B. 850,00 oder -10%" }, grund: true, ok: "Ändern" }); if (!b) return;
+        const w = b.wert, g = b.grund;
         const body = w.trim().endsWith("%") ? { prozent: w.trim().slice(0, -1) } : { betrag: w }; try { await api("/sollstellungen/" + z.id, { method: "PUT", json: { ...body, grund: g } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "ändern") : null,
         " ", h("button", { class: "sek", onclick: () => loesche("sollstellung", z.id, `Soll-Zeile ${fmtP(z.periode)} ${z.art}`, () => viewMietverhaeltnis(id), msg) }, "löschen")));
     // Vertragsdaten ändern

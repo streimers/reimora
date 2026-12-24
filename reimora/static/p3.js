@@ -86,7 +86,7 @@ async function viewAdmin() {
       dateiFeld("Dump-Datei (.sqlite)", datei, "", { knopf: "Dump wählen", leer: "keine Datei gewählt" }),
       h("div", { class: "row" }, h("button", { class: "gefahr", onclick: async () => {
         if (!datei.files[0]) return meldung(dumpMsg, "Bitte zuerst eine Dump-Datei wählen");
-        if (!confirm(`Datenbank durch „${datei.files[0].name}“ ersetzen?\nVorher wird der Ist-Stand gesichert.`)) return;
+        if (!await bestaetigen(`Datenbank durch „${datei.files[0].name}“ ersetzen?`, { text: "Vorher wird der Ist-Stand gesichert.", ok: "Ersetzen", gefahr: true })) return;
         const fd = new FormData(); fd.append("datei", datei.files[0]);
         try { const r = await api("/admin/dump/einspielen", { method: "POST", body: fd }); meldung(dumpMsg, `${r.meldung} (Sicherung: ${r.sicherung})`, "ok"); setTimeout(neu, 2500); }
         catch (e) { meldung(dumpMsg, e.message); } } }, "Dump einspielen")));

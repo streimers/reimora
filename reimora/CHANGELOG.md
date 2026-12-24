@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 — Inline-Bestätigung statt confirm()/prompt() (PAKET-INTERAKTION-KLEIN 24.12.2026)
+- **Neuer Baustein `bestaetigen(titel, { text, grund, eingabe, ok, gefahr })`** (`app.js`): klappt im Panel-Stil (`section.neu-panel.bestaetigung`) direkt unter dem Auslöser auf — kein Overlay, kein Fenster, keine Route. Optional Hinweis-/Kaskadentext, Pflicht-Grundfeld, zusätzliches Pflichtfeld; „Abbrechen“ und Escape schließen, Enter bestätigt, leerer Grund wird abgewiesen.
+- **Alle neun nativen `confirm()`/`prompt()`-Stellen ersetzt:** Buchung Stornieren/Ausblenden, WEG-Topf-Markierung setzen/entfernen (Grund), Löschen mit Schranke samt Kaskadenliste (Objekt, Kontakt, Mietverhältnis, Soll-Zeile, Mietanpassung, Ereignis, Zähler, Zählerstand, Vertrag, Rücklagen-Bewegung, Ticket, Eintrag, Buchung), Anhang löschen, Vorlage ersetzt Werte, Dump einspielen, Person entfernen, Soll-Zeile ändern (Betrag + Grund in einem Panel), Rückfrage beim Schließen der Buchungserfassung mit ungesicherten Eingaben. `frageGrund` entfällt.
+- Daten-Listen („… erfassen“ oben rechts, `?neu=1`, `section.neu-panel`, „Abbrechen“) und Detail-Aktionen als Aufklapper-Knopf ohne „+“ waren seit 0.8.1 umgesetzt; unverändert, durch Test abgesichert.
+- Service-Worker-Cache `reimora-shell-v18`; Backend, MCP und Berechnungen unverändert.
+
 ## 0.9.0 — WEG-Topf, Vorschuss WEG, Erhaltungsrücklage (KONZEPT 24.12.2026)
 - **Migration 009:** `zahlung.weg_topf` (0/1, Standard 0) und Tabelle `ruecklage_bewegung` (Jahr, Datum optional, Art Anfangsbestand|Zuführung|Entnahme|Zins|Korrektur, Betrag mit Vorzeichen, nie 0, Notiz; Ändern/Löschen mit Grund im Verlauf).
 - **Kategorie `Vorschuss WEG`:** wird zwingend mit `kostenwirksam=0` und `steuerart='keine'` gespeichert (sonst Fehlermeldung), liegt damit in keiner Kosten-, AfA-, Finanzierungs- oder Sofortsumme. Rückzahlung = Einnahme derselben Kategorie, ohne Markierung. Bei Ausgaben lässt sich die Kategorie nicht nachträglich setzen/entfernen (Storno + neue Buchung). Die Excel-Infozelle „INFO - Vorschuss WEG“ wird nicht importiert.

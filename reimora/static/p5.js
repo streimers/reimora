@@ -18,7 +18,6 @@ function eurCent(s, feld) {
   return m[1] === "-" || m[1] === "−" ? -c : c;
 }
 const ganz = (s) => { s = String(s || "").trim(); return s === "" ? null : parseInt(s, 10); };
-const frageGrund = (was) => { const g = prompt(`${was} — Grund (Pflicht):`); return g && g.trim() ? g.trim() : null; };
 const verweisLink = (v) => !v ? null : /^https?:\/\//i.test(v) ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Link") : h("span", {}, "Ordner: " + v);
 
 // Löschen mit Schranke (0.7.0): Vorschau → Bestätigung mit Kaskadenliste → Grund (Pflicht) → DELETE
@@ -32,9 +31,9 @@ async function loesche(tabelle, id, was, nachher, msg) {
     const v = await api(`/loeschen/${tabelle}/${id}`);
     const k = (v.kaskade || []).filter((x) => x.anzahl > 0)
       .map((x) => `${x.anzahl} ${x.anzahl === 1 ? x.label : (x.label_plural || x.label)}`);
-    if (!confirm(`${was} löschen?` + (k.length ? `\nMitgelöscht: ${k.join(", ")}.` : ""))) return;
-    const grund = frageGrund(`${was} löschen`);
-    if (!grund) return;
+    const b = await bestaetigen(`${was} löschen?`, { text: k.length ? `Mitgelöscht: ${k.join(", ")}.` : "Das Löschen steht im Änderungsverlauf.", grund: true, ok: "Löschen", gefahr: true });
+    if (!b) return;
+    const grund = b.grund;
     await api(LOESCH_PFAD[tabelle] + id, { method: "DELETE", json: { grund } });
     if (tabelle === "objekt" || tabelle === "mietverhaeltnis") objektLabelPromise = null;
     nachher();
@@ -149,7 +148,7 @@ function ereignisFormular(ctx, e, fertig) {
         if (ap) body.anpassung = ap;
         r = await api("/ereignisse", { json: body });
       } else { body.grund = grund.value; r = await api("/ereignisse/" + e.id, { method: "PUT", json: body }); }
-      if (r.sollstellungen_fehler) alert("Ereignis und Mietanpassung sind gespeichert, aber die Sollstellungen konnten nicht nachgezogen werden: " + r.sollstellungen_fehler + "\nBitte unter Admin/MCP „Sollstellungen erzeugen“ wiederholen.");
+      if (r.sollstellungen_fehler) await bestaetigen("Gespeichert, Sollstellungen offen", { hinweis: true, ok: "Verstanden", text: "Ereignis und Mietanpassung sind gespeichert, aber die Sollstellungen konnten nicht nachgezogen werden: " + r.sollstellungen_fehler + " — Bitte unter Admin/MCP „Sollstellungen erzeugen“ wiederholen." });
       fertig();
     } catch (err) { meldung(msg, err.message); }
   } }, fld("Art", art), fld("Datum", datum), ...felder.map(([, el]) => el), fld("Link zum Dokument", verweis, "voll"), fld("Notiz", notiz, "voll"),

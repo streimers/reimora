@@ -10,6 +10,8 @@ Privates Projekt — Konzept und Bauauftrag siehe `docs/BUILD-P1.md`.
 
 ## Stand
 
+**0.9.1:** Inline-Bestätigung (`bestaetigen`) ersetzt alle nativen confirm()/prompt()-Abfragen; Oberfläche sonst unverändert.
+
 **0.9.0:** WEG-Topf (Markierung „mindert WEG-Topf“ an Ausgaben, Zufluss aus Hausgeld und Vorschuss), Kategorie Vorschuss WEG (nie kostenwirksam), Erhaltungsrücklage als geführter Bestand mit manuellen Bewegungen, MCP mit 65 Werkzeugen. Migration 009. Details: `CHANGELOG.md`.
 
 **0.6.1:** MCP `initialize` beantwortet eine andere angebotene Protokollversion mit der eigenen (`2025-06-18`) statt abzulehnen — Hermes kann den Reimora-MCP-Server damit als regulären MCP-Server einbinden.
