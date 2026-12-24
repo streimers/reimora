@@ -23,7 +23,7 @@ const dateiFeld = (label, el, cls, texte = {}) => {
     sync();
   };
   el.addEventListener("change", sync); sync();
-  return fld(label, h("div", { class: "datei-feld" }, el, h("span", { class: "datei-zeile" }, h("span", { class: "datei-knopf" }, icon("paperclip"), knopfText), status), liste), cls);
+  return fld(label, h("div", { class: "datei-feld" }, el, h("span", { class: "datei-zeile" }, h("button", { type: "button", class: "datei-knopf", onclick: () => el.click() }, icon("paperclip"), knopfText), status), liste), cls);
 };
 const opts = (arr, cur, leer) => [leer !== undefined ? h("option", { value: "" }, leer) : null,
   ...arr.map((x) => (Array.isArray(x) ? h("option", { value: x[0], selected: String(x[0]) === String(cur) }, x[1]) : h("option", { value: x, selected: x === cur }, x)))];
@@ -126,7 +126,7 @@ async function viewTickets() {
       catch (e) { if (mein === nr && e.message !== "Anmeldung erforderlich") { listeBox.replaceChildren(h("div", { class: "err" }, e.message)); zaehler.textContent = "Fehler"; } }
       finally { if (mein === nr) listeBox.removeAttribute("aria-busy"); }
     };
-    qf.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suche, 300); });
+    qf.addEventListener("input", () => { clearTimeout(timer); nr++; timer = setTimeout(suche, 300); });   // nr++ sofort: laufende Antworten werden schon beim Tippen verworfen
     // Ein Einstieg: Titel-Aktion „Ticket erfassen“ (?neu=1); ohne Tickets und ohne Suche öffnet das Formular von selbst
     const zeigeForm = neu || (!liste.length && !suchtext && !alle);
     const panel = zeigeForm ? h("section", { class: "neu-panel" }, h("div", { class: "listHead" }, h("h2", {}, "Neues Ticket"), neu ? h("a", { class: "btn sek", href: "#/tickets" + (params().size ? "?" + params() : "") }, "Abbrechen") : null), ticketForm(o, kontakte, q.get("kontakt_id") || "")) : null;

@@ -334,7 +334,7 @@ async function viewBuchungen(oeffnen = false) {
     const setDialogUmgebungInert = (inert) => dialogUmgebung().forEach((el) => inert ? el.setAttribute("inert", "") : el.removeAttribute("inert"));
     const rueckweg = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, status, aus: aus ? "1" : "" });
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
-    const schliessen = () => { setDialogUmgebungInert(false); document.body.classList.remove("dialog-open"); sessionStorage.setItem("reimora-focus-buchung-cta", "1"); location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : ""); };
+    const schliessen = () => { setDialogUmgebungInert(false); document.body.classList.remove("dialog-open"); try { sessionStorage.setItem("reimora-focus-buchung-cta", "1"); } catch (_) { /* Speicher gesperrt */ } location.hash = "#/buchungen" + (rueckweg.size ? "?" + rueckweg : ""); };
     // Klick außerhalb des Panels: nur bei ungesicherten Eingaben nachfragen, sonst direkt schließen (U-07)
     let ungesichert = false;
     const backdrop = h("div", { class: "dialog-backdrop", "aria-hidden": "true", onclick: () => { if (!ungesichert || confirm("Dialog beenden? Nicht gespeicherte Eingaben gehen verloren.")) schliessen(); } });
@@ -362,10 +362,9 @@ async function viewBuchungen(oeffnen = false) {
       panel.querySelector("button:not(:disabled),input:not(:disabled),select:not(:disabled)")?.focus();
     }
   });
-  if (!panelOffen && sessionStorage.getItem("reimora-focus-buchung-cta")) {
-    sessionStorage.removeItem("reimora-focus-buchung-cta");
-    requestAnimationFrame(() => document.querySelector(".title-action")?.focus());
-  }
+  let fokusCta = false;
+  try { fokusCta = !panelOffen && !!sessionStorage.getItem("reimora-focus-buchung-cta"); if (fokusCta) sessionStorage.removeItem("reimora-focus-buchung-cta"); } catch (_) { /* Speicher gesperrt */ }
+  if (fokusCta) requestAnimationFrame(() => document.querySelector(".title-action")?.focus());
 }
 
 function buchungZeile(z) {
@@ -453,7 +452,7 @@ async function viewSuche() {
     } catch (e) { if (mein === nr && e.message !== "Anmeldung erforderlich") meldung(box, e.message); }
     finally { if (mein === nr) box.removeAttribute("aria-busy"); }
   };
-  feld.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suche, 300); });
+  feld.addEventListener("input", () => { clearTimeout(timer); nr++; timer = setTimeout(suche, 300); });   // nr++ sofort: laufende Antworten werden schon beim Tippen verworfen
   rahmen("suche", h("div", {}, h("form", { class: "row search-form", onsubmit: (e) => { e.preventDefault(); suche(); } }, feld, h("button", { type: "submit" }, icon("suche"), "Suchen")), box), "Suche", null, null, "App-Daten durchsuchen");
   if (q.trim()) suche(); else { feld.focus(); suche(); }
 }

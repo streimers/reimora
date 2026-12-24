@@ -25,6 +25,12 @@ a { color:var(--accent-ink); text-decoration:none; }
 .kontaktbox a { color:inherit; text-decoration:none; }
 .num-kurz { width:80px; }
 .app-shell { display:flex; min-height:100vh; }
+/* D-10: Logo als Wasserzeichen mittig im Inhaltsbereich (rechts der 300-px-Leiste); Maske + Token-Farbe, Hintergrundfarbe bleibt */
+body::before { content:""; position:fixed; top:0; bottom:0; left:300px; right:0; z-index:-1; pointer-events:none;
+  background:var(--ink); opacity:.035;
+  -webkit-mask:url("/wasserzeichen.svg") center / min(62vmin,620px) no-repeat; mask:url("/wasserzeichen.svg") center / min(62vmin,620px) no-repeat; }
+html[data-theme="dark"] body::before { opacity:.045; }
+@media(max-width:880px) { body::before { left:0; } }
 main { flex:1; min-width:0; max-width:980px; padding:34px 42px 40px; }
 .pad { padding:16px; }
 .muted { color:var(--mut); }
@@ -92,7 +98,7 @@ form.grid label.check { flex-direction:row; align-items:center; color:var(--ink)
 .datei-feld input[type=file] { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none; }
 .datei-zeile { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .datei-knopf { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--card-2); color:var(--ink); font-size:14px; font-weight:600; cursor:pointer; }
-.datei-feld input[type=file]:focus-visible + .datei-zeile .datei-knopf { outline:2px solid var(--accent); outline-offset:3px; }
+.datei-knopf:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .datei-knopf svg { width:18px; height:18px; flex:0 0 18px; }
 .datei-knopf { white-space:nowrap; }
 .datei-status { color:var(--mut); font-size:13px; }

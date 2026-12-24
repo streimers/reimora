@@ -40,7 +40,7 @@ def test_kein_plus_in_knoepfen():
 
 def test_service_worker_cache_hochgezaehlt_und_theme_im_shell():
     sw = lies("sw.js")
-    assert 'reimora-shell-v14' in sw and '"/theme.js"' in sw
+    assert 'reimora-shell-v15' in sw and '"/theme.js"' in sw and '"/wasserzeichen.svg"' in sw
 
 
 def test_version_konsistent():
@@ -67,3 +67,17 @@ def test_statusfilter_und_navigation_im_code():
     assert "status=offen" in app
     assert 'aria-current": aktuell(id) ? "page" : null' in app          # Tabbar mobil auch auf Daten-Unterseiten
     assert "initiale(NUTZER)" in app
+
+
+def test_nachbesserung_race_storage_datei_knopf_wasserzeichen():
+    # Live-Suche: nr++ schon beim Input, sonst zeigt eine laufende Anfrage veraltete Treffer
+    assert "clearTimeout(timer); nr++;" in lies("app.js") and "clearTimeout(timer); nr++;" in lies("p2.js")
+    # sessionStorage nie ungeschuetzt (gesperrter Speicher darf das Schliessen nicht verhindern)
+    app = lies("app.js")
+    for m in re.finditer(r"sessionStorage\.", app):
+        assert "try {" in app[max(0, m.start() - 160):m.start()], "sessionStorage ohne try"
+    # Datei-Knopf ist ein echter Button (Tastatur)
+    assert 'h("button", { type: "button", class: "datei-knopf"' in lies("p2.js")
+    css = lies("style.css")
+    assert "body::before" in css and "pointer-events:none" in css and "wasserzeichen.svg" in css
+    assert (STATIC / "wasserzeichen.svg").is_file()
