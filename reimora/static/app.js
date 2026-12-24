@@ -432,7 +432,7 @@ async function viewAuswertungen() {
       ruecklage_zugefuehrt_jahr: `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("erhaltungsruecklage") || "Erhaltungsrücklage"}`,
       weg_topf_minderung_jahr: `#/buchungen?jahr=${jahr}&weg_topf=1`,
       // 0.12.0: Einnahmen — Texte aller Einnahme-Kategorien (gilt_fuer einnahme|beide), analog weg_topf_zufluss_jahr
-      einnahmen: `#/buchungen?jahr=${jahr}&kategorie=${(state.wertelisten?.zahlung_kategorie || [])
+      einnahmen: `#/buchungen?jahr=${jahr}&richtung=Einnahme&kategorie=${(state.wertelisten?.zahlung_kategorie || [])
         .filter((x) => x.gilt_fuer === "einnahme" || x.gilt_fuer === "beide").map((x) => x.text).join(",")}`,
     };
     // W2: Anzeige-Auswahl (einstellung auswertung_anzeige, fehlt/leer = alles); leere Gruppe entfällt
@@ -538,8 +538,10 @@ async function viewBuchungen(oeffnen = false) {
     const katSet = new Set(filterWerte(q.get("kategorie"), KAT));
     const stSet = new Set(filterWerte(q.get("steuerart"), STEUER.slice(1)));
     const statusSet = new Set(filterWerte(q.get("status"), STATUS_OPTIONEN.map(([v]) => v)));
-    const filterUrl = (n) => { if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (stSet.size) n.set("steuerart", [...stSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); if (wegTopf) n.set("weg_topf", "1"); return n; };
-    const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n); };
+    const nurEinnahmen = q.get("richtung") === "Einnahme";   // 0.12.0: Einnahmen-Link der Auswertung (beide-Kategorien enthalten auch Ausgaben)
+    const filterUrl = (n, p = {}) => { if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (stSet.size) n.set("steuerart", [...stSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); if (wegTopf) n.set("weg_topf", "1");
+      const r = "richtung" in p ? p.richtung : (nurEinnahmen ? "Einnahme" : ""); if (r) n.set("richtung", r); return n; };
+    const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n, p); };
     const [z, w, offeneZahlungen] = await Promise.all([
       api(`/zahlungen?jahr=${jahr}`),
       api("/auswertung/" + jahr),
@@ -550,13 +552,13 @@ async function viewBuchungen(oeffnen = false) {
     const offen = offeneZahlungen.filter(istOffen);
     const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const zStatus = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
-      && (!wegTopf || x.weg_topf)
+      && (!wegTopf || x.weg_topf) && (!nurEinnahmen || x.richtung === "Einnahme")
       && (!statusSet.size || [...statusSet].some((v) => STATUS_FILTER[v](x))));
     // Offen-Filter (B2/B5): offene Monatsvorgänge stehen als eigene Einträge oben
     let monate = [];
     if ((!statusSet.size || statusSet.has("offen")) && !wegTopf) {
       monate = await offeneMonatsvorgaenge().catch(() => []);
-      if (katSet.size || stSet.size) monate = [];      // Kategorie-/Steuerart-Filter gelten für Buchungen
+      if (katSet.size || stSet.size || nurEinnahmen) monate = [];      // Kategorie-/Steuerart-/Richtungs-Filter gelten für Buchungen
     }
     const offenePosten = offen.length + monate.length;   // Zähler mit Monatsvorgängen (B2/B5)
     const gemischt = [...monate.map((x) => ({ monat: x })), ...zStatus.map((x) => ({ zahlung: x }))];
@@ -570,7 +572,8 @@ async function viewBuchungen(oeffnen = false) {
       mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go),
       mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go),
       mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go),
-      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: wegTopf, onchange: (e) => go({ weg_topf: e.target.checked ? "1" : "" }) }), "nur mindert WEG-Topf"));
+      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: wegTopf, onchange: (e) => go({ weg_topf: e.target.checked ? "1" : "" }) }), "nur mindert WEG-Topf"),
+      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: nurEinnahmen, onchange: (e) => go({ richtung: e.target.checked ? "Einnahme" : "" }) }), "nur Einnahmen"));
     const zahlen = zahlenReihe(
       zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt", false, `#/buchungen?jahr=${jahr}&status=bezahlt`),
       zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),

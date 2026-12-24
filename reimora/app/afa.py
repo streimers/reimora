@@ -125,7 +125,8 @@ def _kueche_reihe(conn, bis_jahr):
     zusatz = _zusatz(conn, "AfA Küche", kjahr)
     R, vergangen = basis_start, 0
     while vergangen < KUECHE_MONATE:
-        jahr = kjahr + vergangen // 12
+        # Kalenderjahr ab Startmonat zählen: bei Start April ist vergangen=9 schon das Folgejahr
+        jahr = kjahr + (kmonat - 1 + vergangen) // 12
         if bis_jahr is not None and jahr > bis_jahr:
             break
         monate = min(13 - kmonat if vergangen == 0 else 12, KUECHE_MONATE - vergangen)

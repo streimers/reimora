@@ -278,7 +278,10 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       vorschussHinweis.hidden = !v; verbrauchHinweis.hidden = !rv; wegZeile.hidden = v || rv;
       if (v) { wegTopf.checked = false; st.value = "keine"; bez.value = "nein"; }
       else if (rv) { st.value = "Sofort"; bez.value = "n/a"; dz.value = ""; }
-      else if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
+      else {
+        if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
+        if (kat.dataset.vorher === verbrauchText && bez.value === "n/a") bez.value = "nein";   // n/a gilt nur für den Verbrauch
+      }
       kat.dataset.vorher = kat.value;
     };
     kat.addEventListener("change", katPruefen);

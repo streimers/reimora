@@ -183,6 +183,22 @@ def test_afa_startmonat_maerz_zehn_zwoelftel(conn):
     assert reihe[0]["jahr"] == 2027 and reihe[0]["afa_wohnung_cent"] == 50000       # 1.200.000 × 5 % × 10/12
 
 
+def test_afa_kueche_startmonat_april_jahreszuordnung(conn):
+    """Küche ab April: 2027 neun Monate, 2028 zwölf. Jahre laufen ab Startmonat
+    (Luna-Befund 0.12.0: `vergangen // 12` zählte nach dem Startstück wieder das Startjahr)."""
+    stammdaten.objekt_anlegen(conn, {"bezeichnung": "K", "bodenwert_cent": 0,
+                                     "afa_beginn": "2027-01", "afa_methode": "linear"})
+    k = core.zahlung_anlegen(conn, {"verwendung": "Küche", "betrag_cent": 900000, "richtung": "Ausgabe",
+                                    "kategorie": "Küche", "steuerart": "AfA Küche", "bezahlt": "nein",
+                                    "datum_rechnung": "2026-01-05"})
+    core.zahlung_aendern(conn, k["id"], {"bezahlt": "ja", "datum_zahlung": "2027-04-15"}, "Küchenrate bezahlt")
+    r = {x["jahr"]: x["afa_kueche_cent"] for x in afa.jahresreihe(conn)}
+    assert r[2027] == 67500       # 900,00 € × 9/12
+    assert r[2028] == 90000       # volles Jahr
+    assert max(r) == 2037 and r[2037] == 22500     # Rest 3 Monate
+    assert sum(r.values()) == 900000
+
+
 def test_afa_nachtraegliche_ak_prospektiv(conn):
     _goldendb(conn)
     core.zahlung_anlegen(conn, {"verwendung": "Schlussrechnung", "betrag_cent": 1000000, "richtung": "Ausgabe",
