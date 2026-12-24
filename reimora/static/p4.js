@@ -27,7 +27,20 @@ function neuPanel(seite, titel, form, offen) {
 }
 const fokusErstesFeld = (el) => el && el.querySelector("input,select,textarea")?.focus();
 
+// Bereichs-Übersicht „Daten" (U-19/A1): Einstieg mobil, wenn die Seitenleiste fehlt
+async function datenUebersicht() {
+  const box = h("div");
+  rahmen("daten", box, "Daten", null, null, "Stammdaten der Vermietung");
+  box.replaceChildren(
+    h("div", { class: "daten-kacheln" }, DATEN_SEITEN.map(([id, name, ico]) =>
+      h("a", { class: "card card-link daten-kachel", href: "#/daten/" + id }, icon(ico), h("span", { class: "v" }, name)))),
+    h("div", { class: "row" },
+      h("a", { class: "btn sek", href: "#/suche" }, icon("suche"), "Suche"),
+      h("a", { class: "btn sek", href: "#/admin" }, icon("admin"), "Admin")));
+}
+
 async function viewDaten(seite) {
+  if (!seite) return datenUebersicht();               // #/daten ohne Unterseite → Übersicht (U-19/A1)
   if (!DATEN_TITEL[seite]) { location.replace("#/daten/mietverhaeltnisse"); return; }
   const box = h("div"); const neu = hashQuery().get("neu") === "1";
   rahmen("daten", box, DATEN_TITEL[seite], seite, h("a", { class: "title-action", href: `#/daten/${seite}?neu=1` }, NEU_TEXT[seite]), "Stammdaten der Vermietung");
@@ -78,7 +91,7 @@ async function datenObjekte(box, neu) {
 }
 
 async function viewObjekt(id) {
-  const box = h("div"); rahmen("daten", box, "Objekt", "objekte");
+  const box = h("div"); rahmen("daten", box, "Objekt", "objekte", null, null, "");   // Detail: kein FAB (U-20/A2)
   await guard(box, async () => {
     const [o, kontakte] = await Promise.all([api("/objekte/" + id), api("/kontakte")]); const msg = h("div");
     const neu = () => viewObjekt(id);
@@ -128,19 +141,20 @@ async function datenKontakte(box, nurHandwerker, neu) {
   let liste;
   if (nurHandwerker) liste = filterListe(daten, zeile, (k) => [k.name, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Handwerker.");
   else {
-    const rolle = h("select", {}, opts(ROLLEN, "", "alle Rollen"));
+    // Mehrfachfilter Rolle (U-22/A8): Häkchen-Liste, ODER innerhalb der Auswahl
+    const rolleSet = new Set();
     const platz = h("div");
-    const baue = () => platz.replaceChildren(filterListe(rolle.value ? daten.filter((k) => k.rolle === rolle.value) : daten, zeile,
+    const baue = () => platz.replaceChildren(filterListe(rolleSet.size ? daten.filter((k) => rolleSet.has(k.rolle)) : daten, zeile,
       (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Kontakte."));
-    rolle.addEventListener("change", baue); baue();
-    liste = h("div", {}, h("div", { class: "row" }, rolle), platz);
+    liste = h("div", {}, h("div", { class: "row" }, mehrfachFeld("alle Rollen", ROLLEN.map((r) => [r, r]), rolleSet, baue)), platz);
+    baue();
   }
   box.replaceChildren(neuPanel(nurHandwerker ? "handwerker" : "kontakte", nurHandwerker ? "Neuer Handwerker" : "Neuer Kontakt", form, { neu, leer: !daten.length }), liste);
 }
 
 async function viewKontakt(id) {
   const von = hashQuery().get("von") === "handwerker" ? "handwerker" : "kontakte";
-  const box = h("div"); rahmen("daten", box, "Kontakt", von);
+  const box = h("div"); rahmen("daten", box, "Kontakt", von, null, null, "");   // Detail: kein FAB (U-20/A2)
   await guard(box, async () => {
     const k = await api("/kontakte/" + id); const msg = h("div");
     const f = kontaktFelder(k);
@@ -185,7 +199,7 @@ function mvForm(kontakte, objekte, msg, faelligStandard) {
 const cents = (c) => (c / 100).toFixed(2).replace(".", ",");
 
 async function viewMietverhaeltnis(id) {
-  const box = h("div"); rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse");
+  const box = h("div"); rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, null, "");   // Detail: kein FAB (U-20/A2)
   await guard(box, async () => {
     const [m, a, kontakte] = await Promise.all([api("/mietverhaeltnisse/" + id), api(`/mietverhaeltnisse/${id}/abgleich`), api("/kontakte")]);
     const objekt = await api("/objekte/" + m.objekt_id);          // Zähler des Objekts für die Zählerstände

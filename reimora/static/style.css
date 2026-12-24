@@ -239,6 +239,22 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-form-body>form.grid { margin-top:10px; }
 .booking-form-body>form.grid[hidden] { display:none!important; }
 .booking-form-body .row { margin:0 0 12px; }
+/* Mehrfachauswahl-Filter (U-22/A8): Knopf im Select-Look, Häkchen-Panel darunter */
+.mselect-wrap { position:relative; min-width:0; }
+.mselect { width:100%; min-height:44px; justify-content:space-between; gap:8px; background:var(--card-2); color:var(--ink); border:1px solid var(--line); font-size:14px; text-align:left; }
+.mselect svg { width:15px; height:15px; flex:0 0 15px; transition:transform .15s; }
+.mselect[aria-expanded="true"] svg { transform:rotate(180deg); }
+.mselect-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mselect-panel { position:absolute; top:calc(100% + 4px); left:0; min-width:100%; max-width:290px; max-height:262px; overflow:auto; z-index:40; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 14px 34px var(--shadow); padding:6px; }
+.mselect-option { display:flex; align-items:center; gap:9px; padding:8px 9px; border-radius:8px; font-size:14px; color:var(--ink); cursor:pointer; }
+.mselect-option:hover { background:var(--card-2); }
+.mselect-option input { width:18px; height:18px; min-height:18px; accent-color:var(--accent); }
+.mselect-alles { width:100%; margin-top:4px; font-size:13px; }
+/* Bereichs-Übersicht „Daten“ (U-19/A1) */
+.daten-kacheln { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; margin-bottom:14px; }
+.daten-kachel { display:flex; align-items:center; gap:13px; padding:18px; }
+.daten-kachel svg { width:24px; height:24px; flex:0 0 24px; color:var(--accent-ink); }
+.daten-kachel .v { font-size:17px; font-weight:650; }
 .ticket-search.laedt,.liste[aria-busy="true"],.search-treffer[aria-busy="true"] { opacity:.6; }
 .ticket-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:12px 0; }
 .ticket-search input { width:100%; }

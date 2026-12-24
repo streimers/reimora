@@ -50,7 +50,7 @@ function bestaetigen(titel, opt = {}) {
   return new Promise((resolve) => {
     const anker = opt.anker || letzterKlick;
     const fehler = h("div");
-    const wert = opt.eingabe ? h("input", { required: true, placeholder: opt.eingabe.placeholder || "", "aria-label": opt.eingabe.label }) : null;
+    const wert = opt.eingabe ? h("input", { required: true, type: opt.eingabe.type || "text", placeholder: opt.eingabe.placeholder || "", value: opt.eingabe.value || "", "aria-label": opt.eingabe.label }) : null;
     const grund = opt.grund ? h("input", { required: true, placeholder: "Grund (Pflicht)", "aria-label": "Grund (Pflicht)" }) : null;
     const abbrechen = h("button", { type: "button", class: "sek" }, "Abbrechen");
     const panel = h("section", { class: "neu-panel bestaetigung" + (opt.gefahr ? " gefahr" : ""), role: "group", "aria-label": titel },
@@ -160,7 +160,10 @@ function themeWechseln() {
   if (meta) meta.content = dunkel ? "#0f1413" : "#1d2423";
   aktualisiereThemeKnopf();
 }
-function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null) {
+const FAB_ZIELE = { dashboard: ["#/buchungen?neu=1", "Buchung erfassen"], buchungen: ["#/buchungen?neu=1", "Buchung erfassen"],
+  auswertungen: ["#/buchungen?neu=1", "Buchung erfassen"], tickets: ["#/tickets?neu=1", "Ticket erfassen"] };
+
+function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, fab) {   // fab: undefined = passend zur Seite, "" = FAB aus
   const aktuell = (id) => bereich === id;
   const navLink = ([id, name, ico]) => h("a", {
     href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id,
@@ -203,11 +206,17 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null) 
     h("header", { class: "titleRow" }, h("div", { class: "title-group" }, h("h1", { class: "page-title" }, titel || "Reimora"), meta ? h("p", { class: "page-date" }, meta) : null), aktion), inhalt);
   const tabbar = h("nav", { class: "tabbar", "aria-label": "Mobilnavigation" },
     [["dashboard", "Start", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertung", "auswertungen"], ["daten", "Daten", "daten"]].map(([id, name, ico]) =>
-      h("a", { href: id === "daten" ? "#/daten/mietverhaeltnisse" : "#/" + id, class: aktuell(id) ? "active" : "", "aria-current": aktuell(id) ? "page" : null }, icon(ico), h("span", {}, name))));
-  const fab = h("a", { class: "fab", href: "#/buchungen?neu=1", "aria-label": "Buchung erfassen" }, icon("plus"));
+      h("a", { href: id === "daten" ? "#/daten" : "#/" + id, class: aktuell(id) ? "active" : "", "aria-current": aktuell(id) ? "page" : null }, icon(ico), h("span", {}, name))));
+  // FAB kontextbezogen (U-20/A2): Liste/Übersicht → passendes Anlegen, Detail/Formular-Seiten → aus
+  let fabZiel = fab;
+  if (fabZiel === undefined) {
+    if (datenSeite) fabZiel = ["#/daten/" + datenSeite + "?neu=1", NEU_TEXT[datenSeite] || "Eintrag erfassen"];
+    else fabZiel = FAB_ZIELE[bereich] || null;
+  }
+  const fabEl = fabZiel ? h("a", { class: "fab", href: fabZiel[0], "aria-label": fabZiel[1] }, icon("plus")) : null;
   $app.querySelectorAll("[inert]").forEach((el) => el.removeAttribute("inert"));
   document.body.classList.remove("menu-offen", "dialog-open", "panel-offen");
-  $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar, fab);
+  $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar, fabEl);
   aktualisiereThemeKnopf();
   window.scrollTo(0, 0);
   if (typeof betriebBanner === "function") betriebBanner();
@@ -215,6 +224,36 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null) 
 
 function hashQuery() { return new URLSearchParams((location.hash.split("?")[1] || "")); }
 function hashPath() { return (location.hash.slice(2).split("?")[0] || "dashboard").split("/"); }
+
+// Mehrfachauswahl-Filter (U-22/A8): Knopf im Select-Look öffnet ein Häkchen-Panel unter dem Feld;
+// „alle …" setzt zurück. Klick außerhalb schließt alle offenen Panels.
+function filterWerte(roh, erlaubt) {
+  return [...new Set((roh || "").split(",").map((s) => s.trim()).filter((v) => v && erlaubt.includes(v)))];
+}
+function mehrfachFeld(leerLabel, werte, gesetzt, waehlen) {
+  const btn = h("button", { type: "button", class: "mselect", "aria-expanded": "false", "aria-haspopup": "true" });
+  const panel = h("div", { class: "mselect-panel", hidden: true });
+  const synch = () => btn.replaceChildren(h("span", { class: "mselect-text" }, gesetzt.size ? [...gesetzt].join(", ") : leerLabel), icon("chevron"));
+  btn.addEventListener("click", (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
+  const zeilen = werte.map(([wert, label]) => {
+    const cb = h("input", { type: "checkbox", checked: gesetzt.has(wert) });
+    cb.addEventListener("change", () => { if (cb.checked) gesetzt.add(wert); else gesetzt.delete(wert); synch(); waehlen(); });
+    return h("label", { class: "mselect-option" }, cb, h("span", {}, label));
+  });
+  panel.replaceChildren(...zeilen, h("button", { type: "button", class: "sek mselect-alles", onclick: (e) => {
+    e.stopPropagation(); gesetzt.clear(); for (const l of zeilen) l.firstChild.checked = false; synch(); waehlen();
+  } }, "alle …"));
+  const wrap = h("div", { class: "mselect-wrap" }, btn, panel);
+  wrap.addEventListener("click", (e) => e.stopPropagation());
+  synch();
+  return wrap;
+}
+document.addEventListener("click", () => {
+  document.querySelectorAll(".mselect-panel:not([hidden])").forEach((p) => {
+    p.hidden = true;
+    p.parentElement?.querySelector(".mselect")?.setAttribute("aria-expanded", "false");
+  });
+});
 
 function zahlenZelle(label, wert, detail, punkt = "", warnung = false, href = null) {
   return h(href ? "a" : "div", { class: "number-cell", href },
@@ -230,7 +269,7 @@ const STATUS_FILTER = {
   storno: (x) => !!(x.storno_von_id || x.storniert_durch_id),
 };
 const STATUS_OPTIONEN = [["offen", "Offen"], ["bezahlt", "Bezahlt"], ["storno", "Storno / storniert"]];
-const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Bezahlt" : z.bezahlt === "nein" ? "Offen" : z.bezahlt;
+const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Bezahlt" : z.bezahlt === "nein" ? "Offen" : z.bezahlt === "n/a" ? "entfällt" : z.bezahlt;
 const offenLink = (jahr) => `#/buchungen?jahr=${jahr}&status=offen`;
 
 function zahlenReihe(...zellen) { return h("div", { class: "open-numbers" }, zellen); }
@@ -346,12 +385,14 @@ async function viewBuchungen(oeffnen = false) {
   await guard(box, async () => {
     const u = await api("/uebersicht"); state.jahre = u.jahre;
     const jahr = q.get("jahr") || String(state.jahr || u.jahr);
-    const kat = q.get("kategorie") || "", st = q.get("steuerart") || "", aus = q.get("aus") === "1";
-    const status = STATUS_FILTER[q.get("status")] ? q.get("status") : "";          // leer = alle
-    const go = (p) => { const n = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, status, aus: aus ? "1" : "", ...p }); for (const [k, v] of [...n]) if (!v) n.delete(k); location.hash = "#/buchungen?" + n; };
-    const opt = (arr, cur, leer) => [h("option", { value: "" }, leer), ...arr.map((x) => h("option", { value: x, selected: String(x) === cur }, x))];
+    // Mehrfachfilter (U-22/A8): URL kategorie=a,b / steuerart=a,b / status=a,b — UND zwischen den Listen, ODER innerhalb
+    const katSet = new Set(filterWerte(q.get("kategorie"), KAT));
+    const stSet = new Set(filterWerte(q.get("steuerart"), STEUER.slice(1)));
+    const statusSet = new Set(filterWerte(q.get("status"), STATUS_OPTIONEN.map(([v]) => v)));
+    const filterUrl = (n) => { if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (stSet.size) n.set("steuerart", [...stSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); return n; };
+    const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n); };
     const [z, w, offeneZahlungen] = await Promise.all([
-      api(`/zahlungen?jahr=${jahr}${kat ? "&kategorie=" + encodeURIComponent(kat) : ""}${st ? "&steuerart=" + encodeURIComponent(st) : ""}${aus ? "&ausgeblendet=true" : ""}`),
+      api(`/zahlungen?jahr=${jahr}`),
       api("/auswertung/" + jahr),
       api(`/zahlungen?jahr=${jahr}&bezahlt=nein`),
     ]);
@@ -359,23 +400,23 @@ async function viewBuchungen(oeffnen = false) {
     z.sort((a, b) => datum(b).localeCompare(datum(a)) || b.id - a.id);
     const offen = offeneZahlungen.filter(istOffen);
     const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
-    const zStatus = status ? z.filter(STATUS_FILTER[status]) : z;
+    const zStatus = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
+      && (!statusSet.size || [...statusSet].some((v) => STATUS_FILTER[v](x))));
     const filter = filterListe(zStatus, buchungZeile, (x) => [x.verwendung, x.empfaenger, x.kategorie, x.steuerart, x.betrag, x.rechnungsnr, x.notiz, x.datum_zahlung, buchungStatus(x)].filter(Boolean).join(" "), "Keine Buchungen.");
     const jahrSelect = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; go({ jahr: e.target.value }); } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j)));
     const filterControls = h("div", { class: "booking-filters" },
       jahrSelect,
-      h("select", { "aria-label": "Kategorie filtern", onchange: (e) => go({ kategorie: e.target.value }) }, opt(KAT, kat, "alle Kategorien")),
-      h("select", { "aria-label": "Steuerart filtern", onchange: (e) => go({ steuerart: e.target.value }) }, opt(STEUER.slice(1), st, "alle Steuerarten")),
-      h("select", { "aria-label": "Status filtern", onchange: (e) => go({ status: e.target.value }) }, [h("option", { value: "" }, "alle Status"), ...STATUS_OPTIONEN.map(([v, l]) => h("option", { value: v, selected: v === status }, l))]),
-      h("label", { class: "filter-check" }, h("input", { type: "checkbox", checked: aus, onchange: (e) => go({ aus: e.target.checked ? "1" : "" }) }), "Ausgeblendete"));
+      mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go),
+      mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go),
+      mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go));
     const zahlen = zahlenReihe(
       zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt"),
       zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),
       zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(jahr)));
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen" (0.9.2): ?neu=1, section.neu-panel, „Abbrechen"
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
-    const rueckweg = new URLSearchParams({ jahr, kategorie: kat, steuerart: st, status, aus: aus ? "1" : "" });
+    const rueckweg = filterUrl(new URLSearchParams({ jahr }));
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
     let ungesichert = false;
     const schliessen = async () => {
@@ -416,34 +457,50 @@ function buchungZeile(z) {
     h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Aus Buchung „${z.verwendung}“ neu anlegen`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "aus dieser Buchung neu anlegen")));
 }
 
-// WEG-Topf-Markierung nachträglich setzen/entfernen (die WEG teilt den Anteil oft erst später mit): nur aktive Ausgaben, kein Vorschuss, keine Storno-Paare
-function wegTopfKnopf(z, id, msg) {
-  if (z.richtung !== "Ausgabe" || z.status !== "aktiv" || z.kategorie === "Vorschuss WEG" || z.storno_von_id || z.storniert_durch_id) return null;
-  const setzen = !z.weg_topf;
-  return h("div", { class: "row" }, h("button", { class: "sek", type: "button", onclick: async () => {
-    const b = await bestaetigen(setzen ? "Als Minderung des WEG-Topfs markieren?" : "WEG-Topf-Markierung entfernen?", { grund: true });
-    if (!b) return;
-    const grund = b.grund;
-    try { await api("/zahlungen/" + id, { method: "PUT", json: { weg_topf: setzen ? 1 : 0, grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); }
-  } }, setzen ? "mindert WEG-Topf (markieren)" : "WEG-Topf-Markierung entfernen"));
-}
-
 async function viewBuchung(id) {
-  const box = h("div"); rahmen("buchungen", box, "Buchungen");
+  const box = h("div"); rahmen("buchungen", box, "Buchungen", null, null, null, "");   // Detail: kein FAB (U-20/A2)
   try {
     const z = await api("/zahlungen/" + id);
     const msg = h("div");
-    const aktion = (pfad, text, pflichtGrund = true, cls = "sek") => h("button", { class: cls, onclick: async () => {
-      let grund = "";
-      if (pflichtGrund) { const b = await bestaetigen(`${text}?`, { grund: true, ok: text, gefahr: cls === "gefahr" }); if (!b) return; grund = b.grund; }
-      try { await api(`/zahlungen/${id}/${pfad}`, { json: { grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); } } }, text);
+    const aktion = (pfad, text, klartext, cls = "sek") => h("button", { class: cls, onclick: async () => {
+      const b = await bestaetigen(`${text}?`, { text: klartext, grund: true, ok: text, gefahr: cls === "gefahr" });
+      if (!b) return;
+      try { await api(`/zahlungen/${id}/${pfad}`, { json: { grund: b.grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); } } }, text);
     const anzeige = (v) => (typeof v === "string" && v.trim().toLowerCase() === "nicht vorhanden") ? "–" : v;
-    const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v;
+    const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v === "n/a" ? "entfällt" : v;   // U-30/A5
     const rows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
       ["Empfänger", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", fmtD(z.datum_rechnung)], ["Fälligkeit", fmtD(z.faellig)],
-      ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle], ["Kommentar", z.notiz], ["WEG-Topf", z.weg_topf ? "mindert den WEG-Topf" : ""], ["Status", z.status], ["Herkunft", z.herkunft]]
+      ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle], ["Kommentar", z.notiz],
+      ["WEG-Topf", z.richtung === "Ausgabe" ? (z.weg_topf ? "mindert den Topf — ja" : "mindert den Topf — nein") : null], ["Herkunft", z.herkunft]]   // U-21/A6, U-30/A5: keine Status-Zeile
       .map(([k, v]) => [k, anzeige(v)])
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
+    // Bearbeiten (U-23/A7): alles außer Betrag/Richtung (die gehen nur über Storno + neue Buchung)
+    const eVw = h("input", { value: z.verwendung }), eEmp = h("input", { value: z.empfaenger || "" }), eRnr = h("input", { value: z.rechnungsnr || "" });
+    const eDr = h("input", { type: "date", value: z.datum_rechnung || "" }), eFa = h("input", { type: "date", value: z.faellig || "" });
+    const eBez = h("select", {}, opts(["ja", "nein", "n/a"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
+    const eKat = h("select", {}, opts(KAT, z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
+    const eWeg = h("input", { type: "checkbox", checked: !!z.weg_topf });
+    const eNotiz = h("textarea", { rows: 3 }, z.notiz || "");
+    const eGrund = h("input", { placeholder: "Grund der Änderung", required: true });
+    const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
+        bezahlt: eBez.value, datum_zahlung: eDz.value, kategorie: eKat.value, steuerart: eSt.value, notiz: eNotiz.value, grund: eGrund.value };
+      if (z.richtung === "Ausgabe") body.weg_topf = eWeg.checked ? 1 : 0;
+      try { await api("/zahlungen/" + id, { method: "PUT", json: body }); viewBuchung(id); } catch (err) { meldung(msg, err.message); }
+    } }, fld("Verwendung", eVw, "voll"), fld("Empfänger", eEmp), fld("Rechnungsnr.", eRnr), fld("Datum Rechnung", eDr), fld("Fälligkeit", eFa),
+      fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt),
+      z.richtung === "Ausgabe" ? h("label", { class: "check voll" }, eWeg, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)") : null,
+      fld("Notiz", eNotiz, "voll"), fld("Grund (Änderungsverlauf)", eGrund, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), h("p", { class: "muted" }, "Betrag und Richtung lassen sich nicht ändern — dafür die Buchung stornieren und neu anlegen.")), msg);
+    // „als bezahlt markieren" (U-24/A7): offene Buchung, Datum mit Vorbelegung heute, Grund Pflicht
+    const bezahltKnopf = istOffen(z) ? h("button", { class: "sek", type: "button", onclick: async () => {
+      const b = await bestaetigen("Als bezahlt markieren?", { text: "Setzt die Buchung auf bezahlt; das Steuerjahr folgt dem gewählten Zahlungsdatum.",
+        eingabe: { label: "Zahlungsdatum", type: "date", value: lokalHeute() }, grund: true, ok: "Als bezahlt markieren" });
+      if (!b) return;
+      try { await api("/zahlungen/" + id, { method: "PUT", json: { bezahlt: "ja", datum_zahlung: b.wert, grund: b.grund } }); viewBuchung(id); }
+      catch (e) { meldung(msg, e.message); }
+    } }, "als bezahlt markieren") : null;
     const vorschl = h("div");
     if (z.richtung === "Einnahme" && z.mietverhaeltnis_id && !z.zuordnungen.length && z.status === "aktiv" && !z.storno_von_id) {
       const v = await api(`/zahlungen/${id}/vorschlaege`);
@@ -460,10 +517,11 @@ async function viewBuchung(id) {
       vorschl,
       z.richtung === "Ausgabe" && z.steuerjahr && z.datum_zahlung && /-(12-(2[2-9]|3[01])|01-(0[1-9]|10))$/.test(z.datum_zahlung)
         ? steuerjahrWahl({ id: z.id, steuerjahr_hinweis: { hinweis: "Zahlung im 10-Tage-Fenster um den Jahreswechsel (§ 11 Abs. 2 EStG) – Steuerjahr bewusst wählen.", standard: +z.datum_zahlung.slice(0, 4), alternative: z.datum_zahlung.slice(5, 7) === "12" ? +z.datum_zahlung.slice(0, 4) + 1 : +z.datum_zahlung.slice(0, 4) - 1 } }) : null,
-      wegTopfKnopf(z, id, msg),
-      h("div", { class: "row" },
-        z.status === "aktiv" ? [!z.storno_von_id && !z.storniert_durch_id ? aktion("storno", "Stornieren", true, "gefahr") : null,
-          !z.storno_von_id && !z.storniert_durch_id ? aktion("ausblenden", "Ausblenden") : null] : aktion("wiederherstellen", "Wiederherstellen", false),
+      h("details", { class: "aktion" }, h("summary", {}, "Bearbeiten"), bearbForm),
+      // U-37/A10: nur noch Stornieren (rot) · Löschen (rot, letzter Knopf) — kein Ausblenden, kein Wiederherstellen
+      h("div", { class: "row" }, bezahltKnopf,
+        z.status === "aktiv" && !z.storno_von_id && !z.storniert_durch_id ? aktion("storno", "Stornieren",
+          "Legt eine Gegenbuchung mit umgekehrtem Betrag an. Beide Zeilen bleiben sichtbar und zählen in den Summen; die Soll-Zuordnung wird aufgehoben.", "gefahr") : null,
         h("button", { class: "gefahr", type: "button", onclick: () => loesche("zahlung", id, `Buchung „${z.verwendung}“`, () => { location.hash = "#/buchungen"; }, msg) }, "Löschen")),
       msg,
       z.dokumente.length ? [h("h2", {}, "Beleg"), h("div", { class: "anhaenge" }, z.dokumente.map((a) => anhangEl(a, () => viewBuchung(id))))] : null,
@@ -520,7 +578,7 @@ function route() {
     case "buchung": return a ? viewBuchung(+a) : um("#/buchungen");
     case "auswertungen": return viewAuswertungen();
     case "mehr": return um("#/daten");
-    case "daten": return viewDaten(a || "mietverhaeltnisse");
+    case "daten": return viewDaten(a);                 // ohne Unterseite: Bereichs-Übersicht (U-19/A1)
     case "mietverhaeltnis": return a ? viewMietverhaeltnis(+a) : um("#/daten/mietverhaeltnisse");
     case "objekt": return a ? viewObjekt(+a) : um("#/daten/objekte");
     case "kontakt": return a ? viewKontakt(+a) : um("#/daten/kontakte");

@@ -31,7 +31,7 @@ async function loesche(tabelle, id, was, nachher, msg) {
     const v = await api(`/loeschen/${tabelle}/${id}`);
     const k = (v.kaskade || []).filter((x) => x.anzahl > 0)
       .map((x) => `${x.anzahl} ${x.anzahl === 1 ? x.label : (x.label_plural || x.label)}`);
-    const b = await bestaetigen(`${was} löschen?`, { text: k.length ? `Mitgelöscht: ${k.join(", ")}.` : "Das Löschen steht im Änderungsverlauf.", grund: true, ok: "Löschen", gefahr: true });
+    const b = await bestaetigen(`${was} endgültig löschen?`, { text: (k.length ? `Mitgelöscht: ${k.join(", ")}. ` : "") + "Nicht wiederherstellbar; der alte Stand bleibt im Änderungsverlauf.", grund: true, ok: "Endgültig löschen", gefahr: true });
     if (!b) return;
     const grund = b.grund;
     await api(LOESCH_PFAD[tabelle] + id, { method: "DELETE", json: { grund } });

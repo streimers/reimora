@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.3 — UI-Abnahme 2, Block A: Fehler und kleine Bedienung (24.12.2026)
+- **Daten mobil erreichbar (U-19/A1, Blocker):** Tabbar-Punkt „Daten“ führt auf `#/daten` mit Bereichs-Übersicht (Mietverhältnisse, Objekte, Kontakte, Handwerker + Suche/Admin); Unterseiten wie gehabt, Tab „Daten“ bleibt auf Unterseiten aktiv. Desktop-Sidebar unverändert.
+- **FAB kontextbezogen (U-20/A2):** Dashboard/Buchungen/Auswertung → Buchung erfassen, Tickets → Ticket erfassen, Daten-Unterseiten → passendes Anlegen (`?neu=1`); auf Detailseiten und der Daten-Übersicht ist der FAB aus.
+- **„Vorlage leeren“ stellt das leere Formular wieder her (U-25/A3):** Verwendung/Empfänger leer, Kategorie Reparatur, Steuerart Sofort, `angefasst` geleert, Vorlage-Hinweis weg.
+- **Häkchen „Steuerart stimmt“ entfällt (U-26/A4):** Label wieder „Steuerart“, der Dropdown-Wert gilt.
+- **Wortlaut (U-30/A5):** Status-Zeile im Buchung-Detail entfällt; `n/a` heißt „entfällt“.
+- **WEG-Topf-Zustand als Info-Zeile (U-21/A6):** „mindert den Topf — ja/nein“ bei Ausgaben im Detail; der separate Aktionsknopf entfällt (Ändern über Bearbeiten).
+- **Bearbeiten (U-23/U-24/A7):** Buchung (alles außer Betrag/Richtung — die nur über Storno + neue Buchung) und Ticket-Eintrag mit Grund Pflicht im Verlauf; Schnellaktion „als bezahlt markieren“ (Datum, Vorbelegung heute) für offene Buchungen.
+- **Mehrfachfilter (U-22/A8):** Status, Kategorie, Steuerart auf Buchungen (und Kategorie/Tag bei Tickets, Rolle bei Kontakten) als Dropdown mit Häkchen; URL mehrwertig (`status=offen,bezahlt`), „alle …“ setzt zurück, unbekannte/leere Werte werden ignoriert.
+- **Nur noch Stornieren · Löschen (U-37/A10):** Ausblenden/Wiederherstellen und der Filter „Ausgeblendete“ sind aus der Oberfläche entfernt (Backend bleibt für Import/Tests); beide verbleibenden Aktionen rot, Löschen zuletzt, Dialoge erklären in Klartext was passiert, Grund Pflicht.
+- Service-Worker-Cache `reimora-shell-v20`; Backend, MCP und Berechnungen unverändert.
+
 ## 0.9.2 — Buchung erfassen klappt auf; Unterseiten in der Navigation eingerückt (24.12.2026)
 - **„Buchung erfassen" ist jetzt ein Aufklapp-Panel** wie „Ticket erfassen": `#/buchungen?neu=1`, `section.neu-panel` unter dem Titel, Kopf „Neue Buchung" mit „Abbrechen" (fragt nur bei getippten Eingaben nach). Der Dialog-Apparat (Backdrop, `inert`, `aria-modal`, Fokusfalle, `body.dialog-open`) ist für Buchungen entfernt; FAB, Titel-Aktion, „aus dieser Buchung neu anlegen" und alte Links `#/buchungen/neu` führen auf `?neu=1`.
 - **Unterseiten der Seitenleiste** (Mietverhältnisse, Objekte, Kontakte, Handwerker unter „Daten") sind leicht eingerückt, Icon und Schrift eine Stufe kleiner (19 px/14 px/500) — sichtbar als Unterseiten, dezent.
