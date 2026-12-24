@@ -2,6 +2,7 @@
 Alle Schreibwege des Backends laufen hier durch (App, später MCP/Hermes)."""
 import calendar
 import json
+import re
 from datetime import date, datetime
 
 from . import suche
@@ -66,7 +67,10 @@ def _faellig(periode: str, tag: int) -> str:
 
 def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: date | None = None, wer="App"):
     """Idempotent: legt fehlende Soll-Zeilen an; unbezahlte werden bei Betragsänderung angepasst,
-    bezahlte bleiben (Abweichung wird gemeldet); Monate nach Ende ohne Zuordnung werden ausgeblendet."""
+    bezahlte bleiben (Abweichung wird gemeldet); Monate nach Ende ohne Zuordnung werden ausgeblendet.
+    Horizont (B1/U-31): laufender und Folgemonat — nur für Monate der Vertragslaufzeit.
+    Explizites `bis` erweitert den Horizont bewusst (Werkzeug „Sollstellungen erzeugen“); das
+    B1-Aufräumen überzähliger künftiger Zeilen läuft dann nicht."""
     heute = heute or config.heute()
     mv = conn.execute("SELECT * FROM mietverhaeltnis WHERE id=?", (mv_id,)).fetchone()
     if not mv:
@@ -74,10 +78,11 @@ def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: dat
     anp = conn.execute("SELECT * FROM mietanpassung WHERE mietverhaeltnis_id=? ORDER BY ab_monat", (mv_id,)).fetchall()
     von = mv["beginn"][:7]
     ende_m = mv["ende"][:7] if mv["ende"] else None
-    ziel = bis or _month_add(heute.strftime("%Y-%m"), 11)
+    ziel = bis or _month_add(heute.strftime("%Y-%m"), 1)
     if ende_m and ende_m < ziel:
         ziel = ende_m
     res = {"neu": 0, "angepasst": 0, "abweichung": [], "ausgeblendet": 0}
+    horizon = _month_add(heute.strftime("%Y-%m"), 1)
     with tx(conn):
         for per in _months(von, ziel):
             for art, cent in _betraege_fuer(mv, anp, per).items():
@@ -102,6 +107,17 @@ def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: dat
         if ende_m:
             for r in conn.execute("SELECT id FROM sollstellung WHERE mietverhaeltnis_id=? AND periode>? AND ausgeblendet=0",
                                   (mv_id, ende_m)).fetchall():
+                ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?", (r["id"],)).fetchone()[0]
+                if ist == 0:
+                    conn.execute("UPDATE sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
+                    res["ausgeblendet"] += 1
+        # B1/U-31: überzählige künftige Zeilen (früher 11 Monate Vorschau) ohne Zuordnung und ohne
+        # manuelle Änderung ausblenden — Zeilen mit Zuordnung oder manuell=1 bleiben unangetastet.
+        if not bis:
+            for r in conn.execute("SELECT id, manuell, ausgeblendet FROM sollstellung WHERE mietverhaeltnis_id=? AND periode>?",
+                                  (mv_id, horizon)).fetchall():
+                if r["manuell"] or r["ausgeblendet"]:
+                    continue
                 ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?", (r["id"],)).fetchone()[0]
                 if ist == 0:
                     conn.execute("UPDATE sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
@@ -243,9 +259,16 @@ def _vorschuss_pruefen(kategorie, richtung, steuerart, kostenwirksam=None, weg_t
         raise Fehler("weg_topf: Vorschuss WEG ist Zufluss, nicht Minderung (Rückzahlung = Einnahme, ohne Markierung)")
 
 
-def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
+def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None, ohne_auto=False):
     """d: verwendung, betrag (Text/Zahl) oder betrag_cent, richtung, kategorie, steuerart, … Einnahmen werden
-    negativ gespeichert (Kostensicht); bei mietverhaeltnis_id wird automatisch/vorschlagsweise zugeordnet."""
+    negativ gespeichert (Kostensicht); bei mietverhaeltnis_id wird automatisch/vorschlagsweise zugeordnet.
+    ohne_auto=True: keine Automatik-Zuordnung (Monatsvorgänge B2/B5 bringen ihre Zuordnungen selbst mit)."""
+    with tx(conn):
+        return _zahlung_einfuegen(conn, d, wer, heute, ohne_auto)
+
+
+def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne_auto=False):
+    """Legt die Buchung an — ohne eigene Transaktion (Aufrufer öffnet sie, z. B. Monatsvorgänge B2/B5)."""
     richtung = d.get("richtung", "Ausgabe")
     if richtung not in RICHTUNGEN:
         raise Fehler(f"richtung: {RICHTUNGEN}")
@@ -289,24 +312,23 @@ def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None):
     if richtung == "Einnahme" and not mv_id:
         n = conn.execute("SELECT id FROM mietverhaeltnis").fetchall()
         mv_id = n[0]["id"] if len(n) == 1 else None
-    with tx(conn):
-        cur = conn.execute(
-            """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
-               rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,vorgang_id,herkunft,
-               steuerjahr,steuerjahr_herkunft,weg_topf)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
-             d.get("empfaenger"), cent, richtung, kategorie, steuerart, dr, d.get("rechnungsnr"),
-             _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"),
-             0 if (richtung == "Einnahme" or kategorie == VORSCHUSS) else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk,
-             weg_topf))
-        zid = cur.lastrowid
-        log_aenderung(conn, "zahlung", zid, wer, "angelegt",
-                      (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
-        auto = None
-        if richtung == "Einnahme" and mv_id:
-            auto = _auto_zuordnen(conn, zid, heute or config.heute(), wer)
-        suche.reindex_zahlung(conn, zid)
+    cur = conn.execute(
+        """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie,steuerart,datum_rechnung,
+           rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,kostenwirksam,mietverhaeltnis_id,vorgang_id,herkunft,
+           steuerjahr,steuerjahr_herkunft,weg_topf)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
+         d.get("empfaenger"), cent, richtung, kategorie, steuerart, dr, d.get("rechnungsnr"),
+         _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"),
+         0 if (richtung == "Einnahme" or kategorie == VORSCHUSS) else 1, mv_id, d.get("vorgang_id"), wer, sj, sj_herk,
+         weg_topf))
+    zid = cur.lastrowid
+    log_aenderung(conn, "zahlung", zid, wer, "angelegt",
+                  (d.get("grund") or d.get("steuerjahr_grund")) if sj_herk == "manuell" else None)
+    auto = None
+    if richtung == "Einnahme" and mv_id and not ohne_auto:
+        auto = _auto_zuordnen(conn, zid, heute or config.heute(), wer)
+    suche.reindex_zahlung(conn, zid)
     out = _zahlung_dict(zahlung_holen(conn, zid))
     out["steuerjahr_hinweis"] = steuerjahr_hinweis(dz) if sj is not None else None
     out["zuordnung"] = auto
@@ -340,7 +362,9 @@ def _auto_zuordnen(conn, zid, heute, wer):
     return {"zugeordnet": False, "regel": None, "sollstellungen": []}
 
 
-def vorschlaege(conn, zid, heute: date | None = None, limit=3):
+def vorschlaege(conn, zid, heute: date | None = None, limit=3, alle=False):
+    """Zuordnungs-Vorschläge. alle=True (U-27): alle offenen Soll-Zeilen des Zahlungsmonats
+    (auch die darüber hinausliegenden, zur Anzeige in der Buchung), sonst die Top-3 über alle Monate."""
     heute = heute or config.heute()
     z = zahlung_holen(conn, zid)
     if not z["mietverhaeltnis_id"] or z["richtung"] != "Einnahme":
@@ -351,13 +375,15 @@ def vorschlaege(conn, zid, heute: date | None = None, limit=3):
     for s in _soll_ist(conn, z["mietverhaeltnis_id"], heute):
         if s["rest_cent"] <= 0:
             continue
+        if alle and s["periode"] != monat:
+            continue
         diff = abs((int(s["periode"][:4]) * 12 + int(s["periode"][5:])) - (int(monat[:4]) * 12 + int(monat[5:])))
         score = (0 if s["rest_cent"] == rest else 1, diff, s["faellig"])
         out.append((score, {"sollstellung_id": s["id"], "periode": s["periode"], "art": s["art"],
                             "rest_cent": s["rest_cent"], "passt_betrag": s["rest_cent"] == rest,
                             "vorschlag_cent": min(rest, s["rest_cent"])}))
     out.sort(key=lambda t: t[0])
-    return [o for _, o in out[:limit]]
+    return [o for _, o in out if alle] if alle else [o for _, o in out[:limit]]
 
 
 def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
@@ -394,7 +420,16 @@ def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
 
 # ---------------------------------------------------------------- Ändern / Ausblenden / Storno
 AENDERBAR = ("verwendung", "empfaenger", "kategorie", "steuerart", "datum_rechnung", "rechnungsnr", "faellig",
-            "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf")
+             "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf")
+_GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie")   # B5/A7: Vorgangsbuchungen nur über den Monatsvorgang
+
+
+def ist_vorgangsbuchung(conn, z) -> bool:
+    """Mieteingang (Einnahme Miete am Mietverhältnis) oder WEG-Zahlung (in weg_sollstellung verknüpft)."""
+    if z["richtung"] == "Einnahme" and z["kategorie"] == "Miete" and z["mietverhaeltnis_id"] is not None:
+        return True
+    return bool(conn.execute("SELECT 1 FROM weg_sollstellung WHERE bezahlt_hausgeld_id=? OR bezahlt_ruecklage_id=?",
+                             (z["id"], z["id"])).fetchone())
 
 
 def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
@@ -403,10 +438,14 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
     z = zahlung_holen(conn, zid)
     if z["status"] != "aktiv":
         raise Fehler("Ausgeblendete Buchung zuerst wiederherstellen")
+    vorgang = ist_vorgangsbuchung(conn, z)
     neu = {}
     for k, v in felder.items():
         if k not in AENDERBAR:
             raise Fehler(f"Feld {k!r} ist nicht änderbar (Betrag/Richtung: Storno + neue Buchung)")
+        if vorgang and k in _GESPERRT_BEI_VORGANG:
+            raise Fehler(f"{k} ist bei einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) gesperrt — "
+                         "über Mieteingang/WEG-Zahlung korrigieren oder stornieren")
         if k in ("datum_rechnung", "faellig", "datum_zahlung"):
             v = _iso(v, k)
         if k == "steuerart" and v not in STEUERARTEN:
@@ -508,6 +547,12 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
              z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer, z["weg_topf"]))
         sid = cur.lastrowid
         conn.execute("UPDATE zahlung SET storniert_durch_id=? WHERE id=?", (sid, zid))
+        # B5: Storno einer verknüpften WEG-Zahlung löst die Verknüpfung auf der Soll-Zeile (beide IDs) —
+        # der Monat gilt wieder als offen; die Gegenbuchung bleibt sichtbar und zählt wie gewohnt.
+        geloest = conn.execute("UPDATE weg_sollstellung SET bezahlt_hausgeld_id=NULL, bezahlt_ruecklage_id=NULL "
+                               "WHERE bezahlt_hausgeld_id=? OR bezahlt_ruecklage_id=?", (zid, zid)).rowcount
+        if geloest:
+            log_aenderung(conn, "zahlung", zid, wer, "weg_verknuepfung_geloest", grund, {"weg_sollstellungen": geloest})
         for a in conn.execute("SELECT * FROM zuordnung WHERE zahlung_id=?", (zid,)).fetchall():
             conn.execute("INSERT INTO zuordnung(zahlung_id,sollstellung_id,betrag_cent) VALUES (?,?,?)",
                          (sid, a["sollstellung_id"], -a["betrag_cent"]))
@@ -537,3 +582,148 @@ def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=No
     sql = "SELECT * FROM zahlung" + where + " ORDER BY jahr, COALESCE(nr,999999), id LIMIT ? OFFSET ?"
     daten = [_zahlung_dict(r) for r in conn.execute(sql, (*p, limit, offset)).fetchall()]
     return {"daten": daten, "gesamt": gesamt} if mit_gesamt else daten
+
+
+# ---------------------------------------------------------------- Monatsvorgang Mieteingang (B2, U-29/U-32/U-33)
+def _soll_zeile_dict(r, heute):
+    d = dict(r)
+    d["rest_cent"] = r["soll_cent"] - d["ist_cent"]
+    d["offen"] = d["rest_cent"] > 0 and r["faellig"] <= heute.isoformat()
+    return d
+
+
+def mieteingang_monate(conn, heute: date | None = None):
+    """Offene Mieteingang-Monate (B2): je (Mietverhältnis, Periode) ein Eintrag aus den vier
+    Soll-Zeilen; offen = faellig ≤ heute und rest_cent > 0. Künftige zählen nicht."""
+    heute = heute or config.heute()
+    out = []
+    for mv in conn.execute("SELECT * FROM mietverhaeltnis ORDER BY id").fetchall():
+        zeilen = _soll_ist(conn, mv["id"], heute)
+        monate = {}
+        for z in zeilen:
+            if z["rest_cent"] > 0 and z["faellig"] <= heute.isoformat():
+                monate.setdefault(z["periode"], []).append(z)
+        for periode, pos in sorted(monate.items()):
+            out.append({
+                "mietverhaeltnis_id": mv["id"], "periode": periode,
+                "mieter": None, "offen_cent": sum(p["rest_cent"] for p in pos if p["faellig"] <= heute.isoformat()),
+                "faellig": min(p["faellig"] for p in pos), "ueberfaellig": periode < heute.strftime("%Y-%m"),
+                "positionen": pos})
+    for e in out:      # Mietername nachreichen (erster Mieterkontakt)
+        r = conn.execute("""SELECT k.name FROM mietverhaeltnis_person p JOIN kontakt k ON k.id=p.kontakt_id
+                            WHERE p.mietverhaeltnis_id=? AND p.rolle='Mieter' ORDER BY p.sortierung, p.id LIMIT 1""",
+                         (e["mietverhaeltnis_id"],)).fetchone()
+        e["mieter"] = r["name"] if r else None
+    return out
+
+
+def mieteingang_monat(conn, mietverhaeltnis_id, periode, heute: date | None = None):
+    """Eine Monatsansicht: alle vier Soll-Zeilen der Periode (auch schon bezahlte, zur Anzeige)."""
+    heute = heute or config.heute()
+    if not conn.execute("SELECT 1 FROM mietverhaeltnis WHERE id=?", (mietverhaeltnis_id,)).fetchone():
+        raise Fehler("Mietverhältnis nicht gefunden")
+    zeilen = [z for z in _soll_ist(conn, int(mietverhaeltnis_id), heute) if z["periode"] == periode]
+    if not zeilen:
+        raise Fehler(f"Keine Soll-Zeilen für {periode}")
+    return {"mietverhaeltnis_id": int(mietverhaeltnis_id), "periode": periode, "heute": heute.isoformat(),
+            "offen": any(z["rest_cent"] > 0 and z["faellig"] <= heute.isoformat() for z in zeilen),
+            "positionen": zeilen}
+
+
+def _monat_name(periode: str) -> str:
+    namen = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+             "November", "Dezember")
+    return f"{namen[int(periode[5:7]) - 1]} {periode[:4]}"
+
+
+def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = None):
+    """Atomar (B2): je angehakter Position eine Zuordnung, eine Einnahme-Buchung über die Summe.
+    Haken aus → Soll-Zeile 0 mit Grund (manuell=1); gezahlt < Soll mit „Differenz akzeptiert“ →
+    Soll = gezahlt (manuell=1, Grund); ohne Haken in der Checkbox bleibt der Rest offen (Teilzahlung)."""
+    heute = heute or config.heute()
+    datum = _iso(body.get("datum"), "datum", pflicht=True)
+    mvs = [r["id"] for r in conn.execute("SELECT id FROM mietverhaeltnis ORDER BY id")]
+    mv_id = body.get("mietverhaeltnis_id") or (mvs[0] if len(mvs) == 1 else None)
+    if not mv_id:
+        raise Fehler("mietverhaeltnis_id fehlt")
+    mv_id = int(mv_id)
+    periode = str(body.get("periode") or "")[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", periode):
+        raise Fehler("periode: YYYY-MM")
+    positionen = body.get("positionen") or []
+    if not positionen:
+        raise Fehler("positionen fehlen")
+    grund = (body.get("grund") or "").strip() or None
+    mieter = conn.execute("""SELECT k.name FROM mietverhaeltnis_person p JOIN kontakt k ON k.id=p.kontakt_id
+                             WHERE p.mietverhaeltnis_id=? AND p.rolle='Mieter' ORDER BY p.sortierung, p.id LIMIT 1""",
+                          (mv_id,)).fetchone()
+    plan = []
+    for p in positionen:
+        sid = p.get("sollstellung_id")
+        s = conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone()
+        if not s or s["mietverhaeltnis_id"] != mv_id or s["periode"] != periode:
+            raise Fehler("Soll-Zeile gehört nicht zu diesem Monat/Mietverhältnis")
+        ist = conn.execute("SELECT COALESCE(SUM(z.betrag_cent),0) FROM zuordnung z JOIN zahlung p ON p.id=z.zahlung_id "
+                           "WHERE z.sollstellung_id=? AND p.status='aktiv'", (sid,)).fetchone()[0]
+        haken = _flag(p.get("haken", True), "haken")
+        soll = s["soll_cent"]
+        try:
+            gezahlt = int(p["betrag_cent"]) if p.get("betrag_cent") is not None else (
+                parse_cent(p.get("betrag")) if p.get("betrag") not in (None, "") else soll)
+        except ValueError as e:
+            raise Fehler(f"gezahlt: {e}")
+        if haken:
+            if gezahlt < 0:
+                raise Fehler("gezahlt darf nicht negativ sein")
+            if gezahlt > soll - ist and not p.get("akzeptiert"):
+                raise Fehler(f"gezahlt übersteigt den offenen Rest der Soll-Zeile ({fmt_cent(soll - ist)} €)")
+        plan.append({"s": dict(s), "haken": haken, "gezahlt": gezahlt, "ist": ist,
+                     "akzeptiert": bool(p.get("akzeptiert")), "grund": (p.get("grund") or "").strip() or None})
+    summe = sum(p["gezahlt"] for p in plan if p["haken"])
+    if summe <= 0:
+        raise Fehler("Nichts zu buchen — alle Positionen ohne Haken oder 0")
+    with tx(conn):
+        for p in plan:
+            s, sid = p["s"], p["s"]["id"]
+            if not p["haken"]:
+                # Mieter schuldet die Position nicht: Soll 0 mit Grund (manuell=1), keine Zuordnung
+                g = p["grund"] or grund
+                if not g:
+                    raise Fehler("Haken weg braucht einen Grund (schuldet es nicht)")
+                vorher = {"soll_cent": s["soll_cent"], "manuell": s["manuell"]}
+                conn.execute("UPDATE sollstellung SET soll_cent=0, manuell=1, ausgeblendet=0 WHERE id=?", (sid,))
+                log_aenderung(conn, "sollstellung", sid, wer, "Soll geändert (Haken weg)", g, vorher)
+            elif p["akzeptiert"] and p["gezahlt"] < s["soll_cent"]:
+                g = p["grund"] or grund
+                if not g:
+                    raise Fehler("„Differenz akzeptiert“ braucht einen Grund")
+                vorher = {"soll_cent": s["soll_cent"], "manuell": s["manuell"]}
+                conn.execute("UPDATE sollstellung SET soll_cent=?, manuell=1 WHERE id=?", (p["gezahlt"], sid))
+                log_aenderung(conn, "sollstellung", sid, wer, "Soll geändert (Differenz akzeptiert)", g, vorher)
+            elif p["akzeptiert"] and p["gezahlt"] != s["soll_cent"] and p["gezahlt"] > s["soll_cent"]:
+                raise Fehler("gezahlt höher als Soll ist keine Differenz, sondern Überzahlung — Haken „Differenz akzeptiert“ entfernen")
+        z = _zahlung_einfuegen(conn, {
+            "richtung": "Einnahme", "kategorie": "Miete", "betrag_cent": summe,
+            "verwendung": f"Mieteingang {mieter['name'] if mieter else 'Mieter'} {_monat_name(periode)}",
+            "datum_zahlung": datum, "bezahlt": "ja", "empfaenger": mieter["name"] if mieter else None,
+            "mietverhaeltnis_id": mv_id, "steuerart": "keine", "notiz": grund,
+        }, wer=wer, heute=heute, ohne_auto=True)
+        zid = z["id"]
+        allokationen = []
+        for p in plan:
+            if not p["haken"] or p["gezahlt"] <= 0:
+                continue
+            rest = p["s"]["soll_cent"] - p["ist"]
+            if p["akzeptiert"]:
+                rest = p["gezahlt"] - p["ist"]
+            if rest <= 0:
+                continue
+            betrag = min(p["gezahlt"], rest)
+            allokationen.append({"sollstellung_id": p["s"]["id"], "betrag_cent": betrag})
+        if allokationen:
+            zuordnen(conn, zid, allokationen, wer, grund, _intern=True)
+    out = _zahlung_dict(zahlung_holen(conn, zid))
+    out["zuordnungen"] = len(allokationen)
+    monat = mieteingang_monat(conn, mv_id, periode, heute)
+    out["offen"] = monat["offen"]
+    return out

@@ -129,7 +129,7 @@ function logoMark(cls = "logoMark") {
     h("polygon", { points: "267.75,378 312.75,348 404.25,409 404.25,424 336.75,424", fill: "var(--logo-light)" }));
 }
 const BEREICHE = [["dashboard", "Dashboard", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertungen", "auswertungen"], ["daten", "Daten", "daten"]];
-const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["handwerker", "Handwerker", "tool"]];
+const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["handwerker", "Handwerker", "tool"], ["wege", "WEG", "card"]];
 const NUTZER = "Sören Reimers";
 const NAV_DATEN_KEY = "reimora-nav-daten";
 let objektLabelPromise = null;
@@ -302,10 +302,14 @@ async function viewDashboard() {
     const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const aktiv = u.mietverhaeltnisse.filter((m) => m.aktiv);
     const kuenftig = u.mietverhaeltnisse.filter((m) => m.status === "künftig" || (!m.status && !m.aktiv && m.beginn > u.heute));
+    const monate = await offeneMonatsvorgaenge().catch(() => []);       // B2/B5: offene Monatsvorgänge mitzählen
+    const letzteMonate = monate.filter((x) => x.ueberfaellig);
     box.replaceChildren(h("h2", {}, `Lage ${u.jahr}`), zahlenReihe(
       zahlenZelle("Bezahlt", u.werte.anzeige.bezahlt + " €", u.jahr + " gesamt", "bezahlt"),
       zahlenZelle("Offen", u.werte.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", u.werte.offen_cent > 0, offenLink(u.jahr)),
-      zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(u.jahr))),
+      zahlenZelle("Offene Posten", String(offen.length + monate.length), monate.length ? `${monate.length} Monatsvorgang${monate.length === 1 ? "" : "e"} dabei` : "im ausgewählten Jahr", "", false, offenLink(u.jahr))),
+      letzteMonate.length ? h("p", { class: "warn" }, `Offen aus vergangenen Monaten: ${letzteMonate.map((x) => x.titel.replace(/^(Mieteingang|WEG-Zahlung) /, "")).join(", ")} — `,
+        h("a", { href: "#/buchungen?status=offen" }, "jetzt bestätigen")) : null,
       h("p", {}, h("a", { href: "#/auswertungen" }, "alle Auswertungen →")),
       h("h2", {}, "Aktueller Mieter"),
       aktiv.length ? aktiv.map(mieterKarte)
@@ -402,7 +406,17 @@ async function viewBuchungen(oeffnen = false) {
     const naechsteFaelligkeit = offen.map((x) => x.faellig).filter(Boolean).sort()[0];
     const zStatus = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
       && (!statusSet.size || [...statusSet].some((v) => STATUS_FILTER[v](x))));
-    const filter = filterListe(zStatus, buchungZeile, (x) => [x.verwendung, x.empfaenger, x.kategorie, x.steuerart, x.betrag, x.rechnungsnr, x.notiz, x.datum_zahlung, buchungStatus(x)].filter(Boolean).join(" "), "Keine Buchungen.");
+    // Offen-Filter (B2/B5): offene Monatsvorgänge stehen als eigene Einträge oben
+    let monate = [];
+    if (!statusSet.size || statusSet.has("offen")) {
+      monate = await offeneMonatsvorgaenge().catch(() => []);
+      if (katSet.size || stSet.size) monate = [];      // Kategorie-/Steuerart-Filter gelten für Buchungen
+    }
+    const offenePosten = offen.length + monate.length;   // Zähler mit Monatsvorgängen (B2/B5)
+    const gemischt = [...monate.map((x) => ({ monat: x })), ...zStatus.map((x) => ({ zahlung: x }))];
+    const filter = filterListe(gemischt, (x) => x.monat ? monatsvorgangZeile(x.monat) : buchungZeile(x.zahlung),
+      (x) => (x.monat ? [x.monat.titel, x.monat.unter] : [x.verwendung, x.empfaenger, x.kategorie, x.steuerart, x.betrag, x.rechnungsnr, x.notiz, x.datum_zahlung, buchungStatus(x)]).filter(Boolean).join(" "),
+      "Keine Buchungen.");
     const jahrSelect = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; go({ jahr: e.target.value }); } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j)));
     const filterControls = h("div", { class: "booking-filters" },
@@ -413,7 +427,7 @@ async function viewBuchungen(oeffnen = false) {
     const zahlen = zahlenReihe(
       zahlenZelle("Bezahlt", w.anzeige.bezahlt + " €", jahr + " gesamt", "bezahlt"),
       zahlenZelle("Offen", w.anzeige.offen + " €", offen.length === 1 ? "1 offener Posten" : offen.length + " offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),
-      zahlenZelle("Offene Posten", String(offen.length), naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(jahr)));
+      zahlenZelle("Offene Posten", String(offenePosten), monate.length ? `${monate.length} Monatsvorgang${monate.length === 1 ? "" : "e"} dabei` : naechsteFaelligkeit ? "nächste fällig " + fmtD(naechsteFaelligkeit) : "im ausgewählten Jahr", "", false, offenLink(jahr)));
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen" (0.9.2): ?neu=1, section.neu-panel, „Abbrechen"
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams({ jahr }));
@@ -474,11 +488,13 @@ async function viewBuchung(id) {
       ["WEG-Topf", z.richtung === "Ausgabe" ? (z.weg_topf ? "mindert den Topf — ja" : "mindert den Topf — nein") : null], ["Herkunft", z.herkunft]]   // U-21/A6, U-30/A5: keine Status-Zeile
       .map(([k, v]) => [k, anzeige(v)])
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
-    // Bearbeiten (U-23/A7): alles außer Betrag/Richtung (die gehen nur über Storno + neue Buchung)
+    // Bearbeiten (U-23/A7): alles außer Betrag/Richtung (die gehen nur über Storno + neue Buchung);
+    // B5/A7: bei Vorgangsbuchungen (Mieteingang/WEG-Zahlung) sind bezahlt/Zahlungsdatum/Kategorie gesperrt
     const eVw = h("input", { value: z.verwendung }), eEmp = h("input", { value: z.empfaenger || "" }), eRnr = h("input", { value: z.rechnungsnr || "" });
     const eDr = h("input", { type: "date", value: z.datum_rechnung || "" }), eFa = h("input", { type: "date", value: z.faellig || "" });
     const eBez = h("select", {}, opts(["ja", "nein", "n/a"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
     const eKat = h("select", {}, opts(KAT, z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
+    if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }
     const eWeg = h("input", { type: "checkbox", checked: !!z.weg_topf });
     const eNotiz = h("textarea", { rows: 3 }, z.notiz || "");
     const eGrund = h("input", { placeholder: "Grund der Änderung", required: true });
@@ -492,7 +508,9 @@ async function viewBuchung(id) {
       fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt),
       z.richtung === "Ausgabe" ? h("label", { class: "check voll" }, eWeg, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)") : null,
       fld("Notiz", eNotiz, "voll"), fld("Grund (Änderungsverlauf)", eGrund, "voll"),
-      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), h("p", { class: "muted" }, "Betrag und Richtung lassen sich nicht ändern — dafür die Buchung stornieren und neu anlegen.")), msg);
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), h("p", { class: "muted" }, z.vorgangsbuchung
+        ? "Vorgangsbuchung (Mieteingang/WEG-Zahlung): bezahlt, Zahlungsdatum und Kategorie werden hier gesperrt — über den Monatsvorgang oder Storno korrigieren. Betrag und Richtung gehen nur über Storno."
+        : "Betrag und Richtung lassen sich nicht ändern — dafür die Buchung stornieren und neu anlegen.")), msg);
     // „als bezahlt markieren" (U-24/A7): offene Buchung, Datum mit Vorbelegung heute, Grund Pflicht
     const bezahltKnopf = istOffen(z) ? h("button", { class: "sek", type: "button", onclick: async () => {
       const b = await bestaetigen("Als bezahlt markieren?", { text: "Setzt die Buchung auf bezahlt; das Steuerjahr folgt dem gewählten Zahlungsdatum.",
@@ -502,13 +520,21 @@ async function viewBuchung(id) {
       catch (e) { meldung(msg, e.message); }
     } }, "als bezahlt markieren") : null;
     const vorschl = h("div");
-    if (z.richtung === "Einnahme" && z.mietverhaeltnis_id && !z.zuordnungen.length && z.status === "aktiv" && !z.storno_von_id) {
-      const v = await api(`/zahlungen/${id}/vorschlaege`);
-      if (v.length) vorschl.replaceChildren(h("h2", {}, "Vorschlag Zuordnung"), h("div", { class: "liste" }, v.map((x) =>
-        h("div", { class: "item" }, h("div", { class: "t" }, `${fmtP(x.periode)} ${x.art}`), h("div", { class: "s" }, x.passt_betrag ? "Betrag passt" : "Betrag weicht ab"),
-          h("div", { class: "b" }, h("button", { class: "sek", onclick: async () => {
-            try { await api(`/zahlungen/${id}/zuordnung`, { json: { zuordnungen: [{ sollstellung_id: x.sollstellung_id, betrag_cent: x.vorschlag_cent }] } }); viewBuchung(id); }
-            catch (e) { meldung(msg, e.message); } } }, "bestätigen"))))));
+    if (z.richtung === "Einnahme" && z.mietverhaeltnis_id && !z.storno_von_id && z.status === "aktiv") {
+      // U-27/B3: alle offenen Soll-Zeilen des Zahlungsmonats — auch nach Teilzuordnungen sichtbar
+      const v = await api(`/zahlungen/${id}/vorschlaege?alle=1`);
+      if (v.length) {
+        const zuordnenAlle = async (auswahl) => {
+          try { await api(`/zahlungen/${id}/zuordnung`, { json: { zuordnungen: auswahl } }); viewBuchung(id); }
+          catch (e) { meldung(msg, e.message); } };
+        vorschl.replaceChildren(h("h2", {}, `Offene Soll-Zeilen ${fmtP((z.datum_zahlung || "").slice(0, 7))} (${v.length})`),
+          h("div", { class: "liste" }, v.map((x) =>
+            h("div", { class: "item" }, h("div", { class: "t" }, `${fmtP(x.periode)} ${x.art}`),
+              h("div", { class: "s" }, `${euro(x.rest_cent)} offen${x.passt_betrag ? " — Betrag passt" : ""}`),
+              h("div", { class: "b" }, h("button", { class: "sek", onclick: () => zuordnenAlle([{ sollstellung_id: x.sollstellung_id, betrag_cent: x.vorschlag_cent }]) }, "bestätigen")))),
+            v.length > 1 ? h("div", { class: "item" }, h("div", { class: "t" }, "Zugeordnet: " + z.zuordnungen.length + " von " + (z.zuordnungen.length + v.length)),
+              h("div", { class: "b" }, h("button", { class: "sek", onclick: () => zuordnenAlle(v.map((x) => ({ sollstellung_id: x.sollstellung_id, betrag_cent: x.vorschlag_cent }))) }, "alle bestätigen"))) : null));
+      }
     }
     box.replaceChildren(
       h("a", { href: "#/buchungen" }, "← Buchungen"), h("h2", {}, z.verwendung),
@@ -533,7 +559,8 @@ async function viewBuchung(id) {
 // ---------------------------------------------------------------- Suche
 const TREFFER = { zahlung: ["Buchung", (x) => "#/buchung/" + x.id], vorgang: ["Ticket", (x) => "#/ticket/" + x.id], eintrag: ["Eintrag", (x) => "#/ticket/" + x.vorgang_id],
   kontakt: ["Kontakt", (x) => "#/kontakt/" + x.id], objekt: ["Objekt", (x) => "#/objekt/" + x.id], mietverhaeltnis: ["Mietverhältnis", (x) => "#/mietverhaeltnis/" + x.id],
-  ereignis: ["Ereignis", (x) => (x.mietverhaeltnis_id ? "#/mietverhaeltnis/" + x.mietverhaeltnis_id : "#/objekt/" + x.objekt_id) + "?ereignis=" + x.id],
+  weg: ["WEG", (x) => "#/weg/" + x.id],
+  ereignis: ["Ereignis", (x) => (x.weg_id ? "#/weg/" + x.weg_id : x.mietverhaeltnis_id ? "#/mietverhaeltnis/" + x.mietverhaeltnis_id : "#/objekt/" + x.objekt_id) + "?ereignis=" + x.id],
   vertrag: ["Vertrag", (x) => "#/objekt/" + x.objekt_id + "?vertrag=" + x.id] };
 
 async function viewSuche() {
@@ -580,6 +607,9 @@ function route() {
     case "mehr": return um("#/daten");
     case "daten": return viewDaten(a);                 // ohne Unterseite: Bereichs-Übersicht (U-19/A1)
     case "mietverhaeltnis": return a ? viewMietverhaeltnis(+a) : um("#/daten/mietverhaeltnisse");
+    case "mieteingang": { const p = hashPath(); return p[2] ? viewMieteingangMonat(+p[1], p[2]) : um("#/buchungen?status=offen"); }
+    case "weg": return a ? viewWeg(+a) : um("#/daten/wege");
+    case "wegzahlung": { const p = hashPath(); return p[2] ? viewWegZahlung(+p[1], p[2]) : um("#/daten/wege"); }
     case "objekt": return a ? viewObjekt(+a) : um("#/daten/objekte");
     case "kontakt": return a ? viewKontakt(+a) : um("#/daten/kontakte");
     case "admin": return viewAdmin();

@@ -456,12 +456,12 @@ def test_vollexport_neue_blaetter(conn, tmp_path):
     wb = load_workbook(tmp_path / "v.xlsx")
     for blatt in ("Ereignisse", "Zaehler", "Zaehlerstaende", "Vertraege"):
         assert blatt in wb.sheetnames
-    zeilen = {r[5].value: r for r in wb["Ereignisse"].iter_rows(min_row=2)}
+    zeilen = {r[7].value: r for r in wb["Ereignisse"].iter_rows(min_row=2)}   # Art (WEG-Spalten davor)
     ab = zeilen["Jahresabrechnung"]
-    assert isinstance(ab[6].value, datetime) and ab[6].number_format == exporter.DATUM_FMT
-    assert float(ab[11].value) == -123.45 and ab[11].number_format == exporter.EURO_FMT
+    assert isinstance(ab[8].value, datetime) and ab[8].number_format == exporter.DATUM_FMT
+    assert float(ab[13].value) == -123.45 and ab[13].number_format == exporter.EURO_FMT
     assert ab[1].value == mv["id"] and ab[2].value == "Krüger, Pascal"
-    assert zeilen["Jahresversammlung"][7].value == "=SUMME(1)" and zeilen["Jahresversammlung"][7].data_type == "s"       # nie Formel
+    assert zeilen["Jahresversammlung"][9].value == "=SUMME(1)" and zeilen["Jahresversammlung"][9].data_type == "s"       # nie Formel
     assert wb["Zaehlerstaende"]["H2"].value == 10.125 and isinstance(wb["Zaehlerstaende"]["G2"].value, datetime)
     assert wb["Vertraege"]["G2"].value == "Partner" and isinstance(wb["Vertraege"]["H2"].value, datetime)
     uebers = {r[0].value: r[1].value for r in wb["Übersicht"].iter_rows(min_row=7, max_col=2) if r[0].value}
@@ -486,14 +486,14 @@ def test_migration_6_auf_stand_5_mit_daten(tmp_path):
     tabellen = ["zahlung", "vorgang", "eintrag", "kontakt", "objekt", "mietverhaeltnis", "sollstellung", "mietanpassung", "aenderung"]
     vor = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen}
     assert c.execute("PRAGMA user_version").fetchone()[0] == 5
-    assert db.migrate(c) == 9 and db.migrate(c) == 9                  # idempotent
+    assert db.migrate(c) == 10 and db.migrate(c) == 10                  # idempotent
     assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen} == vor
     for t in ("ereignis", "zaehler", "zaehlerstand", "vertrag"):
         assert c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert not c.execute("SELECT 1 FROM suche WHERE typ='geist'").fetchone()                  # FTS neu aufgebaut
-    assert db.neueste_version() == 9 and db.NACH_MIGRATION[6] is db._nach_006
+    assert db.neueste_version() == 10 and db.NACH_MIGRATION[6] is db._nach_006
     with pytest.raises(sqlite3.IntegrityError):
         c.execute("INSERT INTO ereignis(art,datum) VALUES ('Einzug','2026-01-01')")
     with pytest.raises(sqlite3.IntegrityError):

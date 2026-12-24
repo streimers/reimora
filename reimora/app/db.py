@@ -56,8 +56,9 @@ def _nach_006(conn: sqlite3.Connection) -> None:
 
 NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
-# 008 baut Tabellen um (AUTOINCREMENT): braucht PRAGMA foreign_keys=OFF außerhalb der Transaktion
-OHNE_FK = {8}
+# 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern):
+# beide brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
+OHNE_FK = {8, 10}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -93,6 +94,50 @@ def _nach_008(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[8] = _nach_008
+
+
+def _nach_010(conn: sqlite3.Connection) -> None:
+    """010: ereignis um weg_id und die WEG-Arten erweitern. CHECK in der Tabellendefinition
+    lässt sich per ALTER nicht öffnen → Neubau wie bei 008 (Fremdschlüssel aus, Daten bleiben)."""
+    r = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='ereignis'").fetchone()
+    if not r:
+        raise RuntimeError("Migration 010: Tabelle ereignis fehlt")
+    ddl = r["sql"]
+    if "weg_id" in ddl:
+        return
+    alt_check = "CHECK (art IN ('Einzug','Auszug','Jahresabrechnung','Sonstiges','Jahresversammlung'))"
+    neu_check = ("CHECK (art IN ('Einzug','Auszug','Jahresabrechnung','Sonstiges','Jahresversammlung',"
+                 "'Verwalterwechsel','Wirtschaftsplan','Sonderumlage'))")
+    alt_bezug = "CHECK ((mietverhaeltnis_id IS NOT NULL) <> (objekt_id IS NOT NULL))"
+    neu_bezug = ("CHECK ((mietverhaeltnis_id IS NOT NULL) + (objekt_id IS NOT NULL) + (weg_id IS NOT NULL) = 1)")
+    for pattern in (alt_check, alt_bezug, "  erstellt TEXT NOT NULL DEFAULT"):
+        if pattern not in ddl:
+            raise RuntimeError("Migration 010: ereignis-DDL nicht in erwarteter Form")
+    neu = (ddl.replace(alt_check, neu_check, 1)
+              .replace(alt_bezug, neu_bezug, 1)
+              .replace("  erstellt TEXT NOT NULL DEFAULT",
+                       "  weg_id INTEGER REFERENCES weg(id),\n  erstellt TEXT NOT NULL DEFAULT", 1))
+    if neu.count("weg_id") != 2:               # neue Spalte + erweiterter Bezugs-CHECK
+        raise RuntimeError("Migration 010: ereignis lässt sich nicht um weg_id erweitern")
+    # 008 hat die Tabelle über RENAME neu angelegt → sqlite_master speichert den Namen in Anführungszeichen
+    if 'CREATE TABLE "ereignis"' in neu:
+        neu = neu.replace('CREATE TABLE "ereignis"', 'CREATE TABLE "ereignis_neu"', 1)
+    elif "CREATE TABLE ereignis " in neu:
+        neu = neu.replace("CREATE TABLE ereignis ", "CREATE TABLE ereignis_neu ", 1)
+    else:
+        raise RuntimeError("Migration 010: CREATE TABLE der Tabelle ereignis nicht in erwarteter Form")
+    cols = [c["name"] for c in conn.execute("PRAGMA table_info(ereignis)")]
+    idx = [x["sql"] for x in conn.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='ereignis' AND sql IS NOT NULL")]
+    conn.execute(neu)
+    collist = ", ".join(cols)
+    conn.execute(f"INSERT INTO ereignis_neu({collist}) SELECT {collist} FROM ereignis")
+    conn.execute("DROP TABLE ereignis")
+    conn.execute("ALTER TABLE ereignis_neu RENAME TO ereignis")
+    for s in idx:
+        conn.execute(s)
+
+
+NACH_MIGRATION[10] = _nach_010
 
 
 def neueste_version() -> int:

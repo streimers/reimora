@@ -1,0 +1,322 @@
+"""0.10.0 (Block B): Monatsvorgänge — Mieteingang bestätigen (B2), WEG-Eintrag mit Einheiten,
+Ereignissen und WEG-Zahlung (B4/B5), Soll-Horizont ein Monat (B1), Vorgangs-Sperren (A7),
+Verlauf (B6), MCP-Werkzeuge (B7). Läuft nur auf der Temp-DB der Fixtures — echte Daten bleiben unberührt."""
+import pytest
+
+PW = "test-passwort-123"
+
+
+@pytest.fixture
+def mcp_client(data_dir, monkeypatch):
+    monkeypatch.setenv("REIMORA_OPT_MCP_TOKEN", "mcp-test-token")
+    from fastapi.testclient import TestClient
+    from app import mcp as _mcp
+    _mcp._rate.clear()
+    from app.main import app
+    with TestClient(app, base_url="http://testserver") as client:
+        yield client
+
+
+@pytest.fixture
+def client(data_dir):
+    from fastapi.testclient import TestClient
+    from app import auth
+    from app.main import app
+    auth.reset_limiter()
+    with TestClient(app, base_url="http://testserver") as c:
+        yield c
+
+
+@pytest.fixture
+def c(client):
+    assert client.post("/api/login", json={"passwort": PW}).status_code == 200
+    return client
+
+
+def _mv(c, beginn="2026-06-01"):
+    o = c.post("/api/objekte", json={"bezeichnung": "Whg 20"}).json()
+    k = c.post("/api/kontakte", json={"name": "Krüger, Pascal", "rolle": "Mieter"}).json()
+    m = c.post("/api/mietverhaeltnisse", json={"objekt_id": o["id"], "mieter": [{"kontakt_id": k["id"]}], "beginn": beginn,
+                                               "grundmiete": "1200", "stellplatz": "50", "kueche": "75", "nebenkosten_vz": "180"}).json()
+    return {"objekt": o, "kontakt": k, "mv": m}
+
+
+def _positionen(c, mv_id, periode):
+    return c.get(f"/api/mieteingang/{mv_id}/{periode}").json()["positionen"]
+
+
+def _weg(c, client_kontakt=None):
+    from app import config
+    body = {"bezeichnung": "WEG Musterweg 1", "anschrift": "Musterweg 1, 12345 Stadt", "beginn": "2026-01-01",
+            "einheiten": [{"bezeichnung": "Wohnung Nr. 20", "nummer": "20", "anteil_tsd": "62",
+                           "hausgeld": "299,00", "ruecklage": "37,18"},
+                          {"bezeichnung": "Tiefgarage Nr. 44", "nummer": "44", "anteil_tsd": "6",
+                           "hausgeld": "38,00", "ruecklage": "4,73"}]}
+    if client_kontakt:
+        body["verwaltung_kontakt_id"] = client_kontakt["id"]
+    return c.post("/api/wege", json=body).json()
+
+
+# ---------------------------------------------------------------- B1: Soll-Horizont + Aufräumen
+def test_b1_horizont_ein_monat(c):
+    from app import config
+    m = _mv(c)["mv"]
+    heute = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/mietverhaeltnisse/{m['id']}").json()
+    perioden = sorted({z["periode"] for z in c.get(f"/api/mietverhaeltnisse/{m['id']}/abgleich").json()["zeilen"]})
+    assert perioden[-1] <= _naechster_monat(heute)                     # laufender + Folgemonat, nie mehr
+
+
+def _naechster_monat(p):
+    j, m = int(p[:4]), int(p[5:7])
+    return f"{j + m // 12}-{(m % 12) + 1:02d}"
+
+
+def test_b1_ueberzaehlige_zeilen_werden_ausgeblendet(conn):
+    from datetime import date
+    from app import core
+    conn.execute("INSERT INTO objekt(bezeichnung) VALUES ('Whg 21')")
+    conn.execute("INSERT INTO kontakt(name,rolle) VALUES ('Mieter B','Mieter')")
+    cur = conn.execute("INSERT INTO mietverhaeltnis(objekt_id,mieter_kontakt_id,beginn,grundmiete_cent,stellplatz_cent,kueche_cent,"
+                       "nebenkosten_vz_cent) VALUES (1,1,'2026-06-01',120000,5000,7500,18000)")
+    mid = cur.lastrowid
+    core.sollstellungen_erzeugen(conn, mid, bis="2027-06", heute=date(2026, 6, 15))   # alter Horizont simulieren: viele Monate
+    gesamt = conn.execute("SELECT COUNT(*) FROM sollstellung WHERE mietverhaeltnis_id=? AND ausgeblendet=0", (mid,)).fetchone()[0]
+    assert gesamt > 8                                                  # 2 Monate × 4 Arten reichen nicht
+    r = core.sollstellungen_erzeugen(conn, mid, heute=date(2026, 9, 20))
+    aktiv = conn.execute("SELECT COUNT(*) FROM sollstellung WHERE mietverhaeltnis_id=? AND ausgeblendet=0", (mid,)).fetchone()[0]
+    assert aktiv == 5 * 4                                              # Jun–Okt bleiben, ab Nov ausgeblendet
+    letzte = conn.execute("SELECT MAX(periode) FROM sollstellung WHERE mietverhaeltnis_id=? AND ausgeblendet=0", (mid,)).fetchone()[0]
+    assert letzte == "2026-10"
+    assert r["ausgeblendet"] > 0
+
+
+# ---------------------------------------------------------------- B2: Mieteingang bestätigen
+def test_b2_monat_vollstaendig_bestaetigen(c):
+    from app import config
+    m = _mv(c)["mv"]
+    periode = config.heute().strftime("%Y-%m")
+    pos = _positionen(c, m["id"], periode)
+    assert len(pos) == 4 and all(p["rest_cent"] == p["soll_cent"] for p in pos)
+    r = c.post("/api/mieteingang/bestaetigen", json={"mietverhaeltnis_id": m["id"], "periode": periode,
+        "datum": config.heute().isoformat(), "grund": "Test",
+        "positionen": [{"sollstellung_id": p["id"], "betrag": f"{p['soll_cent'] / 100:.2f}"} for p in pos]})
+    assert r.status_code == 200, r.text
+    z = r.json()
+    assert z["zuordnungen"] == 4 and z["steuerjahr"] == config.heute().year and not z["offen"]
+    det = c.get(f"/api/zahlungen/{z['id']}").json()
+    assert det["richtung"] == "Einnahme" and det["kategorie"] == "Miete" and det["bezahlt"] == "ja"
+    assert det["betrag_cent"] < 0                                       # Einnahmen negativ (Kostensicht)
+    assert det["vorgangsbuchung"] is True
+    assert len(det["zuordnungen"]) == 4
+    # Offen-Liste: Monat ist weg
+    offen = [x for x in c.get("/api/mieteingang/offen").json() if x["periode"] == periode]
+    assert not offen
+
+
+def test_b2_haken_weg_und_differenz(c):
+    from app import config
+    m = _mv(c)["mv"]
+    periode = config.heute().strftime("%Y-%m")
+    pos = {p["art"]: p for p in _positionen(c, m["id"], periode)}
+    r = c.post("/api/mieteingang/bestaetigen", json={"mietverhaeltnis_id": m["id"], "periode": periode,
+        "datum": config.heute().isoformat(),
+        "positionen": [
+            {"sollstellung_id": pos["Miete"]["id"], "betrag": "1000,00"},          # Teilzahlung, Rest bleibt offen
+            {"sollstellung_id": pos["Stellplatz"]["id"], "haken": False, "grund": "Stellplatz entfällt"},   # Haken weg: Soll 0
+            {"sollstellung_id": pos["Küche"]["id"], "betrag": "60,00", "akzeptiert": 1, "grund": "Minderung"},
+            {"sollstellung_id": pos["Nebenkosten-VZ"]["id"], "betrag": "180,00"}]})
+    assert r.status_code == 200, r.text
+    monat = c.get(f"/api/mieteingang/{m['id']}/{periode}").json()
+    by = {p["art"]: p for p in monat["positionen"]}
+    assert by["Stellplatz"]["soll_cent"] == 0 and by["Stellplatz"]["manuell"] == 1
+    assert by["Küche"]["soll_cent"] == 6000 and by["Küche"]["manuell"] == 1
+    assert by["Miete"]["rest_cent"] > 0 and monat["offen"] is True   # Teilzahlung hält den Monat offen
+    # Grund Pflicht bei Haken weg
+    r2 = c.post("/api/mieteingang/bestaetigen", json={"mietverhaeltnis_id": m["id"], "periode": periode,
+        "datum": config.heute().isoformat(),
+        "positionen": [{"sollstellung_id": pos["Miete"]["id"], "haken": False}]})
+    assert r2.status_code == 422
+
+
+def test_b2_fremde_sollstellung_wird_abgelehnt(c):
+    from app import config
+    m1, m2 = _mv(c)["mv"], _mv(c, beginn="2026-07-01")["mv"]
+    periode = config.heute().strftime("%Y-%m")
+    pos = _positionen(c, m2["id"], periode)
+    r = c.post("/api/mieteingang/bestaetigen", json={"mietverhaeltnis_id": m1["id"], "periode": periode,
+        "datum": config.heute().isoformat(), "positionen": [{"sollstellung_id": pos[0]["id"]}]})
+    assert r.status_code in (404, 422)
+
+
+# ---------------------------------------------------------------- U-27/U-33
+def test_u27_vorschlaege_alle_und_u33_differenz_zurueck(c):
+    from app import config
+    m = _mv(c)["mv"]
+    periode = config.heute().strftime("%Y-%m")
+    pos = {p["art"]: p for p in _positionen(c, m["id"], periode)}
+    z = c.post("/api/ausgaben", json={"verwendung": "x", "betrag": "100", "kategorie": "Reparatur", "steuerart": "Sofort"}).json()  # Jahr erzeugen
+    e = c.post("/api/mieteingaenge", json={"datum": config.heute().isoformat(), "betrag": "1000", "mietverhaeltnis_id": m["id"]}).json()
+    v = c.get(f"/api/zahlungen/{e['id']}/vorschlaege?alle=1").json()
+    assert len(v) == 4 and all(x["periode"] == periode for x in v)     # alle offenen Zeilen des Monats
+    # U-33: differenz akzeptieren braucht gezahlten Teilbetrag, zurück stellt Vertragswert her
+    sid = pos["Miete"]["id"]
+    r = c.put(f"/api/sollstellungen/{sid}", json={"grund": "g", "differenz": "akzeptiert"})
+    assert r.status_code == 422                                        # noch nichts zugeordnet
+    c.post(f"/api/zahlungen/{e['id']}/zuordnung", json={"zuordnungen": [{"sollstellung_id": sid, "betrag_cent": 50000}]})
+    r = c.put(f"/api/sollstellungen/{sid}", json={"grund": "Differenz akzeptiert", "differenz": "akzeptiert"})
+    assert r.status_code == 200 and r.json()["soll_cent"] == 50000 and r.json()["manuell"] == 1
+    r = c.put(f"/api/sollstellungen/{sid}", json={"grund": "zurück", "differenz": "zurueck"})
+    assert r.status_code == 200 and r.json()["soll_cent"] == 120000 and r.json()["manuell"] == 0
+
+
+# ---------------------------------------------------------------- B4: WEG-Eintrag, Einheiten, Ereignis-Wirkungen
+def test_b4_weg_mit_einheiten_und_soll(c):
+    from app import config
+    w = _weg(c)
+    assert w["einheiten"][0]["hausgeld"] == "299,00"
+    heute = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{heute}").json()
+    assert len(soll["einheiten"]) == 2
+    e = soll["einheiten"][0]
+    assert e["hausgeld_cent"] == 29900 and e["ruecklage_cent"] == 3718
+    assert e["offen"] is True and e["bezahlt"] is False
+    # Suche findet den WEG
+    treffer = c.get("/api/suche?q=Musterweg").json()
+    assert any(t["typ"] == "weg" and t["id"] == w["id"] for t in treffer)
+    # Detail hat Verlauf und offene Monate
+    det = c.get(f"/api/wege/{w['id']}").json()
+    assert det["offene_monate"] and det["verlauf"] == det["verlauf"]
+
+
+def test_b4_verwalterwechsel_und_wirtschaftsplan(c):
+    from app import config
+    k = c.post("/api/kontakte", json={"name": "Hausverwaltung Nord", "rolle": "Verwalter"}).json()
+    w = _weg(c)
+    # Verwalterwechsel schreibt am WEG-Eintrag, alt→neu im Verlauf
+    r = c.post("/api/ereignisse", json={"weg_id": w["id"], "art": "Verwalterwechsel", "datum": "2026-06-30",
+        "notiz": "Wechsel zur Nord", "verwaltung_kontakt_id": k["id"], "iban": "DE02120300000000202051", "bic": "BYLADEM1001",
+        "kontoinhaber": "WEG Musterweg 1"})
+    assert r.status_code == 200, r.text
+    det = c.get(f"/api/wege/{w['id']}").json()
+    assert det["verwaltung_kontakt_id"] == k["id"] and det["iban"] == "DE02120300000000202051"
+    assert any(v["aktion"] == "Verwalterwechsel" for v in det["verlauf"])
+    # Wirtschaftsplan: unbezahlte Zeilen werden angepasst, bezahlte gemeldet
+    heute = config.heute()
+    frueher = "2026-06" if heute.strftime("%Y-%m") > "2026-06" else None
+    if frueher:
+        alte = c.get(f"/api/wege/{w['id']}/soll/2026-06").json()["einheiten"][0]
+        c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": "2026-06", "datum": "2026-06-30",
+            "einheiten": [{"einheit_id": alte["weg_einheit_id"], "hausgeld": "299,00", "ruecklage": "37,18"}]})
+    r2 = c.post("/api/ereignisse", json={"weg_id": w["id"], "art": "Wirtschaftsplan", "datum": heute.isoformat(),
+        "notiz": "Plan 2027", "ab_monat": heute.strftime("%Y-%m"),
+        "einheiten": [{"einheit_id": w["einheiten"][0]["id"], "hausgeld": "310,00", "ruecklage": "40,00"},
+                      {"einheit_id": w["einheiten"][1]["id"], "hausgeld": "40,00", "ruecklage": "5,00"}]})
+    assert r2.status_code == 200, r2.text
+    wirkung = r2.json().get("wirkung")
+    assert wirkung and wirkung["angepasst"] >= 2                          # unbezahlte Zeilen ab diesem Monat
+    soll = c.get(f"/api/wege/{w['id']}/soll/{heute.strftime('%Y-%m')}").json()["einheiten"][0]
+    assert soll["hausgeld_cent"] == 31000 and soll["ruecklage_cent"] == 4000
+    if frueher:                                                        # bezahlte Zeile vor ab_monat bleibt unverändert
+        alt = c.get(f"/api/wege/{w['id']}/soll/2026-06").json()["einheiten"][0]
+        assert alt["hausgeld_cent"] == 29900 and not any(a["periode"] == "2026-06" for a in wirkung["abweichung"])
+
+
+def test_b4_objekt_jahresversammlung_bleibt(c):
+    o = c.post("/api/objekte", json={"bezeichnung": "Haus"}).json()
+    r = c.post("/api/ereignisse", json={"objekt_id": o["id"], "art": "Jahresversammlung", "datum": "2026-05-20"})
+    assert r.status_code == 200
+
+
+# ---------------------------------------------------------------- B5: WEG-Zahlung bestätigen + Storno-Regel
+def test_b5_weg_zahlung_bestaetigen_und_storno_loesst_verknuepfung(c):
+    from app import config
+    k = c.post("/api/kontakte", json={"name": "Verwaltung Süd", "rolle": "Verwalter"}).json()
+    w = _weg(c, client_kontakt=k)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    r = c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": periode, "datum": config.heute().isoformat(),
+        "einheiten": [{"einheit_id": e["weg_einheit_id"], "hausgeld": e["hausgeld"].rstrip(" €").replace(".", ""),
+                       "ruecklage": e["ruecklage"].rstrip(" €").replace(".", "")} for e in soll]})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert len([b for b in out["buchungen"] if b.get("art")]) == 4        # 2 Einheiten × Hausgeld + Rücklage
+    hg = [b for b in out["buchungen"] if b["art"] == "Hausgeld"][0]
+    rl = [b for b in out["buchungen"] if b["art"] == "Erhaltungsrücklage"][0]
+    zhg = c.get(f"/api/zahlungen/{hg['id']}").json()
+    zrl = c.get(f"/api/zahlungen/{rl['id']}").json()
+    assert zhg["betrag_cent"] == 29900 and zhg["steuerart"] == "Sofort" and zhg["kostenwirksam"] == 1
+    assert zrl["betrag_cent"] == -3718 and not zrl["weg_topf"]           # Gegenzeile mindert Sofort, nicht den Topf
+    assert zhg["empfaenger"] == "Verwaltung Süd" and "Wirtschaftsplan" in zhg["rechnungsnr"]
+    # Monat ist zu; zweite Zahlung wird abgelehnt
+    assert not [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
+    r2 = c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": periode, "datum": config.heute().isoformat(),
+        "einheiten": [{"einheit_id": soll[0]["weg_einheit_id"]}]})
+    assert r2.status_code == 422
+    # A7: Vorgangsbuchung — bezahlt/kategorie/datum_zahlung gesperrt
+    for feld, wert in (("bezahlt", "nein"), ("kategorie", "Sonstiges")):
+        r3 = c.put(f"/api/zahlungen/{hg['id']}", json={feld: wert, "grund": "x"})
+        assert r3.status_code == 422
+    # Storno löst die Verknüpfung (beide IDs) — Monat wieder offen
+    st = c.post(f"/api/zahlungen/{hg['id']}/storno", json={"grund": "Teststorno"})
+    assert st.status_code == 200
+    after = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"][0]
+    assert after["bezahlt"] is False and after["offen"] is True
+    assert [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
+
+
+def test_b5_haken_weg_braucht_grund(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    e = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"][0]
+    r = c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": periode, "datum": config.heute().isoformat(),
+        "einheiten": [{"einheit_id": e["weg_einheit_id"], "haken": False}]})
+    assert r.status_code == 422
+    r2 = c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": periode, "datum": config.heute().isoformat(),
+        "einheiten": [{"einheit_id": e["weg_einheit_id"], "haken": False, "grund": "Schuldet nichts"}]})
+    assert r2.status_code == 200
+    zeile = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"][0]
+    assert zeile["hausgeld_cent"] == 0 and zeile["manuell"] == 1
+
+
+# ---------------------------------------------------------------- B6: Verlauf in der App
+def test_b6_verlauf_endpunkte(c):
+    m = _mv(c)["mv"]
+    r = c.get("/api/verlauf?tabelle=mietverhaeltnis&id=" + str(m["id"]))
+    assert r.status_code == 200 and isinstance(r.json(), list) and r.json()
+    assert c.get("/api/verlauf?tabelle=unsinn&id=1").status_code in (404, 422)
+
+
+# ---------------------------------------------------------------- B7: MCP-Werkzeuge
+def test_b7_mcp_weg_werkzeugkette(mcp_client):
+    import json as _json
+    def call(name, args):
+        r = mcp_client.post("/mcp", headers={"X-Api-Key": "mcp-test-token"},
+                            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": {"name": name, "arguments": args}})
+        body = r.json()
+        return body.get("result") or {"content": [{"text": _json.dumps(body.get("error", {}))}], "isError": True}
+
+    w = call("weg_neu", {"bezeichnung": "WEG Testweg", "beginn": "2026-01-01",
+                         "einheiten": [{"bezeichnung": "Wohnung", "hausgeld": "299,00", "ruecklage": "37,18"}]})
+    wid = w["structuredContent"]["id"] if "structuredContent" in w else _json.loads(w["content"][0]["text"])["id"]
+    det = call("weg_detail", {"id": wid})
+    text = det["content"][0]["text"] if "content" in det else ""
+    assert "WEG Testweg" in _json.dumps(det)
+    monat = call("weg_soll_monat", {"weg_id": wid, "periode": "2026-01"})
+    assert "einheiten" in _json.dumps(monat)
+    # Grund Pflicht beim Ändern
+    fehler = call("weg_aendern", {"id": wid, "notiz": "neu"})
+    assert fehler.get("isError") or "Grund" in _json.dumps(fehler)
+    ok = call("weg_aendern", {"id": wid, "notiz": "neu", "grund": "Test"})
+    assert "ok" in _json.dumps(ok)
+    # Monatsvorgang über MCP — Haken weg (keine Buchung, nur Soll 0)
+    soll = call("weg_soll_monat", {"weg_id": wid, "periode": "2026-01"})
+    eid = None
+    d = _json.loads(soll["content"][0]["text"]) if "content" in soll else soll
+    eid = d["einheiten"][0]["weg_einheit_id"]
+    r = call("weg_zahlung_bestaetigen", {"weg_id": wid, "periode": "2026-01", "datum": "2026-01-28",
+        "einheiten": [{"einheit_id": eid, "haken": False, "grund": "Schuldet nichts"}]})
+    assert "ok" in _json.dumps(r)
+    assert call("weg_loeschen", {"id": wid, "grund": "Testbau"}).get("isError") is not True

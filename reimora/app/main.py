@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, ruecklage, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, zaehler
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, ruecklage, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, weg, zaehler
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -220,7 +220,8 @@ def mv_person_weg(mid: int, pid: int, grund: str = "", conn=Depends(get_conn)):
 
 @api.put("/sollstellungen/{sid}")
 def soll_aendern(sid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    return stammdaten.soll_aendern(conn, sid, body.get("grund"), body.get("betrag"), body.get("prozent"))
+    return stammdaten.soll_aendern(conn, sid, body.get("grund"), body.get("betrag"), body.get("prozent"),
+                                  differenz=body.get("differenz"))
 
 
 @api.get("/einstellungen/faelligkeitstag")
@@ -231,6 +232,85 @@ def faelligkeit_lesen(conn=Depends(get_conn)):
 @api.put("/einstellungen/faelligkeitstag")
 def faelligkeit_setzen(body: dict = Body(...), conn=Depends(get_conn)):
     return {"faelligkeitstag": stammdaten.faelligkeitstag_setzen(conn, body.get("faelligkeitstag"))}
+
+
+# --- Monatsvorgang Mieteingang (B2): offene Monate, Monatsansicht, Bestätigen
+@api.get("/mieteingang/offen")
+def mieteingang_offen(stand: str | None = None, conn=Depends(get_conn)):
+    return core.mieteingang_monate(conn, date.fromisoformat(stand) if stand else None)
+
+
+@api.get("/mieteingang/{mietverhaeltnis_id}/{periode}")
+def mieteingang_monat(mietverhaeltnis_id: int, periode: str, stand: str | None = None, conn=Depends(get_conn)):
+    if not re.fullmatch(r"\d{4}-\d{2}", periode):
+        raise core.Fehler("periode: YYYY-MM")
+    return core.mieteingang_monat(conn, mietverhaeltnis_id, periode, date.fromisoformat(stand) if stand else None)
+
+
+@api.post("/mieteingang/bestaetigen")
+def mieteingang_bestaetigen(body: dict = Body(...), conn=Depends(get_conn)):
+    return core.mieteingang_bestaetigen(conn, body)
+
+
+# --- WEG (B4/B5): Stammdaten, offene Monate, Monatsansicht, Zahlung bestätigen
+@api.get("/wege")
+def wege(conn=Depends(get_conn)):
+    return weg.liste(conn)
+
+
+@api.post("/wege")
+def weg_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return weg.neu(conn, body)
+
+
+@api.get("/wege/offen")
+def weg_offen(stand: str | None = None, conn=Depends(get_conn)):
+    return weg.weg_monate(conn, date.fromisoformat(stand) if stand else None)
+
+
+@api.get("/wege/{wid}")
+def weg_detail(wid: int, conn=Depends(get_conn)):
+    return weg.detail(conn, wid)
+
+
+@api.put("/wege/{wid}")
+def weg_aendern(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return weg.aendern(conn, wid, body)
+
+
+@api.post("/wege/{wid}/einheiten")
+def weg_einheit_neu(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return weg.einheit_neu(conn, wid, body)
+
+
+@api.put("/wege/einheiten/{eid}")
+def weg_einheit_aendern(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return weg.einheit_aendern(conn, eid, body)
+
+
+@api.get("/wege/{wid}/soll/{periode}")
+def weg_soll_monat(wid: int, periode: str, stand: str | None = None, conn=Depends(get_conn)):
+    if not re.fullmatch(r"\d{4}-\d{2}", periode):
+        raise core.Fehler("periode: YYYY-MM")
+    return weg.soll_monat(conn, wid, periode, date.fromisoformat(stand) if stand else None)
+
+
+@api.post("/wege/zahlung")
+def weg_zahlung_bestaetigen(body: dict = Body(...), conn=Depends(get_conn)):
+    return weg.zahlung_bestaetigen(conn, body)
+
+
+@api.post("/wege/{wid}/sollstellungen")
+def weg_soll(wid: int, conn=Depends(get_conn)):
+    return weg.soll_erzeugen(conn, wid)
+
+
+# --- Verlauf (B6): Änderungshistorie je Tabelle
+@api.get("/verlauf")
+def verlauf(tabelle: str, id: int, conn=Depends(get_conn)):
+    if tabelle not in ("zahlung", "mietverhaeltnis", "vorgang", "kontakt", "objekt", "weg"):
+        raise core.Fehler("tabelle: zahlung|mietverhaeltnis|vorgang|kontakt|objekt|weg")
+    return core.verlauf(conn, tabelle, id)
 
 
 # --- Erfassung
@@ -289,6 +369,7 @@ def zahlungen_vorschlaege(conn=Depends(get_conn)):
 @api.get("/zahlungen/{zid}")
 def zahlung_detail(zid: int, conn=Depends(get_conn)):
     z = core._zahlung_dict(core.zahlung_holen(conn, zid))
+    z["vorgangsbuchung"] = core.ist_vorgangsbuchung(conn, core.zahlung_holen(conn, zid))
     z["verlauf"] = core.verlauf(conn, "zahlung", zid)
     z["zuordnungen"] = [dict(r) for r in conn.execute(
         "SELECT u.*, s.periode, s.art FROM zuordnung u JOIN sollstellung s ON s.id=u.sollstellung_id WHERE u.zahlung_id=?", (zid,))]
@@ -319,8 +400,8 @@ def zahlung_storno(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 
 @api.get("/zahlungen/{zid}/vorschlaege")
-def zahlung_vorschlaege(zid: int, conn=Depends(get_conn)):
-    return core.vorschlaege(conn, zid)
+def zahlung_vorschlaege(zid: int, alle: bool = False, conn=Depends(get_conn)):
+    return core.vorschlaege(conn, zid, alle=alle)
 
 
 @api.post("/zahlungen/{zid}/zuordnung")
@@ -416,8 +497,9 @@ def anhang_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 # --- Ereignisse, Zähler, Zählerstände, Verträge (P5)
 @api.get("/ereignisse")
-def ereignisse_liste(mietverhaeltnis_id: int | None = None, objekt_id: int | None = None, conn=Depends(get_conn)):
-    return ereignisse.liste(conn, mietverhaeltnis_id, objekt_id)
+def ereignisse_liste(mietverhaeltnis_id: int | None = None, objekt_id: int | None = None,
+                     weg_id: int | None = None, conn=Depends(get_conn)):
+    return ereignisse.liste(conn, mietverhaeltnis_id, objekt_id, weg_id)
 
 
 @api.post("/ereignisse")
@@ -549,6 +631,16 @@ def eintrag_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
 @api.delete("/zahlungen/{zid}")
 def zahlung_loeschen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return loeschen.loeschen(conn, "zahlung", zid, _grund(body))
+
+
+@api.delete("/wege/{wid}")
+def weg_loeschen(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "weg", wid, _grund(body))
+
+
+@api.delete("/wege/einheiten/{eid}")
+def weg_einheit_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return loeschen.loeschen(conn, "weg_einheit", eid, _grund(body))
 
 
 # --- Betrieb / Admin (Dump, Läufe)

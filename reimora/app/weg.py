@@ -1,0 +1,391 @@
+"""WEG-Eintrag wie das Mietverhältnis (B4/B5, U-35): Stammdaten mit Einheiten, monatliche
+Hausgeld-Sollstellungen (Vorschau ein Monat) und „WEG-Zahlung bestätigen“ (je Einheit zwei
+Buchungen: Hausgeld und davon Erhaltungsrücklage). Ereignisse mit Wirkung (Verwalterwechsel,
+Wirtschaftsplan) liegen in ereignisse.py und rufen hier nur die Setter."""
+from . import config, core, suche
+from .core import Fehler, _flag, _iso, _month_add, _months
+from .db import log_aenderung, tx
+from .money import fmt_cent, parse_cent
+
+WEG_FELDER = ("bezeichnung", "anschrift", "iban", "bic", "kontoinhaber", "beginn", "ende", "notiz")
+
+
+def _holen(conn, wid):
+    r = conn.execute("SELECT * FROM weg WHERE id=?", (wid,)).fetchone()
+    if not r:
+        raise Fehler("WEG nicht gefunden")
+    return r
+
+
+def _faellig(periode, tag):
+    from .core import _faellig as f
+    return f(periode, tag)
+
+
+def _faellig_tag_weg(conn) -> int:
+    from . import stammdaten
+    return stammdaten.faelligkeitstag(conn)
+
+
+def _einheiten_dict(r):
+    d = dict(r)
+    return d
+
+
+def einheiten(conn, wid):
+    return [_einheiten_dict(r) for r in conn.execute(
+        "SELECT * FROM weg_einheit WHERE weg_id=? ORDER BY sortierung, id", (wid,))]
+
+
+def detail(conn, wid):
+    w = dict(_holen(conn, wid))
+    w["einheiten"] = einheiten(conn, wid)
+    for e in w["einheiten"]:
+        e["hausgeld"] = fmt_cent(e["hausgeld_cent"])
+        e["ruecklage"] = fmt_cent(e["ruecklage_cent"])
+    w["ereignisse"] = [dict(r) for r in conn.execute(
+        "SELECT * FROM ereignis WHERE weg_id=? ORDER BY datum DESC, id DESC", (wid,))]
+    w["verlauf"] = core.verlauf(conn, "weg", wid)
+    offen = soll_offen(conn, wid)
+    w["offene_monate"] = [{"periode": m["periode"], "offen_cent": m["offen_cent"]} for m in offen]
+    return w
+
+
+def liste(conn):
+    out = []
+    for r in conn.execute("SELECT * FROM weg ORDER BY id").fetchall():
+        d = dict(r)
+        d["einheiten"] = len(einheiten(conn, r["id"]))
+        d["offene_monate"] = len(soll_offen(conn, r["id"]))
+        out.append(d)
+    return out
+
+
+def _werte(conn, body, pflicht_beginn=True):
+    w = {}
+    for k in ("bezeichnung", "anschrift", "iban", "bic", "kontoinhaber", "notiz"):
+        if k in body:
+            v = body[k]
+            w[k] = (v.strip() or None) if isinstance(v, str) else v
+    if "beginn" in body or pflicht_beginn:
+        w["beginn"] = _iso(body.get("beginn"), "beginn", pflicht=True)
+    if "ende" in body:
+        w["ende"] = _iso(body.get("ende"), "ende")
+    if pflicht_beginn:
+        bez = w.get("bezeichnung")
+        if not isinstance(bez, str) or not bez.strip():
+            raise Fehler("bezeichnung fehlt")
+    kid = body.get("verwaltung_kontakt_id")
+    if kid not in (None, ""):
+        if not conn.execute("SELECT 1 FROM kontakt WHERE id=?", (kid,)).fetchone():
+            raise Fehler("verwaltung_kontakt_id: Kontakt nicht gefunden")
+        w["verwaltung_kontakt_id"] = int(kid)
+    elif "verwaltung_kontakt_id" in body:
+        w["verwaltung_kontakt_id"] = None
+    return w
+
+
+def _einheiten_pruefen(conn, body):
+    """einheiten: [{bezeichnung, nummer?, anteil_tsd?, hausgeld?, ruecklage?}] — Beträge als Text."""
+    from .stammdaten import _cent_feld
+    out = []
+    for e in body.get("einheiten") or []:
+        if not isinstance(e, dict) or not (e.get("bezeichnung") or "").strip():
+            raise Fehler("Einheit braucht eine Bezeichnung (z. B. „Wohnung Nr. 20“)")
+        q = {"bezeichnung": e["bezeichnung"].strip(), "nummer": (e.get("nummer") or "").strip() or None,
+             "anteil_tsd": None if e.get("anteil_tsd") in (None, "") else int(e["anteil_tsd"]),
+             "hausgeld_cent": _cent_feld(e, "hausgeld"), "ruecklage_cent": _cent_feld(e, "ruecklage")}
+        if q["ruecklage_cent"] < 0:
+            raise Fehler("ruecklage darf nicht negativ sein")
+        if q["ruecklage_cent"] > q["hausgeld_cent"]:
+            raise Fehler("ruecklage darf nicht höher als das Hausgeld sein (ist darin enthalten)")
+        out.append(q)
+    return out
+
+
+def neu(conn, body: dict, wer="App") -> dict:
+    w = _werte(conn, body)
+    es = _einheiten_pruefen(conn, body)
+    if not (w.get("bezeichnung") or "").strip():
+        raise Fehler("bezeichnung fehlt")
+    with tx(conn):
+        cur = conn.execute(
+            "INSERT INTO weg(bezeichnung,anschrift,verwaltung_kontakt_id,iban,bic,kontoinhaber,beginn,ende,notiz) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (w["bezeichnung"], w.get("anschrift"), w.get("verwaltung_kontakt_id"), w.get("iban"), w.get("bic"),
+             w.get("kontoinhaber"), w["beginn"], w.get("ende"), w.get("notiz")))
+        wid = cur.lastrowid
+        for i, e in enumerate(es):
+            conn.execute("INSERT INTO weg_einheit(weg_id,bezeichnung,nummer,anteil_tsd,hausgeld_cent,ruecklage_cent,sortierung) "
+                         "VALUES (?,?,?,?,?,?,?)",
+                         (wid, e["bezeichnung"], e["nummer"], e["anteil_tsd"], e["hausgeld_cent"], e["ruecklage_cent"], i))
+        log_aenderung(conn, "weg", wid, wer, "angelegt")
+        suche.reindex_weg(conn, wid)
+    soll_erzeugen(conn, wid, wer=wer)
+    return detail(conn, wid)
+
+
+def aendern(conn, wid, body: dict, wer="App") -> dict:
+    """Grund Pflicht (B6/U-36). Einheiten werden einzeln über einheit_neu/einheit_aendern gepflegt."""
+    grund = (body.get("grund") or "").strip()
+    if not grund:
+        raise Fehler("WEG ändern braucht einen Grund (Änderungsverlauf)")
+    alt = _holen(conn, wid)
+    w = _werte(conn, body, pflicht_beginn=False)
+    if "bezeichnung" in w and not (w.get("bezeichnung") or "").strip():
+        raise Fehler("bezeichnung fehlt")
+    neu_ = {k: v for k, v in w.items() if alt[k] != v}
+    if neu_:
+        with tx(conn):
+            conn.execute(f"UPDATE weg SET {', '.join(k + '=?' for k in neu_)}, "
+                         "geaendert=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*neu_.values(), wid))
+            log_aenderung(conn, "weg", wid, wer, "geändert", grund, {k: alt[k] for k in neu_})
+            suche.reindex_weg(conn, wid)
+    soll_erzeugen(conn, wid, wer=wer)
+    return detail(conn, wid)
+
+
+
+def einheit_neu(conn, wid, body: dict, wer="App") -> dict:
+    _holen(conn, wid)
+    e = _einheiten_pruefen(conn, {"einheiten": [body]})[0]
+    n = conn.execute("SELECT COALESCE(MAX(sortierung),-1)+1 FROM weg_einheit WHERE weg_id=?", (wid,)).fetchone()[0]
+    with tx(conn):
+        cur = conn.execute("INSERT INTO weg_einheit(weg_id,bezeichnung,nummer,anteil_tsd,hausgeld_cent,ruecklage_cent,sortierung) "
+                           "VALUES (?,?,?,?,?,?,?)",
+                           (wid, e["bezeichnung"], e["nummer"], e["anteil_tsd"], e["hausgeld_cent"], e["ruecklage_cent"], n))
+        log_aenderung(conn, "weg", wid, wer, "Einheit hinzugefügt", (body.get("grund") or e["bezeichnung"]),
+                      {"bezeichnung": e["bezeichnung"], "hausgeld_cent": e["hausgeld_cent"], "ruecklage_cent": e["ruecklage_cent"]})
+        suche.reindex_weg(conn, wid)
+    soll_erzeugen(conn, wid, wer=wer)
+    return detail(conn, wid)
+
+
+def einheit_aendern(conn, eid, body: dict, wer="App") -> dict:
+    from .stammdaten import _cent_feld
+    e = conn.execute("SELECT * FROM weg_einheit WHERE id=?", (eid,)).fetchone()
+    if not e:
+        raise Fehler("Einheit nicht gefunden")
+    grund = (body.get("grund") or "").strip()
+    if not grund:
+        raise Fehler("Einheit ändern braucht einen Grund (Änderungsverlauf)")
+    neu_ = {}
+    if "bezeichnung" in body:
+        v = (body["bezeichnung"] or "").strip()
+        if not v:
+            raise Fehler("bezeichnung fehlt")
+        neu_["bezeichnung"] = v
+    if "nummer" in body:
+        neu_["nummer"] = (body["nummer"] or "").strip() or None
+    if "anteil_tsd" in body:
+        neu_["anteil_tsd"] = None if body["anteil_tsd"] in (None, "") else int(body["anteil_tsd"])
+    for f in ("hausgeld", "ruecklage"):
+        if f in body and body[f] not in (None, ""):
+            neu_[f"{f}_cent"] = _cent_feld(body, f)
+    if "ruecklage_cent" in neu_ and neu_["ruecklage_cent"] < 0:
+        raise Fehler("ruecklage darf nicht negativ sein")
+    hg = neu_.get("hausgeld_cent", e["hausgeld_cent"])
+    rl = neu_.get("ruecklage_cent", e["ruecklage_cent"])
+    if rl > hg:
+        raise Fehler("ruecklage darf nicht höher als das Hausgeld sein (ist darin enthalten)")
+    neu_ = {k: v for k, v in neu_.items() if e[k] != v}
+    if neu_:
+        with tx(conn):
+            conn.execute(f"UPDATE weg_einheit SET {', '.join(k + '=?' for k in neu_)} WHERE id=?", (*neu_.values(), eid))
+            log_aenderung(conn, "weg", e["weg_id"], wer, "Einheit geändert", grund, {k: e[k] for k in neu_})
+            suche.reindex_weg(conn, e["weg_id"])
+        soll_erzeugen(conn, e["weg_id"], wer=wer)
+    return detail(conn, e["weg_id"])
+
+
+def loeschen(conn, wid, grund, wer="App"):
+    from . import loeschen as _l
+    return _l.loeschen(conn, "weg", wid, grund, wer)
+
+
+# ---------------------------------------------------------------- Soll-Erzeugung (B4, wie B1)
+def soll_erzeugen(conn, wid, heute=None, wer="App"):
+    """Idempotent: je Einheit Soll-Zeilen ab Beginn bis heute+1 Monat (respektiert ende);
+    unbezahlte, nicht manuelle Zeilen bekommen aktuelle Einheiten-Werte."""
+    heute = heute or config.heute()
+    w = _holen(conn, wid)
+    von = w["beginn"][:7]
+    ziel = _month_add(heute.strftime("%Y-%m"), 1)
+    if w["ende"] and w["ende"][:7] < ziel:
+        ziel = w["ende"][:7]
+    tag = _faellig_tag_weg(conn)
+    res = {"neu": 0, "angepasst": 0, "abweichung": [], "ausgeblendet": 0}
+    horizon = _month_add(heute.strftime("%Y-%m"), 1)
+    with tx(conn):
+        for e in einheiten(conn, wid):
+            for per in _months(von, ziel):
+                row = conn.execute("SELECT * FROM weg_sollstellung WHERE weg_einheit_id=? AND periode=?",
+                                   (e["id"], per)).fetchone()
+                if row is None:
+                    if e["hausgeld_cent"] or e["ruecklage_cent"]:
+                        conn.execute("INSERT INTO weg_sollstellung(weg_einheit_id,periode,hausgeld_cent,ruecklage_cent,faellig) "
+                                     "VALUES (?,?,?,?,?)", (e["id"], per, e["hausgeld_cent"], e["ruecklage_cent"], _faellig(per, tag)))
+                        res["neu"] += 1
+                elif row["manuell"]:
+                    continue
+                elif row["hausgeld_cent"] != e["hausgeld_cent"] or row["ruecklage_cent"] != e["ruecklage_cent"] or row["ausgeblendet"]:
+                    if row["bezahlt_hausgeld_id"] is None:
+                        conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, ausgeblendet=0, faellig=? WHERE id=?",
+                                     (e["hausgeld_cent"], e["ruecklage_cent"], _faellig(per, tag), row["id"]))
+                        res["angepasst"] += 1
+                    else:
+                        res["abweichung"].append({"einheit": e["bezeichnung"], "periode": per,
+                                                   "alt": [row["hausgeld_cent"], row["ruecklage_cent"]],
+                                                   "neu": [e["hausgeld_cent"], e["ruecklage_cent"]]})
+        # überzählige künftige Zeilen ausblenden (frühere Horizonte), bezahlte/manuelle bleiben
+        for r in conn.execute(
+                """SELECT w.id FROM weg_sollstellung w JOIN weg_einheit e ON e.id=w.weg_einheit_id
+                   WHERE e.weg_id=? AND w.periode>? AND w.manuell=0 AND w.ausgeblendet=0
+                     AND w.bezahlt_hausgeld_id IS NULL""", (wid, horizon)).fetchall():
+            conn.execute("UPDATE weg_sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
+            res["ausgeblendet"] += 1
+        if w["ende"]:
+            for r in conn.execute(
+                    """SELECT w.id FROM weg_sollstellung w JOIN weg_einheit e ON e.id=w.weg_einheit_id
+                       WHERE e.weg_id=? AND w.periode>? AND w.ausgeblendet=0 AND w.bezahlt_hausgeld_id IS NULL""",
+                    (wid, w["ende"][:7])).fetchall():
+                conn.execute("UPDATE weg_sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
+                res["ausgeblendet"] += 1
+        log_aenderung(conn, "weg", wid, wer, "weg_sollstellungen_erzeugt", vorher=res)
+    return res
+
+
+# ---------------------------------------------------------------- Offen / Bestätigen (B5)
+def _soll_zeilen(conn, wid, heute=None):
+    """Je WEG-Sollstellung: offen = faellig ≤ heute und bezahlt_hausgeld_id IS NULL."""
+    heute = heute or config.heute()
+    rows = conn.execute(
+        """SELECT w.*, e.bezeichnung AS einheit, e.nummer, e.weg_id FROM weg_sollstellung w
+           JOIN weg_einheit e ON e.id=w.weg_einheit_id WHERE e.weg_id=? AND w.ausgeblendet=0
+           ORDER BY w.periode, e.sortierung, e.id""", (wid,)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["offen"] = r["bezahlt_hausgeld_id"] is None and r["faellig"] <= heute.isoformat()
+        d["bezahlt"] = r["bezahlt_hausgeld_id"] is not None
+        d["hausgeld"] = fmt_cent(r["hausgeld_cent"])
+        d["ruecklage"] = fmt_cent(r["ruecklage_cent"])
+        out.append(d)
+    return out
+
+
+def soll_offen(conn, wid, heute=None):
+    heute = heute or config.heute()
+    zeilen = _soll_zeilen(conn, wid, heute)
+    monate = {}
+    for z in zeilen:
+        if z["offen"]:
+            monate.setdefault(z["periode"], 0)
+            monate[z["periode"]] += z["hausgeld_cent"]
+    return [{"periode": p, "offen_cent": c} for p, c in sorted(monate.items())]
+
+
+def soll_monat(conn, wid, periode, heute=None):
+    """Monatsansicht für „WEG-Zahlung bestätigen“: je Einheit eine Zeile (auch bezahlte, zur Anzeige)."""
+    if not conn.execute("SELECT 1 FROM weg_sollstellung w JOIN weg_einheit e ON e.id=w.weg_einheit_id "
+                        "WHERE e.weg_id=? AND w.periode=?", (wid, periode)).fetchone():
+        raise Fehler(f"Keine WEG-Soll-Zeilen für {periode}")
+    return {"weg_id": wid, "periode": periode,
+            "einheiten": [z for z in _soll_zeilen(conn, wid, heute) if z["periode"] == periode]}
+
+
+def weg_monate(conn, heute=None):
+    """Offene WEG-Monate über alle WEGs (Eintrag in „Offen“, Kachel-Zähler)."""
+    heute = heute or config.heute()
+    out = []
+    for w in conn.execute("SELECT * FROM weg ORDER BY id").fetchall():
+        for m in soll_offen(conn, w["id"], heute):
+            out.append({"weg_id": w["id"], "bezeichnung": w["bezeichnung"], **m})
+    return out
+
+
+def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
+    """B5, atomar: je angehakter Einheit zwei Buchungen (Hausgeld +, davon Erhaltungsrücklage −)
+    und die Verknüpfung auf der weg_sollstellung. „Differenz akzeptiert“ setzt Soll = gezahlt (manuell=1)."""
+    heute = heute or config.heute()
+    wid = int(body.get("weg_id"))
+    w = _holen(conn, wid)
+    periode = str(body.get("periode") or "")[:7]
+    datum = _iso(body.get("datum"), "datum", pflicht=True)
+    grund = (body.get("grund") or "").strip() or None
+    verwalter = None
+    if w["verwaltung_kontakt_id"]:
+        k = conn.execute("SELECT name FROM kontakt WHERE id=?", (w["verwaltung_kontakt_id"],)).fetchone()
+        verwalter = k["name"] if k else None
+    empfaenger = w["kontoinhaber"] or verwalter or "WEG Konto"
+    monat = core._monat_name(periode)
+    rechnungsnr = f"Wirtschaftsplan {periode[:4]}"
+    quelle = body.get("quelle")
+    out = {"weg_id": wid, "periode": periode, "buchungen": []}
+    with tx(conn):
+        for e in body.get("einheiten") or []:
+            eid = e.get("einheit_id")
+            row = (conn.execute("SELECT * FROM weg_sollstellung WHERE weg_einheit_id=? AND periode=?",
+                                (eid, periode)).fetchone() if eid is not None else None)
+            if not row or conn.execute("SELECT weg_id FROM weg_einheit WHERE id=?", (row["weg_einheit_id"],)).fetchone()["weg_id"] != wid:
+                raise Fehler("WEG-Soll-Zeile gehört nicht zu diesem WEG/Monat")
+            if row["bezahlt_hausgeld_id"]:
+                raise Fehler(f"Einheit {row['weg_einheit_id']} ist für {periode} bereits bezahlt (Storno löst die Verknüpfung)")
+            haken = _flag(e.get("haken", True), "haken")
+            if not haken:
+                g = (e.get("grund") or "").strip() or grund
+                if not g:
+                    raise Fehler("Haken weg braucht einen Grund (Schuldet nichts an die WEG)")
+                conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=0, ruecklage_cent=0, manuell=1 WHERE id=?", (row["id"],))
+                log_aenderung(conn, "weg_sollstellung", row["id"], wer, "Soll geändert (Haken weg)", g,
+                              {"hausgeld_cent": row["hausgeld_cent"], "ruecklage_cent": row["ruecklage_cent"]})
+                out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "keine_buchung": "Haken weg"})
+                continue
+            hg = int(e["hausgeld_cent"]) if e.get("hausgeld_cent") is not None else (
+                parse_cent(e.get("hausgeld")) if e.get("hausgeld") not in (None, "") else row["hausgeld_cent"])
+            rl = int(e["ruecklage_cent"]) if e.get("ruecklage_cent") is not None else (
+                parse_cent(e.get("ruecklage")) if e.get("ruecklage") not in (None, "") else row["ruecklage_cent"])
+            if hg < 0 or rl < 0:
+                raise Fehler("gezahlt darf nicht negativ sein")
+            if rl > hg:
+                raise Fehler("gezahlt Rücklage darf nicht höher als das gezahlte Hausgeld sein")
+            if e.get("akzeptiert") and (hg != row["hausgeld_cent"] or rl != row["ruecklage_cent"]):
+                g = (e.get("grund") or "").strip() or grund
+                if not g:
+                    raise Fehler("„Differenz akzeptiert“ braucht einen Grund")
+                conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, manuell=1 WHERE id=?", (hg, rl, row["id"]))
+                log_aenderung(conn, "weg_sollstellung", row["id"], wer, "Soll geändert (Differenz akzeptiert)", g,
+                              {"hausgeld_cent": row["hausgeld_cent"], "ruecklage_cent": row["ruecklage_cent"]})
+            elif not e.get("akzeptiert") and (hg > row["hausgeld_cent"] or rl > row["ruecklage_cent"]):
+                raise Fehler("gezahlt übersteigt das Soll — „Differenz akzeptiert“ ist nur für weniger gezahlt")
+            einheit = conn.execute("SELECT * FROM weg_einheit WHERE id=?", (row["weg_einheit_id"],)).fetchone()
+            bezeichnung = einheit["bezeichnung"]
+            if hg > 0:
+                z1 = core._zahlung_einfuegen(conn, {
+                    "richtung": "Ausgabe", "kategorie": "Hausgeld", "steuerart": "Sofort", "betrag_cent": hg,
+                    "verwendung": f"Hausgeld {bezeichnung} {monat}", "bezahlt": "ja", "datum_zahlung": datum,
+                    "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle, "notiz": grund,
+                }, wer=wer, heute=heute)
+                out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "art": "Hausgeld", "id": z1["id"], "betrag": z1["betrag"]})
+            else:
+                z1 = None
+            if rl > 0:
+                z2 = core._zahlung_einfuegen(conn, {
+                    "richtung": "Ausgabe", "kategorie": "Erhaltungsrücklage", "steuerart": "Sofort",
+                    "betrag_cent": -rl,        # negative Gegenzeile: mindert gesamt/sofort, nicht den WEG-Topf
+                    "verwendung": f"(davon Erhaltungsrücklage) {bezeichnung} {monat}", "bezahlt": "ja",
+                    "datum_zahlung": datum, "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle,
+                    "notiz": grund,
+                }, wer=wer, heute=heute)
+                out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "art": "Erhaltungsrücklage", "id": z2["id"],
+                                         "betrag": z2["betrag"]})
+            else:
+                z2 = None
+            if z1 is None:
+                raise Fehler("Nichts zu buchen — Hausgeld 0 (Haken weg statt 0 eingeben)")
+            conn.execute("UPDATE weg_sollstellung SET bezahlt_hausgeld_id=?, bezahlt_ruecklage_id=? WHERE id=?",
+                         (z1["id"], z2["id"] if z2 else None, row["id"]))
+        log_aenderung(conn, "weg", wid, wer, "weg_zahlung_bestaetigt", grund,
+                      {"periode": periode, "datum": datum, "buchungen": len(out["buchungen"])})
+    out["offene_monate"] = soll_offen(conn, wid, heute)
+    return out

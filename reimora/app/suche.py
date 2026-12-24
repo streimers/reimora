@@ -73,6 +73,18 @@ def reindex_vertrag(conn, vid):
     conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('vertrag',?,?,?)", (str(vid), v["bezeichnung"], text))
 
 
+def reindex_weg(conn, wid):
+    """WEG: Titel = Bezeichnung; Text = Anschrift, Bankverbindung, Einheiten, Notiz (B4)."""
+    _del(conn, "weg", wid)
+    w = conn.execute("SELECT * FROM weg WHERE id=?", (wid,)).fetchone()
+    if not w:
+        return
+    es = conn.execute("SELECT bezeichnung, nummer FROM weg_einheit WHERE weg_id=? ORDER BY sortierung, id", (wid,)).fetchall()
+    text = " ".join(str(x) for x in (w["anschrift"], w["iban"], w["bic"], w["kontoinhaber"], w["notiz"],
+                                     *[e["bezeichnung"] for e in es], *[e["nummer"] for e in es if e["nummer"]]) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('weg',?,?,?)", (str(wid), w["bezeichnung"], text))
+
+
 def reindex_umfeld_kontakt(conn, kid):
     """Nach Änderung eines Kontakts: Kontakt selbst, Mietverhältnisse mit diesem Kontakt, Tickets mit diesem Kontakt."""
     reindex_kontakt(conn, kid)
@@ -102,8 +114,8 @@ def rebuild(conn):
         reindex_objekt(conn, r["id"])
     for r in conn.execute("SELECT id FROM mietverhaeltnis").fetchall():
         reindex_mv(conn, r["id"])
-    for tab, fn in (("ereignis", reindex_ereignis), ("vertrag", reindex_vertrag)):
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tab,)).fetchone():   # Migration 5 läuft vor 6
+    for tab, fn in (("ereignis", reindex_ereignis), ("vertrag", reindex_vertrag), ("weg", reindex_weg)):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tab,)).fetchone():   # Migration 5 läuft vor 6, weg ab 10
             for r in conn.execute(f"SELECT id FROM {tab}").fetchall():
                 fn(conn, r["id"])
 
@@ -112,7 +124,8 @@ def sicherstellen(conn) -> bool:
     """Start-Prüfung: fehlen Kontakt-/Objekt-/Mietverhältnis-Treffer im Index (Stand vor 0.5.0), neu aufbauen."""
     soll = {"kontakt": "SELECT COUNT(*) FROM kontakt WHERE ausgeblendet=0", "objekt": "SELECT COUNT(*) FROM objekt",
             "mietverhaeltnis": "SELECT COUNT(*) FROM mietverhaeltnis",
-            "ereignis": "SELECT COUNT(*) FROM ereignis", "vertrag": "SELECT COUNT(*) FROM vertrag"}
+            "ereignis": "SELECT COUNT(*) FROM ereignis", "vertrag": "SELECT COUNT(*) FROM vertrag",
+            "weg": "SELECT COUNT(*) FROM weg"}
     for typ, sql in soll.items():
         ist = conn.execute("SELECT COUNT(*) FROM suche WHERE typ=?", (typ,)).fetchone()[0]
         if ist != conn.execute(sql).fetchone()[0]:
@@ -148,9 +161,10 @@ def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bo
         if r["typ"] == "eintrag":      # Treffer im Verlauf → Link auf den Vorgang
             e = conn.execute("SELECT vorgang_id FROM eintrag WHERE id=?", (d["id"],)).fetchone()
             d["vorgang_id"] = e["vorgang_id"] if e else None
-        elif r["typ"] == "ereignis":      # Linkziel: Mietverhältnis- bzw. Objekt-Detail (#ereignis-<id>)
-            e = conn.execute("SELECT mietverhaeltnis_id, objekt_id FROM ereignis WHERE id=?", (d["id"],)).fetchone()
-            d["mietverhaeltnis_id"], d["objekt_id"] = (e["mietverhaeltnis_id"], e["objekt_id"]) if e else (None, None)
+        elif r["typ"] == "ereignis":      # Linkziel: Mietverhältnis-, Objekt- bzw. WEG-Detail (#ereignis-<id>)
+            e = conn.execute("SELECT mietverhaeltnis_id, objekt_id, weg_id FROM ereignis WHERE id=?", (d["id"],)).fetchone()
+            d["mietverhaeltnis_id"], d["objekt_id"], d["weg_id"] = (
+                (e["mietverhaeltnis_id"], e["objekt_id"], e["weg_id"]) if e else (None, None, None))
         elif r["typ"] == "vertrag":       # Linkziel: Objekt-Detail (#vertrag-<id>)
             e = conn.execute("SELECT objekt_id FROM vertrag WHERE id=?", (d["id"],)).fetchone()
             d["objekt_id"] = e["objekt_id"] if e else None

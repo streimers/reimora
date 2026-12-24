@@ -21,8 +21,8 @@ HEUTE = date(2026, 12, 21)
 def test_sollstellungen_automatisch(conn):
     mv = _mv(conn)
     r = core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
-    # Nov 2026 … Nov 2027 = 13 Monate × 4 Arten
-    assert r["neu"] == 13 * 4
+    # Nov 2026 … Jan 2027 = laufender + Folgemonat (B1/U-31) × 4 Arten
+    assert r["neu"] == 3 * 4
     s = conn.execute("SELECT SUM(soll_cent) FROM sollstellung WHERE periode='2026-11'").fetchone()[0]
     assert s == 150500                                    # 1.505,00 €
     assert conn.execute("SELECT faellig FROM sollstellung WHERE periode='2026-12' AND art='Miete'").fetchone()[0] == "2026-12-03"
@@ -34,20 +34,20 @@ def test_mieterhoehung_ab_monat(conn):
     mv = _mv(conn)
     core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
     conn.execute("INSERT INTO mietanpassung(mietverhaeltnis_id,ab_monat,grundmiete_cent,stellplatz_cent,kueche_cent,nebenkosten_vz_cent) "
-                 "VALUES (?,?,?,?,?,?)", (mv, "2027-03", 125000, 5000, 7500, 18000))
+                 "VALUES (?,?,?,?,?,?)", (mv, "2027-01", 125000, 5000, 7500, 18000))
     r = core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
-    assert r["angepasst"] == 9                            # Mär–Nov 2027, noch nichts bezahlt
+    assert r["angepasst"] == 1                            # nur die Miete ändert sich, und nur Jan 2027 liegt im Horizont (B1)
     get = lambda per: conn.execute("SELECT soll_cent FROM sollstellung WHERE periode=? AND art='Miete'", (per,)).fetchone()[0]
-    assert get("2027-02") == 120000 and get("2027-03") == 125000
+    assert get("2026-12") == 120000 and get("2027-01") == 125000
 
 
 def test_ende_blendet_spaetere_aus(conn):
     mv = _mv(conn)
     core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
-    conn.execute("UPDATE mietverhaeltnis SET ende='2027-01-31' WHERE id=?", (mv,))
+    conn.execute("UPDATE mietverhaeltnis SET ende='2026-12-31' WHERE id=?", (mv,))
     r = core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
-    assert r["ausgeblendet"] == 10 * 4
-    assert conn.execute("SELECT MAX(periode) FROM sollstellung WHERE ausgeblendet=0").fetchone()[0] == "2027-01"
+    assert r["ausgeblendet"] == 4                          # nur Jan 2027 ist überzählig (Horizont B1)
+    assert conn.execute("SELECT MAX(periode) FROM sollstellung WHERE ausgeblendet=0").fetchone()[0] == "2026-12"
 
 
 def _einnahme(conn, mv, betrag, datum, **kw):

@@ -37,7 +37,7 @@ def test_migration_009_spalte_tabelle_und_autoincrement(conn):
     assert "weg_topf" in cols
     ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name='ruecklage_bewegung'").fetchone()[0]
     assert "AUTOINCREMENT" in ddl
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO ruecklage_bewegung(jahr,art,betrag_cent) VALUES (2026,'Unsinn',100)")
     with pytest.raises(sqlite3.IntegrityError):
@@ -52,7 +52,7 @@ def test_migration_von_008_behaelt_zahlungen(data_dir):
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung) VALUES (2026,'Alt',500,'Ausgabe')")
     c.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 9
+    assert db.migrate(c) == 10
     z = c.execute("SELECT betrag_cent, weg_topf FROM zahlung").fetchone()
     assert (z["betrag_cent"], z["weg_topf"]) == (500, 0)
 

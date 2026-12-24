@@ -213,15 +213,34 @@ def _altspalte(conn, mid):
 
 
 # ------------------------------------------------------------------ Soll-Zeile ändern
-def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App") -> dict:
-    """Einzelne Soll-Zeile ändern: neuer Betrag ODER Prozent-Änderung (z. B. −10 = 10 % Minderung) vom bisherigen Soll."""
+def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differenz=None) -> dict:
+    """Einzelne Soll-Zeile ändern: neuer Betrag ODER Prozent-Änderung (z. B. −10 = 10 % Minderung) vom bisherigen Soll.
+    differenz="akzeptiert" (nur bei ist_cent > 0): Soll = gezahlt (manuell=1, U-33);
+    differenz="zurueck": Soll zurück auf den Vertragswert, manuell=0 (Checkbox weg)."""
+    z = conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone()
+    if not z:
+        raise Fehler("Soll-Zeile nicht gefunden")
+    if differenz in ("akzeptiert", "zurueck"):
+        if not (grund or "").strip():
+            raise Fehler("Änderung braucht einen Grund")
+        if differenz == "akzeptiert":
+            ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?", (sid,)).fetchone()[0]
+            if ist <= 0:
+                raise Fehler("„Differenz akzeptieren“ nur bei schon gezahltem Teilbetrag")
+            neu, manuell, aktion = ist, 1, "Soll geändert (Differenz akzeptiert)"
+        else:
+            mv = conn.execute("SELECT * FROM mietverhaeltnis WHERE id=?", (z["mietverhaeltnis_id"],)).fetchone()
+            anp = conn.execute("SELECT * FROM mietanpassung WHERE mietverhaeltnis_id=? ORDER BY ab_monat",
+                               (z["mietverhaeltnis_id"],)).fetchall()
+            neu, manuell, aktion = core._betraege_fuer(mv, anp, z["periode"])[z["art"]], 0, "Soll zurückgesetzt (Vertragswert)"
+        with tx(conn):
+            conn.execute("UPDATE sollstellung SET soll_cent=?, manuell=? WHERE id=?", (neu, manuell, sid))
+            log_aenderung(conn, "sollstellung", sid, wer, aktion, grund, {"soll_cent": z["soll_cent"], "manuell": z["manuell"]})
+        return dict(conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone())
     if not (grund or "").strip():
         raise Fehler("Änderung braucht einen Grund")
     if (betrag in (None, "")) == (prozent in (None, "")):
         raise Fehler("Entweder betrag oder prozent angeben")
-    z = conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone()
-    if not z:
-        raise Fehler("Soll-Zeile nicht gefunden")
     if betrag not in (None, ""):
         try:
             neu = parse_cent(betrag)

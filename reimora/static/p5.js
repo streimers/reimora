@@ -25,6 +25,7 @@ const LOESCH_PFAD = {
   kontakt: "/kontakte/", objekt: "/objekte/", mietverhaeltnis: "/mietverhaeltnisse/", mietanpassung: "/mietanpassungen/",
   sollstellung: "/sollstellungen/", vorgang: "/vorgaenge/", eintrag: "/eintraege/", zahlung: "/zahlungen/",
   zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/", ruecklage_bewegung: "/ruecklage/",
+  weg: "/wege/", weg_einheit: "/wege/einheiten/",
 };
 async function loesche(tabelle, id, was, nachher, msg) {
   try {

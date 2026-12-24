@@ -17,6 +17,7 @@ TABELLEN = {
     "vorgang": "Ticket", "eintrag": "Eintrag", "zahlung": "Buchung", "zuordnung": "Zuordnung",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstand", "vertrag": "Vertrag", "ereignis": "Ereignis",
     "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung", "ruecklage_bewegung": "Rücklagen-Bewegung",
+    "weg": "WEG", "weg_einheit": "WEG-Einheit", "weg_sollstellung": "WEG-Sollstellung",
 }
 _MEHRZAHL = {
     "kontakt": "Kontakte", "objekt": "Objekte", "mietverhaeltnis": "Mietverhältnisse",
@@ -24,13 +25,14 @@ _MEHRZAHL = {
     "vorgang": "Tickets", "eintrag": "Einträge", "zahlung": "Buchungen", "zuordnung": "Zuordnungen",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstände", "vertrag": "Verträge", "ereignis": "Ereignisse",
     "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen", "ruecklage_bewegung": "Rücklagen-Bewegungen",
+    "weg": "WEGs", "weg_einheit": "WEG-Einheiten", "weg_sollstellung": "WEG-Sollstellungen",
 }
 LOESBAR = ("kontakt", "objekt", "mietverhaeltnis", "mietanpassung", "sollstellung", "vorgang", "eintrag",
-           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis", "ruecklage_bewegung")
+           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis", "ruecklage_bewegung", "weg", "weg_einheit")
 # Reihenfolge der DELETE-Anweisungen: Kind vor Elter (Foreign Keys in SQLite sind sofort gültig)
 _REIHENFOLGE = ("zuordnung", "eintrag_anhang", "vorgang_tag", "eintrag", "zaehlerstand", "mietverhaeltnis_person",
                 "sollstellung", "mietanpassung", "zahlung", "ereignis", "ruecklage_bewegung", "vertrag", "zaehler", "vorgang",
-                "mietverhaeltnis", "kontakt", "objekt")
+                "weg_sollstellung", "weg_einheit", "mietverhaeltnis", "kontakt", "objekt", "weg")
 
 
 def _ids(conn, sql, par=()):
@@ -116,6 +118,17 @@ def _plan_tabelle(conn, tab, rid, plan):
     elif tab == "zaehler":
         _add(plan, "zaehler", [rid])
         _add(plan, "zaehlerstand", _ids(conn, "SELECT id FROM zaehlerstand WHERE zaehler_id=? ORDER BY id", (rid,)))
+    elif tab == "weg":
+        _add(plan, "weg", [rid])
+        eids = _ids(conn, "SELECT id FROM weg_einheit WHERE weg_id=? ORDER BY sortierung, id", (rid,))
+        _add(plan, "weg_einheit", eids)
+        if eids:
+            q = ",".join("?" * len(eids))
+            _add(plan, "weg_sollstellung", _ids(conn, f"SELECT id FROM weg_sollstellung WHERE weg_einheit_id IN ({q})", eids))
+        _add(plan, "ereignis", _ids(conn, "SELECT id FROM ereignis WHERE weg_id=?", (rid,)))
+    elif tab == "weg_einheit":
+        _add(plan, "weg_einheit", [rid])
+        _add(plan, "weg_sollstellung", _ids(conn, "SELECT id FROM weg_sollstellung WHERE weg_einheit_id=?", (rid,)))
     else:
         _add(plan, tab, [rid])
     return plan
@@ -190,6 +203,7 @@ def loeschen(conn, tab, rid, grund, wer="App") -> dict:
         _loesen("vertrag", "partner_kontakt_id", "kontakt", p.get("kontakt") or [])
         _loesen("mietverhaeltnis_person", "kontakt_id", "kontakt", p.get("kontakt") or [])
         _loesen("zahlung", "vorgang_id", "vorgang", p.get("vorgang") or [])
+        _loesen("weg", "verwaltung_kontakt_id", "kontakt", p.get("kontakt") or [])
         for typ in ("vorgang", "objekt", "zahlung", "mietverhaeltnis", "vertrag"):
             _loesen_dok(typ, p.get(typ) or [])
 

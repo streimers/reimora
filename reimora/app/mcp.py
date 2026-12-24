@@ -5,6 +5,7 @@ import json
 import logging
 import time
 from collections import defaultdict, deque
+from datetime import date
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
@@ -175,14 +176,20 @@ TOOLS = [
     {"name": "objekt_detail", "description": "Ein Objekt mit Mietverhältnissen, Ereignissen, Zählern, Verträgen und Tickets laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "ereignis_neu", "description": "Ereignis anlegen (Chronik-Eintrag, kein Ticket). Pflicht: art, datum (JJJJ-MM-TT) und Bezug genau "
-     "Mietverhältnis ODER Objekt: Einzug|Jahresabrechnung|Auszug|Sonstiges nur mit mietverhaeltnis_id, Jahresversammlung nur mit objekt_id. "
+     "Mietverhältnis ODER Objekt ODER WEG (weg_id). Mietverhältnis: Einzug|Jahresabrechnung|Auszug|Sonstiges; "
+     "Objekt: Jahresversammlung; WEG: Jahresversammlung|Verwalterwechsel|Wirtschaftsplan|Jahresabrechnung|Sonderumlage|Sonstiges. "
      "Sonstiges braucht titel. Jahresabrechnung: jahr Pflicht, betrag_cent (Nachzahlung +, Guthaben −), zahlung_id optional; "
      "anpassung {ab_monat JJJJ-MM, grundmiete?, stellplatz?, kueche?, nebenkosten_vz? (Text), grund?} legt in derselben "
      "Transaktion die Mietanpassung an (nicht genannte Beträge bleiben wie bisher). Einzug/Auszug: kaution_datum, kaution_cent (>= 0); "
-     "Auszug auch zahlung_id. verweis = Drive-Link/Ordner.",
-     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "objekt_id": INTEGER, "art": STRING, "datum": STRING,
+     "Auszug auch zahlung_id. Am WEG: Verwalterwechsel schreibt verwaltung_kontakt_id/iban/bic/kontoinhaber in den WEG-Eintrag "
+     "(notiz oder grund Pflicht); Wirtschaftsplan setzt mit ab_monat (JJJJ-MM) und einheiten [{einheit_id, hausgeld, ruecklage (Text)}] "
+     "neue Werte — unbezahlte, nicht manuelle Sollstellungen ab diesem Monat werden angepasst, bezahlte bleiben (Abweichung wird gemeldet); "
+     "Rückdatierung wirkt nur auf Unbezahltes. verweis = Drive-Link/Ordner.",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "objekt_id": INTEGER, "weg_id": INTEGER, "art": STRING, "datum": STRING,
                               "titel": STRING, "notiz": STRING, "verweis": STRING, "jahr": INTEGER, "betrag_cent": INTEGER,
                               "kaution_datum": STRING, "kaution_cent": INTEGER, "zahlung_id": INTEGER,
+                              "verwaltung_kontakt_id": INTEGER, "iban": STRING, "bic": STRING, "kontoinhaber": STRING,
+                              "ab_monat": STRING, "einheiten": OBJEKTE, "grund": STRING,
                               "anpassung": {"type": "object"}}, ("art", "datum"))},
     {"name": "ereignis_aendern", "description": "Ereignis ändern (nur angegebene Felder; Art und Bezug sind fest, leerer Text löscht ein Feld). "
      "Buchung und Mietanpassung bleiben unberührt. grund (Pflicht) landet im Änderungsverlauf.",
@@ -259,6 +266,61 @@ TOOLS = [
     {"name": "zahlung_loeschen", "description": "Buchung endgültig löschen (Grund Pflicht). Kaskade: Zuordnungen; eine stornierte Buchung "
      "löscht das Storno-Paar mit. Summen ändern sich entsprechend.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    # --- WEG und Monatsvorgänge (0.10.0, Block B)
+    {"name": "wege", "description": "WEG-Einträge auflisten (mit Anzahl Einheiten und offenen Monaten).",
+     "inputSchema": _schema()},
+    {"name": "weg_detail", "description": "Einen WEG-Eintrag mit Einheiten (Hausgeld/davon Rücklage), offenen Monaten, Ereignissen und "
+     "Änderungsverlauf laden.",
+     "inputSchema": _schema({"id": INTEGER}, ("id",))},
+    {"name": "weg_neu", "description": "WEG-Eintrag anlegen (wie ein Mietverhältnis, U-35). Pflicht: bezeichnung, beginn (JJJJ-MM-TT), "
+     "einheiten: Liste aus {bezeichnung (z. B. 'Wohnung Nr. 20'), nummer?, anteil_tsd? (Tausendstel, nur speichern/anzeigen), "
+     "hausgeld, ruecklage (Text; Rücklage ist im Hausgeld enthalten)}. Optional: anschrift, verwaltung_kontakt_id, iban, bic, "
+     "kontoinhaber, ende, notiz. Sollstellungen (laufender + Folgemonat) entstehen automatisch.",
+     "inputSchema": _schema({"bezeichnung": STRING, "anschrift": STRING, "verwaltung_kontakt_id": INTEGER, "iban": STRING,
+                              "bic": STRING, "kontoinhaber": STRING, "beginn": STRING, "ende": STRING, "notiz": STRING,
+                              "einheiten": OBJEKTE}, ("bezeichnung", "beginn", "einheiten"))},
+    {"name": "weg_aendern", "description": "WEG-Eintrag ändern (Stammdaten; Einheiten separat). grund (Pflicht).",
+     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "anschrift": STRING, "verwaltung_kontakt_id": INTEGER,
+                              "iban": STRING, "bic": STRING, "kontoinhaber": STRING, "beginn": STRING, "ende": STRING,
+                              "notiz": STRING, "grund": STRING}, ("id", "grund"))},
+    {"name": "weg_einheit_neu", "description": "Einheit (Wohnung/Tiefgarage) an einen WEG-Eintrag hängen. Pflicht: bezeichnung, "
+     "hausgeld, ruecklage (Text, im Hausgeld enthalten).",
+     "inputSchema": _schema({"weg_id": INTEGER, "bezeichnung": STRING, "nummer": STRING, "anteil_tsd": INTEGER,
+                              "hausgeld": STRING, "ruecklage": STRING, "grund": STRING},
+                             ("weg_id", "bezeichnung", "hausgeld", "ruecklage"))},
+    {"name": "weg_einheit_aendern", "description": "WEG-Einheit ändern (bezeichnung, nummer, anteil_tsd, hausgeld, ruecklage). "
+     "grund (Pflicht). Unbezahlte Sollstellungen werden nachgezogen.",
+     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "nummer": STRING, "anteil_tsd": INTEGER,
+                              "hausgeld": STRING, "ruecklage": STRING, "grund": STRING}, ("id", "grund"))},
+    {"name": "weg_loeschen", "description": "WEG-Eintrag löschen (Grund Pflicht). Kaskade: Einheiten, WEG-Sollstellungen, Ereignisse am WEG.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "weg_einheit_loeschen", "description": "WEG-Einheit löschen (Grund Pflicht); ihre WEG-Sollstellungen werden mitgelöscht.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "mieteingang_offen", "description": "Offene Mieteingang-Monate auflisten: je (Mietverhältnis, Periode) die vier "
+     "Soll-Zeilen (Miete, Stellplatz, Küche, Nebenkosten-VZ) mit Rest; künftige zählen nicht.",
+     "inputSchema": _schema({"stand": STRING})},
+    {"name": "mieteingang_monat", "description": "Monatsansicht Mieteingang laden (alle Soll-Zeilen der Periode).",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "periode": STRING, "stand": STRING},
+                            ("mietverhaeltnis_id", "periode"))},
+    {"name": "mieteingang_bestaetigen", "description": "Monatsvorgang Mieteingang: eine Einnahme-Buchung über die Summe, "
+     "Zuordnungen je Position. Pflicht: datum (JJJJ-MM-TT), periode (JJJJ-MM), positionen: Liste aus {sollstellung_id, "
+     "haken (Standard true), betrag (Text, Standard = Soll), akzeptiert (bool: Soll = gezahlt), grund}. Haken weg setzt die "
+     "Soll-Zeile auf 0 (Grund Pflicht, 'schuldet es nicht'); gezahlt < Soll ohne akzeptiert bleibt als Teilzahlung offen. "
+     "mietverhaeltnis_id nur nötig, wenn mehrere existieren.",
+     "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "periode": STRING, "datum": STRING, "grund": STRING,
+                              "positionen": OBJEKTE}, ("periode", "datum", "positionen"))},
+    {"name": "weg_monate_offen", "description": "Offene WEG-Zahlungs-Monate auflisten (je WEG und Periode).",
+     "inputSchema": _schema({"stand": STRING})},
+    {"name": "weg_soll_monat", "description": "Monatsansicht WEG-Zahlung laden: je Einheit Hausgeld und darin enthaltene "
+     "Erhaltungsrücklage.",
+     "inputSchema": _schema({"weg_id": INTEGER, "periode": STRING, "stand": STRING}, ("weg_id", "periode"))},
+    {"name": "weg_zahlung_bestaetigen", "description": "Monatsvorgang WEG-Zahlung: je Einheit zwei Buchungen — Hausgeld "
+     "(Ausgabe, Sofort) und davon Erhaltungsrücklage (negative Gegenzeile, mindert Sofort, nicht den WEG-Topf) — plus "
+     "Verknüpfung auf der Soll-Zeile. Pflicht: weg_id, periode (JJJJ-MM), datum, einheiten: Liste aus {einheit_id, haken "
+     "(Standard true), hausgeld, ruecklage (Text, Standard = Soll), akzeptiert (bool: Soll = gezahlt), grund}. Haken weg "
+     "setzt die Soll-Zeile auf 0 (Grund Pflicht). Storno einer Buchung löst die Verknüpfung, der Monat gilt wieder als offen.",
+     "inputSchema": _schema({"weg_id": INTEGER, "periode": STRING, "datum": STRING, "grund": STRING, "quelle": STRING,
+                              "einheiten": OBJEKTE}, ("weg_id", "periode", "datum", "einheiten"))},
 ]
 _TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
 
@@ -367,6 +429,21 @@ def _dispatch(name, args, conn):
     if name == "vollexport":
         von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))
         return exporter.vollexport(conn, von=von, bis=bis)
+    if name in ("wege", "weg_detail", "mieteingang_offen", "mieteingang_monat", "weg_monate_offen", "weg_soll_monat"):
+        from . import weg as _weg
+        if name == "wege":
+            return _weg.liste(conn)
+        if name == "weg_detail":
+            return _weg.detail(conn, args["id"])
+        stand = args.get("stand")
+        heute = date.fromisoformat(stand) if stand else None
+        if name == "mieteingang_offen":
+            return core.mieteingang_monate(conn, heute)
+        if name == "mieteingang_monat":
+            return core.mieteingang_monat(conn, args["mietverhaeltnis_id"], args["periode"], heute)
+        if name == "weg_monate_offen":
+            return _weg.weg_monate(conn, heute)
+        return _weg.soll_monat(conn, args["weg_id"], args["periode"], heute)
     return _schreiben(name, args, conn)
 
 
@@ -457,7 +534,7 @@ def _schreiben(name, args, conn):
 
 
 def _schreiben_p5(name, args, conn):
-    from . import ereignisse, vertraege, zaehler
+    from . import core, ereignisse, vertraege, zaehler
     w = "mcp"
     if name == "ereignis_neu":
         r = ereignisse.anlegen(conn, args, wer=w)
@@ -503,10 +580,31 @@ def _schreiben_p5(name, args, conn):
         return ruecklage.loeschen(conn, args["id"], args["grund"], wer=w)
     if name == "vertrag_loeschen":
         return vertraege.loeschen(conn, args["id"], args["grund"], wer=w)
+    # --- WEG und Monatsvorgänge (0.10.0, Block B)
+    if name == "weg_neu":
+        from . import weg as _weg
+        return _ok(_weg.neu(conn, args, wer=w))
+    if name == "weg_aendern":
+        from . import weg as _weg
+        _grund(args)
+        return _ok(_weg.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "weg_einheit_neu":
+        from . import weg as _weg
+        return _ok(_weg.einheit_neu(conn, args["weg_id"], _ohne(args, "weg_id"), wer=w))
+    if name == "weg_einheit_aendern":
+        from . import weg as _weg
+        _grund(args)
+        return _ok(_weg.einheit_aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "mieteingang_bestaetigen":
+        return _ok(core.mieteingang_bestaetigen(conn, args, wer=w))
+    if name == "weg_zahlung_bestaetigen":
+        from . import weg as _weg
+        return _ok(_weg.zahlung_bestaetigen(conn, args, wer=w))
     loesch_tools = {"kontakt_loeschen": "kontakt", "objekt_loeschen": "objekt",
                     "mietverhaeltnis_loeschen": "mietverhaeltnis", "mietanpassung_loeschen": "mietanpassung",
                     "sollstellung_loeschen": "sollstellung", "vorgang_loeschen": "vorgang",
-                    "eintrag_loeschen": "eintrag", "zahlung_loeschen": "zahlung"}
+                    "eintrag_loeschen": "eintrag", "zahlung_loeschen": "zahlung",
+                    "weg_loeschen": "weg", "weg_einheit_loeschen": "weg_einheit"}
     if name in loesch_tools:
         from . import loeschen
         return loeschen.loeschen(conn, loesch_tools[name], args["id"], args["grund"], wer=w)

@@ -14,9 +14,9 @@ const mvTag = (m) => h("span", { class: "tag" + (m.status === "aktiv" || (!m.sta
 const kv = (rows) => h("dl", { class: "kv" }, rows.filter(([, v]) => v !== null && v !== undefined && v !== "").flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 const leer = (s) => { s = (s || "").trim(); return s === "" ? null : s; };
 
-const DATEN_TITEL = { mietverhaeltnisse: "Mietverhältnisse", objekte: "Objekte", kontakte: "Kontakte", handwerker: "Handwerker" };
+const DATEN_TITEL = { mietverhaeltnisse: "Mietverhältnisse", objekte: "Objekte", kontakte: "Kontakte", handwerker: "Handwerker", wege: "WEG" };
 
-const NEU_TEXT = { mietverhaeltnisse: "Mietverhältnis erfassen", objekte: "Objekt erfassen", kontakte: "Kontakt erfassen", handwerker: "Handwerker erfassen" };
+const NEU_TEXT = { mietverhaeltnisse: "Mietverhältnis erfassen", objekte: "Objekt erfassen", kontakte: "Kontakt erfassen", handwerker: "Handwerker erfassen", wege: "WEG anlegen" };
 
 // Anlegeformular auf den Daten-Listen: öffnet über die Titel-Aktion (`?neu=1`), „Abbrechen“ setzt den Parameter zurück;
 // ohne Datensätze steht das Formular von selbst da
@@ -47,6 +47,7 @@ async function viewDaten(seite) {
   await guard(box, async () => {
     if (seite === "mietverhaeltnisse") await datenMietverhaeltnisse(box, neu);
     else if (seite === "objekte") await datenObjekte(box, neu);
+    else if (seite === "wege") await datenWege(box, neu);
     else await datenKontakte(box, seite === "handwerker", neu);
     if (neu) fokusErstesFeld(box.querySelector(".neu-panel"));
   });
@@ -107,6 +108,7 @@ async function viewObjekt(id) {
         h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : h("p", { class: "muted" }, "Keine."),
       chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu), vertragBlock(o, kontakte, neu),
+      await verlaufBlock("objekt", id),
       h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("objekt", id, `Objekt „${o.bezeichnung}“`, () => { location.hash = "#/daten/objekte"; }, msg) }, "Objekt löschen")));
     springeZuEintrag();
   });
@@ -169,6 +171,7 @@ async function viewKontakt(id) {
         h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : h("p", { class: "muted" }, "Keine."),
       h("h2", {}, "Tickets"), ticketListe(k.tickets, "#/tickets?neu=1&kontakt_id=" + id),
+      await verlaufBlock("kontakt", id),
       h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("kontakt", id, `Kontakt „${k.name}“`, () => { location.hash = "#/daten/" + von; }, msg) }, "Kontakt löschen")));
   });
 }
@@ -249,13 +252,28 @@ async function viewMietverhaeltnis(id) {
       h("h2", {}, "Personen"), h("div", { class: "liste" }, m.personen.map(person)),
       h("div", { class: "grid" }, fld("Weiterer Mieter", mk), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mieter", kontakt_id: +mk.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mieter hinzufügen")),
         fld("Mitbewohner Name", bn), fld("Verhältnis", bv), h("div", { class: "voll" }, h("button", { class: "sek", onclick: async () => { try { await api(`/mietverhaeltnisse/${id}/personen`, { json: { rolle: "Mitbewohner", name: bn.value, verhaeltnis: bv.value } }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); } } }, "Mitbewohner hinzufügen"))),
-      h("h2", {}, "Soll / Ist"), h("div", { class: "liste" }, a.zeilen.slice(-18).map(sollZeile)),
+      h("h2", {}, "Soll / Ist"),
+      (() => {                       // Monatsauswahl (B1/U-31): Anzeige pro Monat, Vorwahl = letzter offener Monat
+        const perioden = [...new Set(a.zeilen.map((z) => z.periode))].sort().reverse();
+        if (!perioden.length) return h("p", { class: "muted" }, "Noch keine Soll-Zeilen.");
+        const offenPeriode = (p) => a.zeilen.some((z) => z.periode === p && z.status !== "bezahlt" && z.faellig <= lokalHeute());
+        const vorgewahlt = perioden.find(offenPeriode) || perioden[0];
+        const liste = h("div", { class: "liste" });
+        const zeige = (p) => liste.replaceChildren(...a.zeilen.filter((z) => z.periode === p).map(sollZeile));
+        const sel = h("select", { "aria-label": "Monat", onchange: (e) => zeige(e.target.value) },
+          perioden.map((p) => h("option", { value: p, selected: p === vorgewahlt }, `${monatsName(p)}${offenPeriode(p) ? " (offen)" : ""}`)));
+        zeige(vorgewaelt);
+        return h("div", {}, offenPeriode(vorgewaelt)
+          ? h("p", {}, h("a", { class: "text-action", href: `#/mieteingang/${id}/${vorgewahlt}` }, `Mieteingang ${monatsName(vorgewahlt)} bestätigen`)) : null,
+          sel, liste);
+      })(),
       (vdet.append(h("summary", {}, "Vertragsdaten ändern"), aform), vdet),
       h("details", { class: "aktion" }, h("summary", {}, "Mieterhöhung / Betragsänderung ab Monat"), pform),
       (m.anpassungen || []).length ? h("details", { class: "aktion" }, h("summary", {}, `Mietanpassungen (${m.anpassungen.length})`),
         h("div", { class: "liste" }, m.anpassungen.map((x) => h("div", { class: "item" },
           h("div", { class: "t" }, `ab ${fmtP(x.ab_monat)}: Grundmiete ${euro(x.grundmiete_cent)}${x.grund ? " · " + x.grund : ""}`),
           h("div", { class: "b" }, h("button", { class: "sek", onclick: () => loesche("mietanpassung", x.id, `Mietanpassung ab ${fmtP(x.ab_monat)}`, () => viewMietverhaeltnis(id), msg) }, "löschen")))))) : null,
+      await verlaufBlock("mietverhaeltnis", id),
       h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("mietverhaeltnis", id, `Mietverhältnis ${m.mieter} · ${m.objekt}`, () => { location.hash = "#/daten/mietverhaeltnisse"; }, msg) }, "Mietverhältnis löschen")));
     springeZuEintrag();
   });

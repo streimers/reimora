@@ -1,0 +1,252 @@
+"use strict";
+// Reimora P6 (0.10.0, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
+// Reine Anzeige/Eingabe; Buchungen, Zuordnungen und Wirkungen macht das Backend in einer Transaktion.
+const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const monatsName = (p) => MONATSNAMEN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
+const centEingabe = (cent) => (cent / 100).toFixed(2).replace(".", ",");
+
+// Offene Monatsvorgänge als Pseudo-Zeilen für den Offen-Filter der Buchungsliste und die Kachel-Zähler
+async function offeneMonatsvorgaenge() {
+  const [miete, weg] = await Promise.all([api("/mieteingang/offen"), api("/wege/offen").catch(() => [])]);
+  const zeilen = [];
+  for (const m of miete)
+    zeilen.push({ art: "mieteingang", href: `#/mieteingang/${m.mietverhaeltnis_id}/${m.periode}`,
+      titel: `Mieteingang ${m.mieter || ""}`.trim(), unter: `${monatsName(m.periode)} · offen ${euro(m.offen_cent)}`,
+      betrag: euro(m.offen_cent), ueberfaellig: m.ueberfaellig });
+  for (const w of weg)
+    zeilen.push({ art: "weg", href: `#/wegzahlung/${w.weg_id}/${w.periode}`,
+      titel: `WEG-Zahlung ${w.bezeichnung}`, unter: `${monatsName(w.periode)} · offen ${euro(w.offen_cent)}`,
+      betrag: euro(w.offen_cent), ueberfaellig: w.periode < lokalHeute().slice(0, 7) });
+  return zeilen;
+}
+
+function monatsvorgangZeile(x) {
+  return h("article", { class: "booking-row" },
+    h("a", { class: "booking-row-main", href: x.href },
+      h("span", { class: "ic" }, icon("check")),
+      h("span", { class: "booking-copy" }, h("strong", {}, x.titel), h("small", {}, x.unter),
+        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "openT") }, x.ueberfaellig ? "überfällig" : "offen"))),
+    h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "Monatsvorgang")));
+}
+
+// ---------------------------------------------------------------- Mieteingang bestätigen (B2, U-29)
+async function viewMieteingangMonat(mvId, periode) {
+  const box = h("div");
+  rahmen("buchungen", box, "Mieteingang", null, null, null, "");   // Detail/Bestätigung: kein FAB
+  await guard(box, async () => {
+    const m = await api(`/mieteingang/${mvId}/${periode}`);
+    const msg = h("div");
+    const datum = h("input", { type: "date", required: true, value: lokalHeute() });
+    const grund = h("input", { placeholder: "optional, z. B. Teilzahlung laut Konto" });
+    const positionen = m.positionen.map((p) => {
+      const haken = h("input", { type: "checkbox", checked: true });
+      const gezahlt = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
+      const akzeptiert = h("input", { type: "checkbox" });
+      const pgrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+      const zeile = h("div", { class: "item" },
+        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${p.art} — Soll ${euro(p.soll_cent)}${p.manuell ? " (geändert)" : ""}`)),
+        h("div", { class: "s" }, p.ist_cent ? `bereits zugeordnet: ${euro(p.ist_cent)} · Rest ${euro(p.rest_cent)}` : `fällig ${fmtD(p.faellig)}`),
+        h("div", { class: "b" }, fld("gezahlt €", gezahlt), " ",
+          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", pgrund)));
+      return { p, haken, gezahlt, akzeptiert, pgrund, zeile };
+    });
+    const form = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      const body = { mietverhaeltnis_id: m.mietverhaeltnis_id, periode: m.periode, datum: datum.value, grund: grund.value,
+        positionen: positionen.map((x) => ({ sollstellung_id: x.p.id, haken: x.haken.checked, betrag: x.gezahlt.value,
+          akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.pgrund.value })) };
+      try {
+        const r = await api("/mieteingang/bestaetigen", { json: body });
+        const offen = r.offen ? "Rest bleibt offen (Teilzahlung)." : "Monat vollständig bezahlt.";
+        msg.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag.replace("-", "")} € gebucht — ${r.zuordnungen} Zuordnung(en). ${offen} `,
+          h("a", { href: "#/buchung/" + r.id }, "Buchung ansehen")));
+        box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"), msg);
+      } catch (err) { meldung(msg, err.message); }
+    } },
+      h("div", { class: "voll" }, h("h2", {}, `${monatsName(m.periode)} — Mieteingang bestätigen`)),
+      fld("Zahlungseingang am", datum),
+      h("div", { class: "voll liste" }, positionen.map((x) => x.zeile)),
+      fld("Notiz / Grund (optional)", grund, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen"),
+        " ", h("a", { class: "btn sek", href: `#/mietverhaeltnis/${m.mietverhaeltnis_id}` }, "zum Mietverhältnis")), msg);
+    box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"),
+      h("p", { class: "muted" }, `Haken weg = schuldet diese Position nicht (Soll wird mit Grund auf 0 gesetzt). „Differenz akzeptieren“ setzt das Soll auf den gezahlten Betrag.`),
+      form);
+  });
+}
+
+// ---------------------------------------------------------------- WEG: Liste (unter Daten), Detail, Zahlung bestätigen (B4/B5)
+const WEG_ARTEN = ["Jahresversammlung", "Verwalterwechsel", "Wirtschaftsplan", "Jahresabrechnung", "Sonderumlage", "Sonstiges"];
+
+async function datenWege(box, neu) {
+  const [wege, kontakte] = await Promise.all([api("/wege"), api("/kontakte")]);
+  const msg = h("div");
+  const b = h("input", { required: true, placeholder: "z. B. WEG Musterstraße 12" }), an = h("input", { placeholder: "Anschrift", value: "" });
+  const beginn = h("input", { type: "date", required: true, value: lokalHeute() });
+  const verw = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– keine Verwaltung –"));
+  const einheitenBox = h("div", { class: "voll" });
+  const addEinheit = (e = {}) => einheitenBox.append(h("div", { class: "row einheit" },
+    h("input", { class: "bez", placeholder: "z. B. Wohnung Nr. 20", required: true, value: e.bezeichnung || "" }),
+    h("input", { class: "nr", placeholder: "Nr. (optional)", value: e.nummer || "" }),
+    h("input", { class: "tsd", placeholder: "Tausendstel", inputmode: "numeric", value: e.anteil_tsd ?? "" }),
+    h("input", { class: "hg", placeholder: "Hausgeld €", inputmode: "decimal", required: true, value: e.hausgeld || "" }),
+    h("input", { class: "rl", placeholder: "davon Rücklage €", inputmode: "decimal", required: true, value: e.ruecklage || "" }),
+    h("button", { type: "button", class: "sek", "aria-label": "Einheit entfernen", onclick: (e2) => e2.target.closest(".row").remove() }, icon("close"))));
+  addEinheit();
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
+    e.preventDefault();
+    const einheiten = [...einheitenBox.querySelectorAll(".einheit")].map((r) => ({
+      bezeichnung: r.querySelector(".bez").value, nummer: r.querySelector(".nr").value, anteil_tsd: r.querySelector(".tsd").value,
+      hausgeld: r.querySelector(".hg").value, ruecklage: r.querySelector(".rl").value }));
+    try { const w = await api("/wege", { json: { bezeichnung: b.value, anschrift: an.value, beginn: beginn.value,
+      verwaltung_kontakt_id: verw.value || null, einheiten } }); location.hash = "#/weg/" + w.id; }
+    catch (err) { meldung(msg, err.message); }
+  } }, fld("Bezeichnung", b, "voll"), fld("Anschrift", an, "voll"), fld("Beginn", beginn), fld("Verwaltung (Kontakt)", verw, "voll"),
+    h("div", { class: "voll" }, h("strong", {}, "Einheiten"), " (Wohnung, Tiefgarage …) ", h("button", { type: "button", class: "sek", onclick: () => addEinheit() }, "Einheit hinzufügen"), einheitenBox),
+    h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG anlegen")), msg);
+  const zeile = (w) => h("a", { class: "item mit-av", href: "#/weg/" + w.id }, avatar(w.bezeichnung), h("div", { class: "t" }, w.bezeichnung),
+    h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${w.offene_monate} Monat${w.offene_monate === 1 ? "" : "e"} offen` : ""}`),
+    h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag rot" }, "Zahlung offen") : ""));
+  box.replaceChildren(neuPanel("wege", "Neuer WEG-Eintrag", form, { neu, leer: !wege.length }),
+    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.iban, w.kontoinhaber, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge."));
+}
+
+async function viewWeg(id) {
+  const box = h("div");
+  rahmen("daten", box, "WEG", "wege", null, null, "");   // Detail: kein FAB
+  await guard(box, async () => {
+    const [w, kontakte] = await Promise.all([api("/wege/" + id), api("/kontakte")]);
+    const msg = h("div");
+    const neu = () => viewWeg(id);
+    // Ereignis erfassen (B4): WEG-Arten, Wirkungen macht das Backend
+    const art = h("select", {}, opts(WEG_ARTEN, "Sonstiges"));
+    const edatum = h("input", { type: "date", required: true, value: lokalHeute() });
+    const etitel = h("input", {}), enotiz = h("textarea", { rows: 3 }), everweis = h("input", { placeholder: "Drive-Link oder Ordnername" });
+    const ejahr = h("input", { type: "number", min: 1990, max: 2100, value: new Date().getFullYear() - 1 });
+    const ebetrag = h("input", { inputmode: "decimal", placeholder: "+ Nachzahlung / − Guthaben" });
+    // Wirkungen (B4): Verwalterwechsel schreibt am WEG, Wirtschaftsplan setzt neue Hausgeld-Werte
+    const vw = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Verwaltung wählen –"));
+    const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" }), kto = h("input", { placeholder: "Kontoinhaber" });
+    const ab = h("input", { type: "month", required: true });
+    const planEinheiten = h("div", { class: "voll" }, w.einheiten.map((e) => {
+      const hg = h("input", { class: "hg", inputmode: "decimal", required: true, value: e.hausgeld });
+      const rl = h("input", { class: "rl", inputmode: "decimal", required: true, value: e.ruecklage });
+      return h("div", { class: "row", "data-einheit": e.id }, h("span", { class: "muted" }, e.bezeichnung), fld("Hausgeld €", hg), fld("davon Rücklage €", rl));
+    }));
+    const vwBlock = h("div", { class: "voll", hidden: true }, h("p", { class: "muted" }, "Neue Verwaltung/Bankverbindung — wird im Änderungsverlauf festgehalten (Notiz ist Pflicht)."),
+      h("div", { class: "grid-innen" }, fld("Verwaltung", vw), fld("IBAN", iban), fld("BIC", bic), fld("Kontoinhaber", kto)));
+    const planBlock = h("div", { class: "voll", hidden: true }, h("p", { class: "muted" }, "Neue Werte je Einheit, gelten ab dem Monat. Bezahlte und von Hand geänderte Soll-Zeilen bleiben unverändert (Abweichung wird gemeldet); Rückdatierung wirkt nur auf Unbezahltes."),
+      fld("gilt ab Monat", ab), planEinheiten);
+    const eform = h("form", { class: "grid ereignis-form", onsubmit: async (e) => {
+      e.preventDefault();
+      const a = art.value;
+      const body = { weg_id: w.id, art: a, datum: edatum.value, titel: etitel.value, notiz: enotiz.value, verweis: everweis.value };
+      if (a === "Jahresabrechnung" || a === "Sonderumlage") { body.jahr = +ejahr.value; body.betrag_cent = eurCent(ebetrag.value, "Betrag"); }
+      if (a === "Verwalterwechsel") { if (vw.value) body.verwaltung_kontakt_id = +vw.value;
+        body.iban = iban.value; body.bic = bic.value; body.kontoinhaber = kto.value; }
+      if (a === "Wirtschaftsplan") { body.ab_monat = ab.value;
+        body.einheiten = [...planEinheiten.querySelectorAll("[data-einheit]")].map((r) => ({ einheit_id: +r.dataset.einheit,
+          hausgeld: r.querySelector(".hg").value, ruecklage: r.querySelector(".rl").value })); }
+      try { const r = await api("/ereignisse", { json: body });
+        if (r.wirkung) msg.replaceChildren(h("div", { class: "ok" }, `Wirtschaftsplan übernommen: ${r.wirkung.angepasst} Soll-Zeilen angepasst${r.wirkung.abweichung.length ? `, ${r.wirkung.abweichung.length} bezahlte bleiben unverändert` : ""}.`));
+        neu(); }
+      catch (err) { meldung(msg, err.message); }
+    } }, fld("Art", art), fld("Datum", edatum),
+      fld("Titel (Pflicht bei Sonstiges)", etitel, "voll"), fld("Link zum Dokument", everweis, "voll"), fld("Notiz", enotiz, "voll"),
+      fld("Jahr (Jahresabrechnung/Sonderumlage)", ejahr), fld("Betrag € (Nachzahlung +, Guthaben −)", ebetrag),
+      vwBlock, planBlock,
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Ereignis speichern")));
+    const zeigeEreignis = () => { const a = art.value; etitel.required = a === "Sonstiges";
+      ejahr.parentElement.hidden = !(a === "Jahresabrechnung" || a === "Sonderumlage");
+      ebetrag.parentElement.hidden = ejahr.parentElement.hidden;
+      vwBlock.hidden = a !== "Verwalterwechsel"; planBlock.hidden = a !== "Wirtschaftsplan";
+      enotiz.required = a === "Verwalterwechsel" || a === "Wirtschaftsplan"; };
+    art.addEventListener("change", zeigeEreign); zeigeEreignis();
+    // Einheit hinzufügen / ändern
+    const ebez = h("input", { required: true, placeholder: "z. B. Wohnung Nr. 20" }), enr = h("input", { placeholder: "Nr. (optional)" });
+    const etsd = h("input", { placeholder: "Tausendstel", inputmode: "numeric" }), ehg = h("input", { inputmode: "decimal", required: true, placeholder: "Hausgeld €" });
+    const erl = h("input", { inputmode: "decimal", required: true, placeholder: "davon Rücklage €" });
+    const egr = h("input", { placeholder: "Grund (Pflicht)" });
+    const einheitForm = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      try { await api(`/wege/${id}/einheiten`, { json: { bezeichnung: ebez.value, nummer: enr.value, anteil_tsd: etsd.value, hausgeld: ehg.value, ruecklage: erl.value, grund: egr.value } }); neu(); }
+      catch (err) { meldung(msg, err.message); } } }, fld("Bezeichnung", ebez), fld("Nummer", enr), fld("Anteil (Tausendstel)", etsd),
+      fld("Hausgeld €", ehg), fld("davon Rücklage €", erl), fld("Grund", egr, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Einheit hinzufügen")));
+    const einheitZeile = (e) => h("div", { class: "item" }, h("div", { class: "t" }, `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`),
+      h("div", { class: "s" }, `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`),
+      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")));
+    box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"), h("h2", {}, w.bezeichnung),
+      kv([["Anschrift", w.anschrift], ["Verwaltung", w.verwaltung_kontakt_id ? h("a", { href: "#/kontakt/" + w.verwaltung_kontakt_id }, (kontakte.find((k) => k.id === w.verwaltung_kontakt_id) || {}).name) : null],
+        ["IBAN", w.iban], ["BIC", w.bic], ["Kontoinhaber", w.kontoinhaber], ["Beginn", fmtD(w.beginn)], ["Ende", fmtD(w.ende)]]),
+      h("h2", {}, "Offene WEG-Zahlungen"),
+      w.offene_monate.length ? h("div", { class: "liste" }, w.offene_monate.map((m) => h("a", { class: "item", href: `#/wegzahlung/${id}/${m.periode}` },
+        h("div", { class: "t" }, monatsName(m.periode)), h("div", { class: "b" }, h("span", { class: "tag rot" }, `offen ${euro(m.offen_cent)}`)))))
+        : h("p", { class: "muted" }, "Keine offenen Monate."),
+      h("h2", {}, `Einheiten (${w.einheiten.length})`),
+      w.einheiten.length ? h("div", { class: "liste" }, w.einheiten.map(einheitZeile)) : h("p", { class: "muted" }, "Noch keine Einheiten."),
+      h("details", { class: "aktion" }, h("summary", {}, "Einheit hinzufügen"), einheitForm),
+      h("h2", {}, "Ereignisse"),
+      h("details", { class: "aktion" }, h("summary", {}, "Ereignis erfassen"), eform), msg,
+      w.ereignisse.length ? h("div", { class: "liste" }, w.ereignisse.map((e) => h("div", { class: "item", id: "ereignis-" + e.id },
+        h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.titel || ""]), h("div", { class: "s" }, [fmtD(e.datum), e.notiz].filter(Boolean).join(" · ")),
+        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen"))))) : h("p", { class: "muted" }, "Noch keine Ereignisse."),
+      h("h2", {}, "Verlauf"),
+      h("div", { class: "liste" }, w.verlauf.map((v) => h("div", { class: "item" }, h("div", { class: "t" }, v.aktion), h("div", { class: "s" }, [fmtZeit(v.zeit), v.wer, v.grund].filter(Boolean).join(" · "))))),
+      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("weg", id, `WEG „${w.bezeichnung}“`, () => { location.hash = "#/daten/wege"; }, msg) }, "WEG löschen")));
+    springeZuEintrag();
+  });
+}
+
+// ---------------------------------------------------------------- WEG-Zahlung bestätigen (B5, U-35)
+async function viewWegZahlung(wid, periode) {
+  const box = h("div");
+  rahmen("daten", box, "WEG-Zahlung", "wege", null, null, "");
+  await guard(box, async () => {
+    const s = await api(`/wege/${wid}/soll/${periode}`);
+    const msg = h("div");
+    const datum = h("input", { type: "date", required: true, value: lokalHeute() });
+    const grund = h("input", { placeholder: "optional" });
+    const einheiten = s.einheiten.map((e) => {
+      const haken = h("input", { type: "checkbox", checked: true });
+      const hg = h("input", { inputmode: "decimal", value: centEingabe(e.hausgeld_cent) });
+      const rl = h("input", { inputmode: "decimal", value: centEingabe(e.ruecklage_cent) });
+      const akzeptiert = h("input", { type: "checkbox" });
+      const egrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+      const zeile = h("div", { class: "item" },
+        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${e.einheit} — Hausgeld ${e.hausgeld} €${e.bezahlt ? " (bezahlt)" : ""}`)),
+        h("div", { class: "s" }, `davon Rücklage (Erhaltungsrücklage) ${e.ruecklage} €`),
+        h("div", { class: "b" }, fld("Hausgeld €", hg), " ", fld("davon Rücklage €", rl), " ",
+          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", egrund)));
+      return { e, haken, hg, rl, akzeptiert, egrund, zeile };
+    });
+    const form = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api("/wege/zahlung", { json: { weg_id: s.weg_id, periode: s.periode, datum: datum.value, grund: grund.value,
+          einheiten: einheiten.map((x) => ({ einheit_id: x.e.weg_einheit_id, haken: x.haken.checked, hausgeld: x.hg.value, ruecklage: x.rl.value,
+            akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.egrund.value })) } });
+        msg.replaceChildren(h("div", { class: "ok" }, `WEG-Zahlung gebucht: ${r.buchungen.filter((b) => b.art).length} Buchungen. `,
+          h("a", { href: "#/weg/" + s.weg_id }, "zum WEG-Eintrag")));
+        box.replaceChildren(h("a", { href: "#/weg/" + s.weg_id }, "← WEG"), msg);
+      } catch (err) { meldung(msg, err.message); }
+    } },
+      h("div", { class: "voll" }, h("h2", {}, `${monatsName(s.periode)} — WEG-Zahlung bestätigen`)),
+      fld("Zahlung am", datum),
+      h("div", { class: "voll liste" }, einheiten.map((x) => x.zeile)),
+      fld("Notiz / Grund (optional)", grund, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG-Zahlung buchen")), msg);
+    box.replaceChildren(h("a", { href: "#/weg/" + wid }, "← WEG"),
+      h("p", { class: "muted" }, "Je Einheit entstehen zwei Buchungen: Hausgeld (Sofort) und davon Erhaltungsrücklage (negative Gegenzeile, mindert Sofort, nicht den WEG-Topf). Haken weg = nichts an die WEG schulden (Soll 0 mit Grund)."),
+      form);
+  });
+}
+
+// ---------------------------------------------------------------- Verlauf (B6): Änderungshistorie je Datensatz
+async function verlaufBlock(tabelle, id, titel = "Verlauf") {
+  let eintraege = [];
+  try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { /* ohne Verlauf darstellen */ }
+  if (!eintraege.length) return null;
+  return h("details", { class: "aktion" }, h("summary", {}, `${titel} (${eintraege.length})`),
+    h("div", { class: "liste" }, eintraege.map((v) => h("div", { class: "item" },
+      h("div", { class: "t" }, v.aktion), h("div", { class: "s" }, [fmtZeit(v.zeit), v.wer, v.grund].filter(Boolean).join(" · "))))));
+}
