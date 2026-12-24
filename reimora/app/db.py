@@ -56,9 +56,9 @@ def _nach_006(conn: sqlite3.Connection) -> None:
 
 NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in derselben Transaktion wie die SQL-Migration laufen
 
-# 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern):
-# beide brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
-OHNE_FK = {8, 10}
+# 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern),
+# 011 die WEG-Sollstellung (Spalten weg): alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
+OHNE_FK = {8, 10, 11}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -138,6 +138,45 @@ def _nach_010(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[10] = _nach_010
+
+
+def _nach_011(conn: sqlite3.Connection) -> None:
+    """011: weg_sollstellung ohne bezahlt_hausgeld_id/bezahlt_ruecklage_id neu bauen (wie 008).
+    Die Vollzahlungen aus 0.10.0 werden je Zeile in die neue Zuordnungstabelle weg_zahlung
+    übernommen (eine Zeile, Soll = gezahlt, Rest 0)."""
+    r = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='weg_sollstellung'").fetchone()
+    if not r:
+        raise RuntimeError("Migration 011: Tabelle weg_sollstellung fehlt")
+    ddl = r["sql"]
+    if "bezahlt_hausgeld_id" not in ddl:
+        return
+    if "CREATE TABLE weg_sollstellung " not in ddl:
+        raise RuntimeError("Migration 011: weg_sollstellung-DDL nicht in erwarteter Form")
+    zahlungen = conn.execute(
+        "SELECT id, bezahlt_hausgeld_id, bezahlt_ruecklage_id, hausgeld_cent, ruecklage_cent "
+        "FROM weg_sollstellung WHERE bezahlt_hausgeld_id IS NOT NULL").fetchall()
+    zeilen = "\n".join(ln for ln in ddl.splitlines()
+                       if "bezahlt_hausgeld_id" not in ln and "bezahlt_ruecklage_id" not in ln)
+    cols = [c["name"] for c in conn.execute("PRAGMA table_info(weg_sollstellung)")
+            if c["name"] not in ("bezahlt_hausgeld_id", "bezahlt_ruecklage_id")]
+    idx = [x["sql"] for x in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='weg_sollstellung' AND sql IS NOT NULL")]
+    neu = zeilen.replace("CREATE TABLE weg_sollstellung ", "CREATE TABLE weg_sollstellung_neu ", 1)
+    conn.execute(neu)
+    collist = ", ".join(cols)
+    conn.execute(f"INSERT INTO weg_sollstellung_neu({collist}) SELECT {collist} FROM weg_sollstellung")
+    conn.execute("DROP TABLE weg_sollstellung")
+    conn.execute("ALTER TABLE weg_sollstellung_neu RENAME TO weg_sollstellung")
+    for s in idx:
+        conn.execute(s)
+    for z in zahlungen:
+        conn.execute("INSERT INTO weg_zahlung(weg_sollstellung_id, hausgeld_zahlung_id, ruecklage_zahlung_id, "
+                     "hausgeld_cent, ruecklage_cent) VALUES (?,?,?,?,?)",
+                     (z["id"], z["bezahlt_hausgeld_id"], z["bezahlt_ruecklage_id"],
+                      z["hausgeld_cent"], z["ruecklage_cent"]))
+
+
+NACH_MIGRATION[11] = _nach_011
 
 
 def neueste_version() -> int:

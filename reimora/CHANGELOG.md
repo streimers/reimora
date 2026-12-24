@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 — Nachbesserung Block B: Buchungsansicht Miete, WEG-Teilzahlung, Soll-Feld (24.12.2026)
+- **B3/U-34: Buchungsansicht für Mieteingänge:** Einnahme-Buchungen der Kategorie Miete zeigen die Positionen aus den Zuordnungen (Soll-Art mit gezahltem Betrag) und „Datum Zahlung“; Steuerart, Rechnungsnummer, Fälligkeit und die WEG-Topf-Zeile entfallen dort, die Textzeile „Zugeordnet: …“ wird durch den Positionen-Block ersetzt. Nicht zugeordneter Rest erscheint als Hinweiszeile „nicht zugeordnet: X €“ — kein Fehler. Alle anderen Buchungen bleiben unverändert.
+- **B5: WEG-Teilzahlung:** Migration 011 ersetzt `bezahlt_hausgeld_id`/`bezahlt_ruecklage_id` auf der WEG-Sollstellung durch die Zuordnungstabelle `weg_zahlung` (Bestandszahlungen aus 0.10.0 werden übernommen). Ohne „Differenz akzeptiert“ bleibt der Monat bei gezahlt < Soll offen (Rest = Soll − Σ gezahlt, mehrere Teilzahlungen summieren sich); die Monatsansicht zeigt „gezahlt X von Soll Y“, Überzahlung je Komponente bleibt ein Fehler. Storno entfernt die `weg_zahlung`-Zeile (Monat anteilig oder ganz offen), A7-Sperre erkennt WEG-Buchungen (auch Teilzahlungen) über `weg_zahlung`; Vollexport-Blatt WEG-Sollstellungen zeigt gezahlt-Summen statt Buchungs-IDs.
+- **B2/U-32: Soll-Feld in der Mieteingang-Monatsansicht:** je Position lässt sich das Soll mit Grund ändern (PUT `/sollstellungen/{id}`, manuell=1, Verlauf) — vorher nur „gezahlt“ und „Differenz akzeptiert“.
+- Service-Worker-Cache `reimora-shell-v23`; `user_version` 11; MCP-Katalog unverändert (79).
+
 ## 0.10.0 — Monatsvorgänge: Mieteingang bestätigen, WEG-Zahlung, WEG-Eintrag (Block B, 24.12.2026)
 - **Soll-Zeilen nur einen Monat im Voraus (B1/U-31):** Erzeugungshorizont ist laufender + Folgemonat (statt 11 Monate); überzählige künftige Zeilen ohne Zuordnung und ohne manuelle Änderung werden ausgeblendet.
 - **Monatsvorgang „Mieteingang bestätigen“ (B2/U-29/U-32/U-33):** je Monat eine Ansicht der vier Soll-Positionen mit Haken, gezahlt-Betrag (Vorbelegung Soll), „Differenz akzeptieren“ (Soll = gezahlt, manuell=1, Grund) und Haken weg (Soll 0 mit Grund, „schuldet es nicht“). Bestätigen legt eine Einnahme-Buchung über die Summe an und ordnet die Positionen in derselben Transaktion zu; Teilzahlung ohne Haken in der Checkbox lässt den Rest offen. Steuerjahr folgt dem Zahlungsdatum.

@@ -422,13 +422,17 @@ def vollexport_wb(conn, von=None, bis=None):
     w, p = lim("s.faellig")
     anzahl["WEG-Sollstellungen"] = _blatt(wb, "WEG-Sollstellungen", [
         ("ID", "int"), ("Einheit-ID", "int"), ("Einheit", "text"), ("Periode", "text"), ("Hausgeld", "euro"),
-        ("davon Rücklage", "euro"), ("fällig", "datum"), ("bezahlt (Hausgeld-Buchung)", "int"),
-        ("bezahlt (Rücklage-Buchung)", "int"), ("von Hand", "text"), ("ausgeblendet", "text")],
+        ("davon Rücklage", "euro"), ("fällig", "datum"), ("gezahlt Hausgeld", "euro"),
+        ("gezahlt Rücklage", "euro"), ("von Hand", "text"), ("ausgeblendet", "text")],
         ([s["id"], s["weg_einheit_id"], s["einheit"], s["periode"], _eur_c(s["hausgeld_cent"]), _eur_c(s["ruecklage_cent"]),
-          _datum(s["faellig"]), s["bezahlt_hausgeld_id"], s["bezahlt_ruecklage_id"],
+          _datum(s["faellig"]), _eur_c(s["gezahlt_hausgeld_cent"]), _eur_c(s["gezahlt_ruecklage_cent"]),
           "ja" if s["manuell"] else None, "ja" if s["ausgeblendet"] else None]
-         for s in q(f"""SELECT s.*, e.bezeichnung AS einheit FROM weg_sollstellung s
-              JOIN weg_einheit e ON e.id=s.weg_einheit_id WHERE {w} ORDER BY e.weg_id, e.sortierung, s.periode""", p)))
+         for s in q(f"""SELECT s.*, e.bezeichnung AS einheit,
+              COALESCE(gz.hausgeld, 0) AS gezahlt_hausgeld_cent, COALESCE(gz.ruecklage, 0) AS gezahlt_ruecklage_cent
+              FROM weg_sollstellung s JOIN weg_einheit e ON e.id=s.weg_einheit_id
+              LEFT JOIN (SELECT weg_sollstellung_id, SUM(hausgeld_cent) AS hausgeld, SUM(ruecklage_cent) AS ruecklage
+                         FROM weg_zahlung GROUP BY weg_sollstellung_id) gz ON gz.weg_sollstellung_id=s.id
+              WHERE {w} ORDER BY e.weg_id, e.sortierung, s.periode""", p)))
     anzahl["Einstellungen"] = _blatt(wb, "Einstellungen", [("Schlüssel", "text"), ("Wert", "text")],
                                      ([r["key"], r["wert"]] for r in q("SELECT * FROM einstellung ORDER BY key")))
 

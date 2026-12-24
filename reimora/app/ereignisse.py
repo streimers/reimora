@@ -205,7 +205,7 @@ def anlegen(conn, body: dict, wer="App") -> dict:
                                        "ruecklage_cent": e["ruecklage_cent"], "ab_monat": wirkung["ab_monat"]})
                         for r in conn.execute("SELECT * FROM weg_sollstellung WHERE weg_einheit_id=? AND periode>=? "
                                               "AND manuell=0 AND ausgeblendet=0", (eid_e, wirkung["ab_monat"])).fetchall():
-                            if r["bezahlt_hausgeld_id"] is None:
+                            if not conn.execute("SELECT 1 FROM weg_zahlung WHERE weg_sollstellung_id=?", (r["id"],)).fetchone():
                                 conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=? WHERE id=?",
                                              (hg, rl, r["id"]))
                                 angepasst += 1

@@ -428,7 +428,7 @@ def ist_vorgangsbuchung(conn, z) -> bool:
     """Mieteingang (Einnahme Miete am Mietverhältnis) oder WEG-Zahlung (in weg_sollstellung verknüpft)."""
     if z["richtung"] == "Einnahme" and z["kategorie"] == "Miete" and z["mietverhaeltnis_id"] is not None:
         return True
-    return bool(conn.execute("SELECT 1 FROM weg_sollstellung WHERE bezahlt_hausgeld_id=? OR bezahlt_ruecklage_id=?",
+    return bool(conn.execute("SELECT 1 FROM weg_zahlung WHERE hausgeld_zahlung_id=? OR ruecklage_zahlung_id=?",
                              (z["id"], z["id"])).fetchone())
 
 
@@ -547,10 +547,10 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
              z["kostenwirksam"], z["mietverhaeltnis_id"], zid, wer, z["weg_topf"]))
         sid = cur.lastrowid
         conn.execute("UPDATE zahlung SET storniert_durch_id=? WHERE id=?", (sid, zid))
-        # B5: Storno einer verknüpften WEG-Zahlung löst die Verknüpfung auf der Soll-Zeile (beide IDs) —
-        # der Monat gilt wieder als offen; die Gegenbuchung bleibt sichtbar und zählt wie gewohnt.
-        geloest = conn.execute("UPDATE weg_sollstellung SET bezahlt_hausgeld_id=NULL, bezahlt_ruecklage_id=NULL "
-                               "WHERE bezahlt_hausgeld_id=? OR bezahlt_ruecklage_id=?", (zid, zid)).rowcount
+        # B5: Storno einer WEG-Zahlung entfernt die weg_zahlung-Zeile (auch Teilzahlung) — der Monat
+        # gilt anteilig oder ganz wieder als offen; die Gegenbuchung bleibt sichtbar und zählt.
+        geloest = conn.execute("DELETE FROM weg_zahlung WHERE hausgeld_zahlung_id=? OR ruecklage_zahlung_id=?",
+                               (zid, zid)).rowcount
         if geloest:
             log_aenderung(conn, "zahlung", zid, wer, "weg_verknuepfung_geloest", grund, {"weg_sollstellungen": geloest})
         for a in conn.execute("SELECT * FROM zuordnung WHERE zahlung_id=?", (zid,)).fetchall():

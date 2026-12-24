@@ -482,10 +482,18 @@ async function viewBuchung(id) {
       try { await api(`/zahlungen/${id}/${pfad}`, { json: { grund: b.grund } }); viewBuchung(id); } catch (e) { meldung(msg, e.message); } } }, text);
     const anzeige = (v) => (typeof v === "string" && v.trim().toLowerCase() === "nicht vorhanden") ? "–" : v;
     const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v === "n/a" ? "entfällt" : v;   // U-30/A5
-    const rows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
+    // B3/U-34: Mieteingangs-Buchung zeigt die vier Positionen aus den Zuordnungen und „Datum Zahlung“ —
+    // ohne Steuerart, Rechnungsnummer, Fälligkeit und WEG-Topf-Zeile. Alle anderen Buchungen bleiben wie bisher.
+    const mieteBuchung = z.richtung === "Einnahme" && z.kategorie === "Miete";
+    const mieteRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung],
+      ["Kategorie", z.kategorie], ["Jahr", z.jahr], ["Empfänger", z.empfaenger], ["Datum Rechnung", fmtD(z.datum_rechnung)],
+      ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle],
+      ["Kommentar", z.notiz], ["Herkunft", z.herkunft]];
+    const andereRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
       ["Empfänger", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", fmtD(z.datum_rechnung)], ["Fälligkeit", fmtD(z.faellig)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle", z.quelle], ["Kommentar", z.notiz],
-      ["WEG-Topf", z.richtung === "Ausgabe" ? (z.weg_topf ? "mindert den Topf — ja" : "mindert den Topf — nein") : null], ["Herkunft", z.herkunft]]   // U-21/A6, U-30/A5: keine Status-Zeile
+      ["WEG-Topf", z.richtung === "Ausgabe" ? (z.weg_topf ? "mindert den Topf — ja" : "mindert den Topf — nein") : null], ["Herkunft", z.herkunft]];   // U-21/A6, U-30/A5: keine Status-Zeile
+    const rows = (mieteBuchung ? mieteRows : andereRows)
       .map(([k, v]) => [k, anzeige(v)])
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
     // Bearbeiten (U-23/A7): alles außer Betrag/Richtung (die gehen nur über Storno + neue Buchung);
@@ -536,10 +544,25 @@ async function viewBuchung(id) {
               h("div", { class: "b" }, h("button", { class: "sek", onclick: () => zuordnenAlle(v.map((x) => ({ sollstellung_id: x.sollstellung_id, betrag_cent: x.vorschlag_cent }))) }, "alle bestätigen"))) : null));
       }
     }
+    // B3: Positionen-Block ersetzt die Textzeile „Zugeordnet: …“ — je Zuordnung die Soll-Art mit dem
+    // gezahlten Betrag; nicht zugeordneter Rest als Hinweiszeile, kein Fehler.
+    const zuzSum = z.zuordnungen.reduce((s, x) => s + (x.betrag_cent || 0), 0);
+    const restZent = Math.abs(z.betrag_cent) - zuzSum;
+    const positionen = [];
+    if (mieteBuchung) {
+      if (z.zuordnungen.length)
+        positionen.push(h("div", { class: "liste" }, z.zuordnungen.map((x) => h("div", { class: "item" },
+          h("div", { class: "t" }, `${fmtP(x.periode)} ${x.art}`),
+          h("div", { class: "b" }, `${euro(x.betrag_cent)} €`)))));
+      if (restZent > 0)
+        positionen.push(h("p", { class: "muted" }, `nicht zugeordnet: ${euro(restZent)} €`));
+    } else if (z.zuordnungen.length) {
+      positionen.push(h("p", { class: "muted" }, "Zugeordnet: " + z.zuordnungen.map((x) => `${fmtP(x.periode)} ${x.art}`).join(", ")));
+    }
     box.replaceChildren(
       h("a", { href: "#/buchungen" }, "← Buchungen"), h("h2", {}, z.verwendung),
       h("dl", { class: "kv" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
-      z.zuordnungen.length ? h("p", { class: "muted" }, "Zugeordnet: " + z.zuordnungen.map((x) => `${fmtP(x.periode)} ${x.art}`).join(", ")) : null,
+      positionen,
       vorschl,
       z.richtung === "Ausgabe" && z.steuerjahr && z.datum_zahlung && /-(12-(2[2-9]|3[01])|01-(0[1-9]|10))$/.test(z.datum_zahlung)
         ? steuerjahrWahl({ id: z.id, steuerjahr_hinweis: { hinweis: "Zahlung im 10-Tage-Fenster um den Jahreswechsel (§ 11 Abs. 2 EStG) – Steuerjahr bewusst wählen.", standard: +z.datum_zahlung.slice(0, 4), alternative: z.datum_zahlung.slice(5, 7) === "12" ? +z.datum_zahlung.slice(0, 4) + 1 : +z.datum_zahlung.slice(0, 4) - 1 } }) : null,

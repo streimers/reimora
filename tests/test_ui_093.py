@@ -133,7 +133,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.10.0"
-    assert 'reimora-shell-v22' in lies("sw.js")
+    assert config.VERSION == "0.10.1"
+    assert 'reimora-shell-v23' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## 0.10.0" in changelog

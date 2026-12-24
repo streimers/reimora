@@ -1,6 +1,7 @@
-"""0.10.0 (Block B): Monatsvorgänge — Mieteingang bestätigen (B2), WEG-Eintrag mit Einheiten,
+"""0.10.0/0.10.1 (Block B): Monatsvorgänge — Mieteingang bestätigen (B2), WEG-Eintrag mit Einheiten,
 Ereignissen und WEG-Zahlung (B4/B5), Soll-Horizont ein Monat (B1), Vorgangs-Sperren (A7),
-Verlauf (B6), MCP-Werkzeuge (B7). Läuft nur auf der Temp-DB der Fixtures — echte Daten bleiben unberührt."""
+Verlauf (B6), MCP-Werkzeuge (B7); 0.10.1: Buchungsansicht Miete (B3), WEG-Teilzahlung (N2),
+Soll-Feld Monatsansicht (N3). Läuft nur auf der Temp-DB der Fixtures — echte Daten bleiben unberührt."""
 import pytest
 
 PW = "test-passwort-123"
@@ -320,3 +321,172 @@ def test_b7_mcp_weg_werkzeugkette(mcp_client):
         "einheiten": [{"einheit_id": eid, "haken": False, "grund": "Schuldet nichts"}]})
     assert "ok" in _json.dumps(r)
     assert call("weg_loeschen", {"id": wid, "grund": "Testbau"}).get("isError") is not True
+
+
+# ---------------------------------------------------------------- 0.10.1/N2: WEG-Teilzahlung
+def _weg_zahlung(c, wid, periode, eintraege):
+    from app import config
+    return c.post("/api/wege/zahlung", json={"weg_id": wid, "periode": periode,
+                                             "datum": config.heute().isoformat(),
+                                             "einheiten": eintraege})
+
+
+def _soll_zeile(c, wid, periode, einheit_id):
+    return [e for e in c.get(f"/api/wege/{wid}/soll/{periode}").json()["einheiten"]
+            if e["weg_einheit_id"] == einheit_id][0]
+
+
+def test_n2_teilzahlung_haelt_monat_offen(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1, e2 = soll[0]["weg_einheit_id"], soll[1]["weg_einheit_id"]
+    r = _weg_zahlung(c, w["id"], periode, [
+        {"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"},
+        {"einheit_id": e2, "hausgeld": "38,00", "ruecklage": "4,73"}])
+    assert r.status_code == 200, r.text
+    assert len([b for b in r.json()["buchungen"] if b.get("art")]) == 4          # 2 Einheiten × Hausgeld + Rücklage
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert zeile["gezahlt_hausgeld_cent"] == 10000 and zeile["gezahlt_ruecklage_cent"] == 1000
+    assert zeile["rest_hausgeld_cent"] == 19900 and zeile["bezahlt"] is False and zeile["offen"] is True
+    offen = [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
+    assert offen == [{"weg_id": w["id"], "bezeichnung": "WEG Musterweg 1", "periode": periode, "offen_cent": 19900}]
+    # Überzahlung bleibt ein Fehler
+    r2 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "200,00", "ruecklage": "30,00"}])
+    assert r2.status_code == 422
+
+
+def test_n2_zweite_teilzahlung_summiert_und_schliesst(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1, e2 = soll[0]["weg_einheit_id"], soll[1]["weg_einheit_id"]
+    assert _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"},
+                                              {"einheit_id": e2, "hausgeld": "38,00", "ruecklage": "4,73"}]).status_code == 200
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "199,00", "ruecklage": "27,18"}])
+    assert r.status_code == 200, r.text
+    assert len([b for b in r.json()["buchungen"] if b.get("art")]) == 2
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert zeile["gezahlt_hausgeld_cent"] == 29900 and zeile["gezahlt_ruecklage_cent"] == 3718
+    assert zeile["bezahlt"] is True and zeile["offen"] is False
+    assert not [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
+    det = c.get(f"/api/wege/{w['id']}").json()
+    assert periode not in [m["periode"] for m in det["offene_monate"]]   # dieser Monat ist zu
+
+
+def test_n2_storno_teilzahlung_macht_rest_wieder_offen(c, conn):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1 = soll[0]["weg_einheit_id"]
+    assert _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"}]).status_code == 200
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "199,00", "ruecklage": "27,18"}])
+    hg2 = [b for b in r.json()["buchungen"] if b["art"] == "Hausgeld"][0]["id"]
+    assert conn.execute("SELECT COUNT(*) FROM weg_zahlung").fetchone()[0] == 2
+    assert c.post(f"/api/zahlungen/{hg2}/storno", json={"grund": "Teststorno"}).status_code == 200
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert zeile["gezahlt_hausgeld_cent"] == 10000 and zeile["rest_hausgeld_cent"] == 19900
+    assert zeile["bezahlt"] is False and zeile["offen"] is True
+    assert conn.execute("SELECT COUNT(*) FROM weg_zahlung").fetchone()[0] == 1        # kein doppelter Eintrag
+    offen = [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
+    assert offen and offen[0]["offen_cent"] == 19900 + 3800                          # Einheit 2 bleibt offen
+
+
+def test_n2_differenz_akzeptiert_bei_teilzahlung(c, conn):
+    from app import config
+    from app import core
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1 = soll[0]["weg_einheit_id"]
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00",
+                                            "akzeptiert": 1, "grund": "Minderung lt. Abrechnung"}])
+    assert r.status_code == 200, r.text
+    zeile = _soll_zeile(c, w["id"], periode, e1)
+    assert zeile["hausgeld_cent"] == 10000 and zeile["ruecklage_cent"] == 1000 and zeile["manuell"] == 1
+    assert zeile["bezahlt"] is True and zeile["offen"] is False
+    verlauf = core.verlauf(conn, "weg_sollstellung", zeile["id"])
+    assert any(v["aktion"] == "Soll geändert (Differenz akzeptiert)" for v in verlauf)
+    # Grund Pflicht
+    r2 = _weg_zahlung(c, w["id"], periode, [{"einheit_id": soll[1]["weg_einheit_id"],
+                                             "hausgeld": "30,00", "ruecklage": "4,00", "akzeptiert": 1}])
+    assert r2.status_code == 422
+
+
+def test_n2_a7_teilzahlungsbuchungen_gesperrt(c):
+    from app import config
+    w = _weg(c)
+    periode = config.heute().strftime("%Y-%m")
+    soll = c.get(f"/api/wege/{w['id']}/soll/{periode}").json()["einheiten"]
+    e1 = soll[0]["weg_einheit_id"]
+    r = _weg_zahlung(c, w["id"], periode, [{"einheit_id": e1, "hausgeld": "100,00", "ruecklage": "10,00"}])
+    ids = [b["id"] for b in r.json()["buchungen"] if b.get("art")]
+    for zid in ids:
+        det = c.get(f"/api/zahlungen/{zid}").json()
+        assert det["vorgangsbuchung"] is True
+        for feld, wert in (("bezahlt", "nein"), ("datum_zahlung", "2026-12-01"), ("kategorie", "Sonstiges")):
+            assert c.put(f"/api/zahlungen/{zid}", json={feld: wert, "grund": "x"}).status_code == 422
+
+
+def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
+    from app import db as _db
+    c = _db.connect()
+    for n, sql in _db._migrations():
+        if n > 10:
+            break
+        if n in _db.OHNE_FK:
+            c.execute("PRAGMA foreign_keys=OFF")
+        c.execute("BEGIN IMMEDIATE")
+        for stmt in _db._split(sql):
+            c.execute(stmt)
+        if n in _db.NACH_MIGRATION:
+            _db.NACH_MIGRATION[n](c)
+        c.execute(f"PRAGMA user_version = {n}")
+        c.execute("COMMIT")
+        if n in _db.OHNE_FK:
+            c.execute("PRAGMA foreign_keys=ON")
+    # 0.10.0-Stand: WEG mit einer Vollzahlung
+    c.execute("INSERT INTO weg(bezeichnung,beginn) VALUES ('Alt-WEG','2026-01-01')")
+    c.execute("INSERT INTO weg_einheit(weg_id,bezeichnung,hausgeld_cent,ruecklage_cent) VALUES (1,'Whg 20',29900,3718)")
+    c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,kategorie,steuerart,bezahlt,datum_zahlung) "
+              "VALUES (2026,'Hausgeld',29900,'Ausgabe','Hausgeld','Sofort','ja','2026-06-30')")
+    c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,kategorie,steuerart,bezahlt,datum_zahlung) "
+              "VALUES (2026,'Rücklage',-3718,'Ausgabe','Erhaltungsrücklage','Sofort','ja','2026-06-30')")
+    c.execute("INSERT INTO weg_sollstellung(weg_einheit_id,periode,hausgeld_cent,ruecklage_cent,faellig,"
+              "bezahlt_hausgeld_id,bezahlt_ruecklage_id) VALUES (1,'2026-06',29900,3718,'2026-06-15',1,2)")
+    assert _db.migrate(c) == 11
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 11
+    cols = [r["name"] for r in c.execute("PRAGMA table_info(weg_sollstellung)")]
+    assert "bezahlt_hausgeld_id" not in cols and "bezahlt_ruecklage_id" not in cols
+    z = c.execute("SELECT * FROM weg_zahlung").fetchall()
+    assert len(z) == 1
+    assert z[0]["hausgeld_zahlung_id"] == 1 and z[0]["ruecklage_zahlung_id"] == 2
+    assert (z[0]["hausgeld_cent"], z[0]["ruecklage_cent"]) == (29900, 3718)
+    assert not c.execute("PRAGMA foreign_key_check").fetchall()
+    assert _db.migrate(c) == 11                                                       # idempotent
+    c.close()
+
+
+# ---------------------------------------------------------------- 0.10.1/N1 + N3: Frontend statisch
+def _lies(name):
+    from pathlib import Path
+    return (Path(__file__).resolve().parent.parent / "reimora" / "static" / name).read_text(encoding="utf-8")
+
+
+def test_n1_b3_buchungsansicht_miete():
+    src = _lies("app.js")
+    assert 'z.richtung === "Einnahme" && z.kategorie === "Miete"' in src
+    miete = src.split("const mieteRows")[1].split("const andereRows")[0]
+    for feld in ("Steuerart", "Rechnungsnr.", "Fälligkeit", "WEG-Topf"):
+        assert feld not in miete, feld
+    assert '["Datum Zahlung", fmtD(z.datum_zahlung)]' in miete
+    assert "nicht zugeordnet" in src                                   # Hinweiszeile, kein Fehler
+
+
+def test_n3_soll_feld_in_der_monatsansicht():
+    src = _lies("p6.js")
+    assert "Soll setzen" in src and "/sollstellungen/" in src
+    assert 'json: { betrag: sollFeld.value, grund: sollGrund.value }' in src

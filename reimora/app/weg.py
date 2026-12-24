@@ -229,7 +229,7 @@ def soll_erzeugen(conn, wid, heute=None, wer="App"):
                 elif row["manuell"]:
                     continue
                 elif row["hausgeld_cent"] != e["hausgeld_cent"] or row["ruecklage_cent"] != e["ruecklage_cent"] or row["ausgeblendet"]:
-                    if row["bezahlt_hausgeld_id"] is None:
+                    if not conn.execute("SELECT 1 FROM weg_zahlung WHERE weg_sollstellung_id=?", (row["id"],)).fetchone():
                         conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, ausgeblendet=0, faellig=? WHERE id=?",
                                      (e["hausgeld_cent"], e["ruecklage_cent"], _faellig(per, tag), row["id"]))
                         res["angepasst"] += 1
@@ -237,17 +237,18 @@ def soll_erzeugen(conn, wid, heute=None, wer="App"):
                         res["abweichung"].append({"einheit": e["bezeichnung"], "periode": per,
                                                    "alt": [row["hausgeld_cent"], row["ruecklage_cent"]],
                                                    "neu": [e["hausgeld_cent"], e["ruecklage_cent"]]})
-        # überzählige künftige Zeilen ausblenden (frühere Horizonte), bezahlte/manuelle bleiben
+        # überzählige künftige Zeilen ausblenden (frühere Horizonte); Zeilen mit Zahlungen und manuelle bleiben
         for r in conn.execute(
                 """SELECT w.id FROM weg_sollstellung w JOIN weg_einheit e ON e.id=w.weg_einheit_id
                    WHERE e.weg_id=? AND w.periode>? AND w.manuell=0 AND w.ausgeblendet=0
-                     AND w.bezahlt_hausgeld_id IS NULL""", (wid, horizon)).fetchall():
+                     AND NOT EXISTS (SELECT 1 FROM weg_zahlung z WHERE z.weg_sollstellung_id=w.id)""", (wid, horizon)).fetchall():
             conn.execute("UPDATE weg_sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
             res["ausgeblendet"] += 1
         if w["ende"]:
             for r in conn.execute(
                     """SELECT w.id FROM weg_sollstellung w JOIN weg_einheit e ON e.id=w.weg_einheit_id
-                       WHERE e.weg_id=? AND w.periode>? AND w.ausgeblendet=0 AND w.bezahlt_hausgeld_id IS NULL""",
+                       WHERE e.weg_id=? AND w.periode>? AND w.ausgeblendet=0
+                         AND NOT EXISTS (SELECT 1 FROM weg_zahlung z WHERE z.weg_sollstellung_id=w.id)""",
                     (wid, w["ende"][:7])).fetchall():
                 conn.execute("UPDATE weg_sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
                 res["ausgeblendet"] += 1
@@ -257,17 +258,26 @@ def soll_erzeugen(conn, wid, heute=None, wer="App"):
 
 # ---------------------------------------------------------------- Offen / Bestätigen (B5)
 def _soll_zeilen(conn, wid, heute=None):
-    """Je WEG-Sollstellung: offen = faellig ≤ heute und bezahlt_hausgeld_id IS NULL."""
+    """Je WEG-Sollstellung: gezahlt = Summe der weg_zahlung-Zeilen (Teilzahlungen summieren sich);
+    bezahlt = Hausgeld und Rücklage gedeckt; offen = nicht bezahlt und fällig ≤ heute."""
     heute = heute or config.heute()
     rows = conn.execute(
-        """SELECT w.*, e.bezeichnung AS einheit, e.nummer, e.weg_id FROM weg_sollstellung w
-           JOIN weg_einheit e ON e.id=w.weg_einheit_id WHERE e.weg_id=? AND w.ausgeblendet=0
-           ORDER BY w.periode, e.sortierung, e.id""", (wid,)).fetchall()
+        """SELECT w.*, e.bezeichnung AS einheit, e.nummer, e.weg_id,
+               COALESCE(gz.hausgeld, 0) AS gezahlt_hausgeld_cent, COALESCE(gz.ruecklage, 0) AS gezahlt_ruecklage_cent
+           FROM weg_sollstellung w
+           JOIN weg_einheit e ON e.id=w.weg_einheit_id
+           LEFT JOIN (SELECT weg_sollstellung_id, SUM(hausgeld_cent) AS hausgeld, SUM(ruecklage_cent) AS ruecklage
+                      FROM weg_zahlung GROUP BY weg_sollstellung_id) gz ON gz.weg_sollstellung_id=w.id
+           WHERE e.weg_id=? AND w.ausgeblendet=0
+           ORDER BY w.periode, e.sortierung, w.id""", (wid,)).fetchall()
     out = []
     for r in rows:
         d = dict(r)
-        d["offen"] = r["bezahlt_hausgeld_id"] is None and r["faellig"] <= heute.isoformat()
-        d["bezahlt"] = r["bezahlt_hausgeld_id"] is not None
+        d["rest_hausgeld_cent"] = r["hausgeld_cent"] - d["gezahlt_hausgeld_cent"]
+        d["rest_ruecklage_cent"] = r["ruecklage_cent"] - d["gezahlt_ruecklage_cent"]
+        d["bezahlt"] = d["rest_hausgeld_cent"] <= 0 and d["rest_ruecklage_cent"] <= 0
+        d["offen"] = not d["bezahlt"] and r["faellig"] <= heute.isoformat()
+        d["offen_cent"] = max(d["rest_hausgeld_cent"], 0)
         d["hausgeld"] = fmt_cent(r["hausgeld_cent"])
         d["ruecklage"] = fmt_cent(r["ruecklage_cent"])
         out.append(d)
@@ -281,7 +291,7 @@ def soll_offen(conn, wid, heute=None):
     for z in zeilen:
         if z["offen"]:
             monate.setdefault(z["periode"], 0)
-            monate[z["periode"]] += z["hausgeld_cent"]
+            monate[z["periode"]] += z["offen_cent"]
     return [{"periode": p, "offen_cent": c} for p, c in sorted(monate.items())]
 
 
@@ -306,7 +316,9 @@ def weg_monate(conn, heute=None):
 
 def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
     """B5, atomar: je angehakter Einheit zwei Buchungen (Hausgeld +, davon Erhaltungsrücklage −)
-    und die Verknüpfung auf der weg_sollstellung. „Differenz akzeptiert“ setzt Soll = gezahlt (manuell=1)."""
+    und eine weg_zahlung-Zeile. Ohne „Differenz akzeptiert“ ist ein Rest eine Teilzahlung — der
+    Monat bleibt offen (Soll − Σ gezahlt); erst wenn Soll gedeckt ist, ist er bezahlt.
+    „Differenz akzeptiert“ setzt Soll = Summe gezahlt (manuell=1)."""
     heute = heute or config.heute()
     wid = int(body.get("weg_id"))
     w = _holen(conn, wid)
@@ -329,8 +341,9 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                                 (eid, periode)).fetchone() if eid is not None else None)
             if not row or conn.execute("SELECT weg_id FROM weg_einheit WHERE id=?", (row["weg_einheit_id"],)).fetchone()["weg_id"] != wid:
                 raise Fehler("WEG-Soll-Zeile gehört nicht zu diesem WEG/Monat")
-            if row["bezahlt_hausgeld_id"]:
-                raise Fehler(f"Einheit {row['weg_einheit_id']} ist für {periode} bereits bezahlt (Storno löst die Verknüpfung)")
+            vor = conn.execute("SELECT COALESCE(SUM(hausgeld_cent),0), COALESCE(SUM(ruecklage_cent),0) "
+                               "FROM weg_zahlung WHERE weg_sollstellung_id=?", (row["id"],)).fetchone()
+            vor_hg, vor_rl = vor[0], vor[1]
             haken = _flag(e.get("haken", True), "haken")
             if not haken:
                 g = (e.get("grund") or "").strip() or grund
@@ -342,22 +355,25 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                 out["buchungen"].append({"einheit_id": row["weg_einheit_id"], "keine_buchung": "Haken weg"})
                 continue
             hg = int(e["hausgeld_cent"]) if e.get("hausgeld_cent") is not None else (
-                parse_cent(e.get("hausgeld")) if e.get("hausgeld") not in (None, "") else row["hausgeld_cent"])
+                parse_cent(e.get("hausgeld")) if e.get("hausgeld") not in (None, "") else row["hausgeld_cent"] - vor_hg)
             rl = int(e["ruecklage_cent"]) if e.get("ruecklage_cent") is not None else (
-                parse_cent(e.get("ruecklage")) if e.get("ruecklage") not in (None, "") else row["ruecklage_cent"])
+                parse_cent(e.get("ruecklage")) if e.get("ruecklage") not in (None, "") else row["ruecklage_cent"] - vor_rl)
             if hg < 0 or rl < 0:
                 raise Fehler("gezahlt darf nicht negativ sein")
             if rl > hg:
                 raise Fehler("gezahlt Rücklage darf nicht höher als das gezahlte Hausgeld sein")
-            if e.get("akzeptiert") and (hg != row["hausgeld_cent"] or rl != row["ruecklage_cent"]):
+            # Überzahlung bleibt ein Fehler — auch mit „Differenz akzeptiert“ (Summe je Komponente ≤ Soll)
+            if hg + vor_hg > row["hausgeld_cent"] or rl + vor_rl > row["ruecklage_cent"]:
+                raise Fehler(f"gezahlt übersteigt das Soll der Einheit ({fmt_cent(row['hausgeld_cent'] - vor_hg)} € Hausgeld offen) — "
+                             "„Differenz akzeptiert“ ist nur für weniger gezahlt")
+            if e.get("akzeptiert") and (hg + vor_hg != row["hausgeld_cent"] or rl + vor_rl != row["ruecklage_cent"]):
                 g = (e.get("grund") or "").strip() or grund
                 if not g:
                     raise Fehler("„Differenz akzeptiert“ braucht einen Grund")
-                conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, manuell=1 WHERE id=?", (hg, rl, row["id"]))
+                conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, manuell=1 WHERE id=?",
+                             (hg + vor_hg, rl + vor_rl, row["id"]))
                 log_aenderung(conn, "weg_sollstellung", row["id"], wer, "Soll geändert (Differenz akzeptiert)", g,
                               {"hausgeld_cent": row["hausgeld_cent"], "ruecklage_cent": row["ruecklage_cent"]})
-            elif not e.get("akzeptiert") and (hg > row["hausgeld_cent"] or rl > row["ruecklage_cent"]):
-                raise Fehler("gezahlt übersteigt das Soll — „Differenz akzeptiert“ ist nur für weniger gezahlt")
             einheit = conn.execute("SELECT * FROM weg_einheit WHERE id=?", (row["weg_einheit_id"],)).fetchone()
             bezeichnung = einheit["bezeichnung"]
             if hg > 0:
@@ -383,8 +399,9 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                 z2 = None
             if z1 is None:
                 raise Fehler("Nichts zu buchen — Hausgeld 0 (Haken weg statt 0 eingeben)")
-            conn.execute("UPDATE weg_sollstellung SET bezahlt_hausgeld_id=?, bezahlt_ruecklage_id=? WHERE id=?",
-                         (z1["id"], z2["id"] if z2 else None, row["id"]))
+            conn.execute("INSERT INTO weg_zahlung(weg_sollstellung_id, hausgeld_zahlung_id, ruecklage_zahlung_id, "
+                         "hausgeld_cent, ruecklage_cent) VALUES (?,?,?,?,?)",
+                         (row["id"], z1["id"], z2["id"] if z2 else None, hg, rl))
         log_aenderung(conn, "weg", wid, wer, "weg_zahlung_bestaetigt", grund,
                       {"periode": periode, "datum": datum, "buchungen": len(out["buchungen"])})
     out["offene_monate"] = soll_offen(conn, wid, heute)

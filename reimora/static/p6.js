@@ -1,5 +1,5 @@
 "use strict";
-// Reimora P6 (0.10.0, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
+// Reimora P6 (0.10.1, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
 // Reine Anzeige/Eingabe; Buchungen, Zuordnungen und Wirkungen macht das Backend in einer Transaktion.
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const monatsName = (p) => MONATSNAMEN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
@@ -43,11 +43,20 @@ async function viewMieteingangMonat(mvId, periode) {
       const gezahlt = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
       const akzeptiert = h("input", { type: "checkbox" });
       const pgrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+      // B2-Nachzügler (U-32): Soll je Position mit Grund änderbar — stammdaten.soll_aendern(betrag=, grund=)
+      const sollFeld = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
+      const sollGrund = h("input", { placeholder: "Grund (Pflicht bei Soll-Änderung)" });
+      const sollSetzen = h("button", { class: "sek", type: "button", onclick: async () => {
+        if (sollFeld.value === centEingabe(p.soll_cent)) return;
+        try { await api(`/sollstellungen/${p.id}`, { method: "PUT", json: { betrag: sollFeld.value, grund: sollGrund.value } });
+          viewMieteingangMonat(mvId, periode); }
+        catch (err) { meldung(msg, err.message); } } }, "Soll setzen");
       const zeile = h("div", { class: "item" },
         h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${p.art} — Soll ${euro(p.soll_cent)}${p.manuell ? " (geändert)" : ""}`)),
         h("div", { class: "s" }, p.ist_cent ? `bereits zugeordnet: ${euro(p.ist_cent)} · Rest ${euro(p.rest_cent)}` : `fällig ${fmtD(p.faellig)}`),
         h("div", { class: "b" }, fld("gezahlt €", gezahlt), " ",
-          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", pgrund)));
+          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", pgrund)),
+        h("div", { class: "b" }, fld("Soll €", sollFeld), " ", fld("", sollGrund), " ", sollSetzen));
       return { p, haken, gezahlt, akzeptiert, pgrund, zeile };
     });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -207,14 +216,18 @@ async function viewWegZahlung(wid, periode) {
     const datum = h("input", { type: "date", required: true, value: lokalHeute() });
     const grund = h("input", { placeholder: "optional" });
     const einheiten = s.einheiten.map((e) => {
-      const haken = h("input", { type: "checkbox", checked: true });
-      const hg = h("input", { inputmode: "decimal", value: centEingabe(e.hausgeld_cent) });
-      const rl = h("input", { inputmode: "decimal", value: centEingabe(e.ruecklage_cent) });
+      const haken = h("input", { type: "checkbox", checked: !e.bezahlt });
+      const restHg = Math.max(e.rest_hausgeld_cent, 0);
+      const restRl = Math.max(e.rest_ruecklage_cent, 0);
+      const hg = h("input", { inputmode: "decimal", value: centEingabe(restHg) });
+      const rl = h("input", { inputmode: "decimal", value: centEingabe(restRl) });
       const akzeptiert = h("input", { type: "checkbox" });
       const egrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
       const zeile = h("div", { class: "item" },
-        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${e.einheit} — Hausgeld ${e.hausgeld} €${e.bezahlt ? " (bezahlt)" : ""}`)),
-        h("div", { class: "s" }, `davon Rücklage (Erhaltungsrücklage) ${e.ruecklage} €`),
+        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${e.einheit} — Hausgeld ${e.hausgeld} €${e.bezahlt ? " (bezahlt)" : e.gezahlt_hausgeld_cent ? " (teilweise bezahlt)" : ""}`)),
+        h("div", { class: "s" }, e.gezahlt_hausgeld_cent
+          ? `gezahlt ${euro(e.gezahlt_hausgeld_cent)} von Soll ${e.hausgeld} € · davon Rücklage ${euro(e.gezahlt_ruecklage_cent)} von ${e.ruecklage} €`
+          : `davon Rücklage (Erhaltungsrücklage) ${e.ruecklage} €`),
         h("div", { class: "b" }, fld("Hausgeld €", hg), " ", fld("davon Rücklage €", rl), " ",
           h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", egrund)));
       return { e, haken, hg, rl, akzeptiert, egrund, zeile };

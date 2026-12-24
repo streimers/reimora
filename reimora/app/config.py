@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 SESSION_DAYS = 90            # gleitend (KONZEPT: Zugangsschutz, Sören 20.12.)
 LOGIN_MAX_FAILS = 5          # je IP und Minute
