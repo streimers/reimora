@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4 — Georgia raus: Seitentitel auf der System-Sans (A9/D-23, 24.12.2026)
+- **`.page-title` und `.login h1`** nutzen die System-Sans des body (`-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif`) statt Georgia — 700, 34 px, `letter-spacing:-.02em`, keine Webfont. Der Kommentar „Serif nur hier“ entfällt.
+- Service-Worker-Cache `reimora-shell-v21`; Backend, MCP und Berechnungen unverändert.
+
 ## 0.9.3 — UI-Abnahme 2, Block A: Fehler und kleine Bedienung (24.12.2026)
 - **Daten mobil erreichbar (U-19/A1, Blocker):** Tabbar-Punkt „Daten“ führt auf `#/daten` mit Bereichs-Übersicht (Mietverhältnisse, Objekte, Kontakte, Handwerker + Suche/Admin); Unterseiten wie gehabt, Tab „Daten“ bleibt auf Unterseiten aktiv. Desktop-Sidebar unverändert.
 - **FAB kontextbezogen (U-20/A2):** Dashboard/Buchungen/Auswertung → Buchung erfassen, Tickets → Ticket erfassen, Daten-Unterseiten → passendes Anlegen (`?neu=1`); auf Detailseiten und der Daten-Übersicht ist der FAB aus.

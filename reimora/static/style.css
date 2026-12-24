@@ -34,7 +34,7 @@ html[data-theme="dark"] body::before { opacity:.045; }
 main { flex:1; min-width:0; max-width:980px; padding:34px 42px 40px; }
 .pad { padding:16px; }
 .muted { color:var(--mut); }
-.page-title { margin:0; color:var(--ink); font:700 34px/1 Georgia,"Times New Roman",serif; letter-spacing:-.02em; }   /* Serif nur hier (A1) */
+.page-title { margin:0; color:var(--ink); font-size:34px; font-weight:700; line-height:1; letter-spacing:-.02em; }   /* A9: Serif entfällt, Familie kommt vom body */
 .titleRow { display:flex; align-items:center; min-height:42px; margin:0 0 20px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px; box-shadow:0 8px 24px var(--shadow-soft); }
 .card .l { font-size:12px; color:var(--mut); text-transform:uppercase; letter-spacing:.4px; }
@@ -81,7 +81,7 @@ dl.kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; backg
 dl.kv dt { color:var(--mut); font-size:13px; }
 dl.kv dd { margin:0; overflow-wrap:anywhere; }
 .login { max-width:360px; margin:18vh auto 0; padding:20px; background:var(--card); border:1px solid var(--line); border-radius:18px; box-shadow:0 16px 40px var(--shadow); }
-.login h1 { color:var(--ink); font:700 34px/1.1 Georgia,"Times New Roman",serif; }
+.login h1 { color:var(--ink); font-size:34px; font-weight:700; line-height:1.1; letter-spacing:-.02em; }   /* A9: Serif entfällt, Familie kommt vom body */
 .login h1.login-brand { display:flex; align-items:center; gap:14px; margin:-20px -20px 20px; padding:20px; background:var(--sidebar); border-radius:18px 18px 0 0; color:var(--logo-light); font:inherit; }
 .login-brand .login-mark { width:48px; height:52px; flex:0 0 48px; }
 .login-brand>span { display:flex; flex-direction:column; gap:5px; }
