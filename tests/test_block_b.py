@@ -561,3 +561,16 @@ def test_n2_buchungsdetail_zeigt_weg_zahlungsummen(c):
 def test_n2_ui_zeigt_weg_zeile_im_buchungsdetail():
     src = _lies("app.js")
     assert "if (z.weg)" in src and "gezahlt ${euro(z.weg.gezahlt_hausgeld_cent)} von Soll" in src
+
+
+def test_kein_doppeltes_eurozeichen():
+    """euro() hängt das € selbst an (p4.js) — kein zusätzliches „ €“ nach einem euro(...)-Aufruf."""
+    import re
+    import glob
+    from pathlib import Path
+    dateien = glob.glob(str(Path(__file__).resolve().parent.parent / "reimora" / "static" / "*.js"))
+    assert len(dateien) >= 8
+    for f in dateien:
+        src = Path(f).read_text(encoding="utf-8")
+        treffer = re.findall(r"euro\([^()]*\)\s*\}?\s*€", src)
+        assert not treffer, f"{Path(f).name}: doppeltes Eurozeichen ({treffer})"

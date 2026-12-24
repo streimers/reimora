@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.3 — Anzeige-Fix: doppeltes Eurozeichen in der Buchungsansicht (24.12.2026)
+- **Anzeige-Fehler:** `euro()` (p4.js) liefert das „ €“ selbst; `app.js` hängte in vier Vorlagen
+  noch eins an (B3-Positionen, „nicht zugeordnet: …“ und die WEG-Zeile „gezahlt X von Soll Y“) —
+  angezeigt wurden z. B. „299,00 € €“. Die vier überzähligen Zeichen sind entfernt; neuer
+  statischer Test verbietet „ €“ direkt nach einem `euro(...)`-Aufruf in allen JS-Dateien.
+- Service-Worker-Cache `reimora-shell-v25`; Backend, API, Migration, Daten und Golden-Zahlen
+  unverändert (`user_version` 11, MCP 79).
+
 ## 0.10.2 — Prüfung 0.10.1: bezahlte Einheit in der WEG-Zahlungsmaske, gezahlt-Zeile im Buchungsdetail (24.12.2026)
 - **N1 (Blocker, Geldfehler):** Die WEG-Zahlungsmaske sendet bereits voll bezahlte Einheiten nicht mehr mit (`haken:false` löste sonst „Haken weg“ aus: ohne Notiz 422 für die ganze Buchung, mit Notiz Soll still auf 0 trotz gezahlter Beträge). Backend lehnt „Haken weg“ auf Zeilen mit vorhandenen Zahlungen oder Soll 0 grundsätzlich ab (Storno macht die Zeile wieder offen).
 - **N2 (B5 nachgezogen):** Das Buchungsdetail einer WEG-Zahlungsbuchung zeigt „gezahlt X von Soll Y (davon Rücklage … von …)“ — `GET /api/zahlungen/{id}` liefert bei Verknüpfung ein `weg`-Objekt (Einheit, Periode, Soll- und gezahlt-Summen), die Ansicht nur dann die Zeile. Keine neue Route, kein neues Werkzeug.

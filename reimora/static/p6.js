@@ -1,5 +1,5 @@
 "use strict";
-// Reimora P6 (0.10.2, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
+// Reimora P6 (0.10.3, Block B) — Monatsvorgänge (Mieteingang, WEG-Zahlung) und der WEG-Eintrag.
 // Reine Anzeige/Eingabe; Buchungen, Zuordnungen und Wirkungen macht das Backend in einer Transaktion.
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const monatsName = (p) => MONATSNAMEN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
