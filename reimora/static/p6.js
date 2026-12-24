@@ -54,7 +54,7 @@ async function viewMieteingangMonat(mvId, periode) {
       const zeile = h("div", { class: "item" },
         h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${p.art} — Soll ${euro(p.soll_cent)}${p.manuell ? " (geändert)" : ""}`)),
         h("div", { class: "s" }, p.ist_cent ? `bereits zugeordnet: ${euro(p.ist_cent)} · Rest ${euro(p.rest_cent)}` : `fällig ${fmtD(p.faellig)}`),
-        h("div", { class: "b" }, fld("gezahlt €", gezahlt), " ",
+        h("div", { class: "b" }, fld("gezahlt € (gesamt)", gezahlt), " ",
           h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", pgrund)),
         h("div", { class: "b" }, fld("Soll €", sollFeld), " ", fld("", sollGrund), " ", sollSetzen));
       return { p, haken, gezahlt, akzeptiert, pgrund, zeile };
@@ -79,7 +79,7 @@ async function viewMieteingangMonat(mvId, periode) {
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen"),
         " ", h("a", { class: "btn sek", href: `#/mietverhaeltnis/${m.mietverhaeltnis_id}` }, "zum Mietverhältnis")), msg);
     box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"),
-      h("p", { class: "muted" }, `Haken weg = schuldet diese Position nicht (Soll wird mit Grund auf 0 gesetzt). „Differenz akzeptieren“ setzt das Soll auf den gezahlten Betrag.`),
+      h("p", { class: "muted" }, `Haken weg = schuldet diese Position nicht (Soll wird mit Grund auf 0 gesetzt; nur bei unberührten Zeilen). „gezahlt“ ist der insgesamt gezahlte Betrag des Monats — gebucht wird der Rest. „Differenz akzeptieren“ setzt das Soll auf den gezahlten Betrag.`),
       form);
   });
 }
@@ -169,8 +169,9 @@ async function viewWeg(id) {
       ejahr.parentElement.hidden = !(a === "Jahresabrechnung" || a === "Sonderumlage");
       ebetrag.parentElement.hidden = ejahr.parentElement.hidden;
       vwBlock.hidden = a !== "Verwalterwechsel"; planBlock.hidden = a !== "Wirtschaftsplan";
+      ab.required = a === "Wirtschaftsplan";                      // 0.10.4/N6: versteckt nicht blockieren
       enotiz.required = a === "Verwalterwechsel" || a === "Wirtschaftsplan"; };
-    art.addEventListener("change", zeigeEreign); zeigeEreignis();
+    art.addEventListener("change", zeigeEreignis); zeigeEreignis();   // 0.10.4/N5: Tippfehler zeigeEreign behoben
     // Einheit hinzufügen / ändern
     const ebez = h("input", { required: true, placeholder: "z. B. Wohnung Nr. 20" }), enr = h("input", { placeholder: "Nr. (optional)" });
     const etsd = h("input", { placeholder: "Tausendstel", inputmode: "numeric" }), ehg = h("input", { inputmode: "decimal", required: true, placeholder: "Hausgeld €" });

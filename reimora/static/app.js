@@ -415,7 +415,7 @@ async function viewBuchungen(oeffnen = false) {
     const offenePosten = offen.length + monate.length;   // Zähler mit Monatsvorgängen (B2/B5)
     const gemischt = [...monate.map((x) => ({ monat: x })), ...zStatus.map((x) => ({ zahlung: x }))];
     const filter = filterListe(gemischt, (x) => x.monat ? monatsvorgangZeile(x.monat) : buchungZeile(x.zahlung),
-      (x) => (x.monat ? [x.monat.titel, x.monat.unter] : [x.verwendung, x.empfaenger, x.kategorie, x.steuerart, x.betrag, x.rechnungsnr, x.notiz, x.datum_zahlung, buchungStatus(x)]).filter(Boolean).join(" "),
+      (x) => (x.monat ? [x.monat.titel, x.monat.unter] : [x.zahlung.verwendung, x.zahlung.empfaenger, x.zahlung.kategorie, x.zahlung.steuerart, x.zahlung.betrag, x.zahlung.rechnungsnr, x.zahlung.notiz, x.zahlung.datum_zahlung, buchungStatus(x.zahlung)]).filter(Boolean).join(" "),
       "Keine Buchungen.");
     const jahrSelect = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; go({ jahr: e.target.value }); } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j)));

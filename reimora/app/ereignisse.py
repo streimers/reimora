@@ -144,7 +144,11 @@ def anlegen(conn, body: dict, wer="App") -> dict:
         raise Fehler(f"{art} gehört ans Objekt oder an den WEG, nicht ans Mietverhältnis")
     if art in ("Verwalterwechsel", "Wirtschaftsplan", "Sonderumlage") and wid is None:
         raise Fehler(f"{art} gehört an den WEG-Eintrag (weg_id)")
-    if art in ARTEN_MV and (oid is not None or wid is not None):
+    if art == "Jahresabrechnung":
+        # 0.10.4/N3: Jahresabrechnung gibt es am Mietverhältnis UND am WEG (ARTEN_WEG), nicht am Objekt
+        if oid is not None:
+            raise Fehler("Jahresabrechnung gehört ans Mietverhältnis oder an den WEG")
+    elif art in ARTEN_MV and (oid is not None or wid is not None):
         raise Fehler(f"{art} gehört ans Mietverhältnis (mietverhaeltnis_id)")
     if art in ARTEN_WEG and art not in ARTEN_MV and art != "Jahresversammlung" and mid is not None:
         raise Fehler(f"{art} gehört an den WEG-Eintrag (weg_id)")
@@ -153,6 +157,8 @@ def anlegen(conn, body: dict, wer="App") -> dict:
     if body.get("anpassung") not in _LEER:
         if art != "Jahresabrechnung":
             raise Fehler("anpassung: nur bei Jahresabrechnung")
+        if mid is None:
+            raise Fehler("anpassung: nur bei Jahresabrechnung am Mietverhältnis (nicht am WEG)")
         anp = _anpassung_pruefen(conn, mid, body["anpassung"])
     # B4: Wirkungen vorbereiten (vor der Transaktion), ausführen innerhalb derselben Transaktion wie das Ereignis
     wirkung = None

@@ -259,13 +259,16 @@ async function viewMietverhaeltnis(id) {
         const offenPeriode = (p) => a.zeilen.some((z) => z.periode === p && z.status !== "bezahlt" && z.faellig <= lokalHeute());
         const vorgewahlt = perioden.find(offenPeriode) || perioden[0];
         const liste = h("div", { class: "liste" });
-        const zeige = (p) => liste.replaceChildren(...a.zeilen.filter((z) => z.periode === p).map(sollZeile));
+        const best = h("div");                       // 0.10.4/N7: Link folgt dem gewählten Monat
+        const zeige = (p) => {
+          liste.replaceChildren(...a.zeilen.filter((z) => z.periode === p).map(sollZeile));
+          best.replaceChildren(...(offenPeriode(p)
+            ? [h("p", {}, h("a", { class: "text-action", href: `#/mieteingang/${id}/${p}` }, `Mieteingang ${monatsName(p)} bestätigen`))] : []));
+        };
         const sel = h("select", { "aria-label": "Monat", onchange: (e) => zeige(e.target.value) },
           perioden.map((p) => h("option", { value: p, selected: p === vorgewahlt }, `${monatsName(p)}${offenPeriode(p) ? " (offen)" : ""}`)));
-        zeige(vorgewaelt);
-        return h("div", {}, offenPeriode(vorgewaelt)
-          ? h("p", {}, h("a", { class: "text-action", href: `#/mieteingang/${id}/${vorgewahlt}` }, `Mieteingang ${monatsName(vorgewahlt)} bestätigen`)) : null,
-          sel, liste);
+        zeige(vorgewahlt);
+        return h("div", {}, best, sel, liste);
       })(),
       (vdet.append(h("summary", {}, "Vertragsdaten ändern"), aform), vdet),
       h("details", { class: "aktion" }, h("summary", {}, "Mieterhöhung / Betragsänderung ab Monat"), pform),

@@ -675,11 +675,21 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
         if haken:
             if gezahlt < 0:
                 raise Fehler("gezahlt darf nicht negativ sein")
-            if gezahlt > soll - ist and not p.get("akzeptiert"):
-                raise Fehler(f"gezahlt übersteigt den offenen Rest der Soll-Zeile ({fmt_cent(soll - ist)} €)")
-        plan.append({"s": dict(s), "haken": haken, "gezahlt": gezahlt, "ist": ist,
+            if gezahlt < ist:
+                raise Fehler(f"gezahlt kleiner als bereits zugeordnet ({fmt_cent(ist)} €)")
+            if gezahlt > soll and not p.get("akzeptiert"):
+                raise Fehler(f"gezahlt übersteigt das Soll ({fmt_cent(soll)} €)")
+        else:
+            # 0.10.4/N1: Haken weg nur auf unberührten Zeilen (wie WEG, 0.10.2)
+            if ist > 0:
+                raise Fehler("Haken weg nicht möglich — für diese Position ist bereits gezahlt — erst stornieren")
+            if soll == 0:
+                raise Fehler("Haken weg nicht möglich — Soll ist bereits 0")
+        # 0.10.4/N2: „gezahlt“ ist der insgesamt gezahlte Betrag des Monats → gebucht wird die Differenz
+        neu_teil = (gezahlt - ist) if haken else 0
+        plan.append({"s": dict(s), "haken": haken, "gezahlt": gezahlt, "neu": neu_teil, "ist": ist,
                      "akzeptiert": bool(p.get("akzeptiert")), "grund": (p.get("grund") or "").strip() or None})
-    summe = sum(p["gezahlt"] for p in plan if p["haken"])
+    summe = sum(p["neu"] for p in plan if p["haken"])
     if summe <= 0:
         raise Fehler("Nichts zu buchen — alle Positionen ohne Haken oder 0")
     with tx(conn):
@@ -711,15 +721,9 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
         zid = z["id"]
         allokationen = []
         for p in plan:
-            if not p["haken"] or p["gezahlt"] <= 0:
+            if not p["haken"] or p["neu"] <= 0:
                 continue
-            rest = p["s"]["soll_cent"] - p["ist"]
-            if p["akzeptiert"]:
-                rest = p["gezahlt"] - p["ist"]
-            if rest <= 0:
-                continue
-            betrag = min(p["gezahlt"], rest)
-            allokationen.append({"sollstellung_id": p["s"]["id"], "betrag_cent": betrag})
+            allokationen.append({"sollstellung_id": p["s"]["id"], "betrag_cent": p["neu"]})
         if allokationen:
             zuordnen(conn, zid, allokationen, wer, grund, _intern=True)
     out = _zahlung_dict(zahlung_holen(conn, zid))

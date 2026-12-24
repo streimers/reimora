@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.4 — Fixes aus dem Diff-Review A-110 (24.12.2026)
+- **N1:** Mieteingang lehnt „Haken weg“ auf Zeilen mit Zahlungen oder Soll 0 ab (wie WEG 0.10.2);
+  unberührte Zeilen bleiben erlaubt.
+- **N2:** „gezahlt €“ ist der insgesamt gezahlte Betrag des Monats; gebucht wird die Differenz zu den
+  bereits zugeordneten Beträgen (Buchung = Zuordnung = `gezahlt − ist`), „gezahlt < ist“ und
+  „gezahlt > Soll ohne akzeptiert“ sind Fehler; Maske: „gezahlt € (gesamt)“ + Hinweis.
+- **N3:** Ereignis „Jahresabrechnung“ am WEG erlaubt (war in `ARTEN_WEG`, wurde aber abgewiesen);
+  am Objekt weiter abgelehnt; `anpassung` nur am Mietverhältnis.
+- **N4:** Buchungssuche in der Buchungsliste nutzt `x.zahlung.*` (Wrapper-Fehler seit 0.10.0 —
+  normale Buchungen wurden nicht gefunden, U-05).
+- **N5:** WEG-Detailseite: `zeigeEreignis` statt `zeigeEreign` (ReferenceError beim Rendern).
+- **N6:** WEG-Ereignis: `ab` ist nur bei „Wirtschaftsplan“ required (verstecktes Pflichtfeld blockierte
+  das Absenden).
+- **N7:** „Mieteingang bestätigen“-Link am Mietverhältnis folgt dem gewählten Monat.
+- Service-Worker-Cache `reimora-shell-v26`; `user_version` 11, MCP 79, Golden-Zahlen unverändert.
+
 ## 0.10.3 — Anzeige-Fix: doppeltes Eurozeichen in der Buchungsansicht (24.12.2026)
 - **Anzeige-Fehler:** `euro()` (p4.js) liefert das „ €“ selbst; `app.js` hängte in vier Vorlagen
   noch eins an (B3-Positionen, „nicht zugeordnet: …“ und die WEG-Zeile „gezahlt X von Soll Y“) —
