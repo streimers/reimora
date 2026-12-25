@@ -249,13 +249,14 @@ def wertelisten_lesen(conn=Depends(get_conn)):
 @api.post("/wertelisten")
 def werteliste_neu(body: dict = Body(...), conn=Depends(get_conn)):
     from . import wertelisten as wl
-    return wl.neu(conn, body.get("liste"), body.get("text"), body.get("gilt_fuer"))
+    # 0.13.0-Fix 4: steuerrelevant auch über die HTTP-Routen pflegbar (Admin-Checkbox sendet es)
+    return wl.neu(conn, body.get("liste"), body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"))
 
 
 @api.put("/wertelisten/{wid}")
 def werteliste_aendern(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
     from . import wertelisten as wl
-    return wl.umbenennen(conn, wid, body.get("text"), body.get("gilt_fuer"))
+    return wl.umbenennen(conn, wid, body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"))
 
 
 @api.delete("/wertelisten/{wid}")

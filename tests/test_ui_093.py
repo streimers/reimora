@@ -50,7 +50,7 @@ def test_a2_fab_kontextbezogen():
 def test_a3_vorlage_leeren():
     p2 = lies("p2.js")
     # 0.13.0: „Vorlage leeren“ leert alles — Kategorie zurück auf „– bitte wählen –“, Steuerart bleibt „Sofort“
-    assert 'vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; en2.value = ""; kat.value = ""; st.value = "Sofort";' in p2
+    assert 'vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; an.value = ""; kat.value = ""; st.value = "Sofort";' in p2
     assert "angefasst.clear(); vorlage.hidden = true;" in p2
     assert "> \"leeren\"" not in p2
     assert 'opts(AKAT, "", "– bitte wählen –")' in p2 and '"keine"], "Sofort")' in p2

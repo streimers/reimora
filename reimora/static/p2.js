@@ -103,9 +103,14 @@ async function viewTickets() {
     const q = hashQuery();    const alle = q.get("alle") === "1";
     let suchtext = q.get("q") || "";
     const neu = q.get("neu") === "1";
-    const kontaktFilter = new Set(filterWerte(q.get("kontakt"), []));   // 0.13.0: Kontakt-Mehrfachfilter inkl. „ohne Kontakt“
+    // 0.13.0-Fix 5: Kontakt-IDs + „ohne“ von Hand parsen — filterWerte() mit leerer Erlaubt-Liste
+    // würde jeden Wert (auch „ohne“) wegwerfen und der Filter würde nie greifen
+    const kontaktFilter = new Set((q.get("kontakt") || "").split(",").map((s) => s.trim()).filter(Boolean));
     const ohne = kontaktFilter.has("ohne");
-    const listeUrl = (text) => `/vorgaenge?${alle ? "" : "offen=true&"}${text ? "q=" + encodeURIComponent(text) + "&" : ""}${ohne ? "kontakt_id=0" : ""}`;
+    // 0.13.0-Fix 5: „ohne Kontakt“ nur serverseitig filtern, wenn es allein gewählt ist —
+    // bei Mischungen (Kontakte + ohne) lädt der Server alles und der Filter läuft clientseitig (istGefiltert)
+    const nurOhne = ohne && kontaktFilter.size === 1;
+    const listeUrl = (text) => `/vorgaenge?${alle ? "" : "offen=true&"}${text ? "q=" + encodeURIComponent(text) + "&" : ""}${nurOhne ? "kontakt_id=0" : ""}`;
     const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"), api(listeUrl(suchtext))]);
     // Mehrfachfilter (U-22/A8): Kategorie und Tag als Häkchen-Liste, UND zwischen den Filtern, ODER innerhalb
     const katSet = new Set(filterWerte(q.get("kategorie"), o.kategorien));
@@ -346,12 +351,13 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     };
     kat.addEventListener("change", katPruefen);
     const emp = h("input", { list: "emplist", autocomplete: "off" }), rnr = h("input"), vg = h("select", {}, opts(tickets.map((v) => [v.id, `${v.nummer} ${v.titel}`]), "", "– ohne Ticket –"));
+    const an = h("input", { placeholder: "optional" });   // 0.13.0-Fix 6: Notizfeld der Ausgabe (Vorlagen-Notiz landete vorher im Einnahme-Feld)
     const beleg = h("input", { type: "file", accept: "image/*,.pdf" });
     const vorlage = h("div", { class: "hinweis voll", hidden: true });
     const setze = (sel, wert) => { if (wert && [...sel.options].some((o) => o.value === wert)) sel.value = wert; };
     // Felder, die von Hand geändert wurden: werden von Vorlagen nicht ungefragt überschrieben (programmatische Änderungen lösen kein Ereignis aus)
     const angefasst = new Set();
-    for (const [name, el] of [["Verwendung", vw], ["Kategorie", kat], ["Steuerart", st], ["Empfänger", emp]]) { const merke = () => angefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
+    for (const [name, el] of [["Verwendung", vw], ["Kategorie", kat], ["Steuerart", st], ["Empfänger", emp], ["Notiz", an]]) { const merke = () => angefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
     const vorlagenSelect = h("select", { "aria-label": "Vorlage: bestehende Buchung wählen" }, opts(vs.verwendungen, "", "– keine Vorlage –"));
     const uebernehmen = (x, text, schonend = false) => {
       const frei = (name) => !schonend || !angefasst.has(name);
@@ -363,15 +369,15 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       // (nie Datum/bezahlt/Fälligkeit/Zahlungsdatum)
       if (x.betrag && frei("Betrag")) ab.value = x.betrag.replace("-", "");
       if (x.rechnungsnr && frei("Rechnungsnr.")) rnr.value = x.rechnungsnr;
-      if (x.notiz && frei("Notiz")) en2.value = x.notiz;
+      if (x.notiz && frei("Notiz")) an.value = x.notiz;   // 0.13.0-Fix 6: Notiz der Ausgabe
       if (frei("WEG-Topf")) wegTopf.checked = !!x.weg_topf;
       if (text) { vorlage.hidden = false; vorlage.replaceChildren(text, " ", h("button", { type: "button", class: "sek", onclick: () => {
         // 0.13.0: „Vorlage leeren“ leert alles — Kategorie zurück auf „– bitte wählen –“, Steuerart bleibt Default „Sofort“
-        vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; en2.value = ""; kat.value = ""; st.value = "Sofort";
+        vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; an.value = ""; kat.value = ""; st.value = "Sofort";
         wegTopf.checked = false; katPruefen(); angefasst.clear(); vorlage.hidden = true;
       } }, "Vorlage leeren")); }
     };
-    if (vs.letzte) letzteVorlage = vs.letzte;   // erst anwenden, wenn alle Felder existieren (en2 weiter unten)
+    if (vs.letzte) letzteVorlage = vs.letzte;   // erst anwenden, wenn alle Felder (inkl. Notiz) existieren
     // Vorlage wählen: belegt alle Details vor; bereits Getipptes nur nach Rückfrage überschreiben
     vorlagenSelect.addEventListener("change", async () => {
       const name = vorlagenSelect.value, x = vs.vorlagen[name];
@@ -385,7 +391,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       e.preventDefault();
       try {
         const body = { verwendung: vw.value, betrag: ab.value, datum_rechnung: dr.value, bezahlt: bez.value, datum_zahlung: dz.value, faellig: fa.value,
-          kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value };
+          kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value, notiz: an.value };
         if (wegTopf.checked && kat.value !== vorschussText) body.weg_topf = true;
         if (vg.value) body.vorgang_id = +vg.value;
         const z = await api("/ausgaben", { json: body });
@@ -396,7 +402,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       } catch (err) { meldung(ergebnis, err.message); }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
       fld("Kategorie", kat), fld("Steuerart", st, "steuer"), vorschussHinweis, verbrauchHinweis, wegZeile,
-      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
+      fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Notiz", an, "voll"), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
 
     // --- Einnahme (0.13.0): ohne Darlehensrückfluss/Miete im Formular; Vorschuss WEG wählbar (Rückzahlung, mindert Topf)

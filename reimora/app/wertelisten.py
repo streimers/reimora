@@ -125,8 +125,9 @@ def neu(conn, liste, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> di
     text = _text_pruefen(text)
     gilt = _gilt_pruefen(liste, gilt_fuer)
     st = _steuer_pruefen(liste, steuerrelevant)
-    if liste == "zahlung_kategorie" and st is None:
-        st = 1               # neue Buchungskategorien sind steuerrelevant, bis jemand das Flag ändert
+    if st is None:
+        st = 1   # Spalten-Default (NOT NULL); nur zahlung_kategorie kann 0 bekommen.
+        #          Ohne diesen Fallback schlägt der INSERT für alle anderen Listen fehl (0.13.0-Fix 3).
     with tx(conn):
         try:
             cur = conn.execute("INSERT INTO werteliste(liste,text,gilt_fuer,steuerrelevant) VALUES (?,?,?,?)",

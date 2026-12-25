@@ -103,6 +103,36 @@ NOTES-0.13.0.md (Konzeptbestätigung + Auflagen 1–6), KONZEPT.md (0.13.0-Absch
   steuerrelevant, Migration 014), test_0120/test_block_b/test_export/test_import_golden an die neue
   Realität angepasst (Golden-Fixture: Ausgaben 360.195,02 = 354.861,02 + 5.334,00).
 
+## Fix-Runde nach Review (Luna Pro + Koordination, AENDERUNGEN-FUER-GLM-0.13.0.md)
+
+Sechs belegte Fehler behoben (ein Commit auf `2454fdd`, kein Push). Nicht geändert: `kredit_100_cent`/
+Vorzeichen, `eigenkapital_cent`, Topf-Formel, Test-Golden (geprüft und verworfen).
+
+1. **„alle Jahre“ (hoch):** `jahr=alle` erzeugte `/zahlungen?jahr=alle` und `/auswertung/alle` → 422.
+   Jetzt lädt die Liste ohne `jahr`-Parameter, die drei Kacheln zeigen das Fokus-Jahr
+   (`jahrZahlen`), Labels/Links der Kacheln folgen dem Wertejahr.
+2. **Zeitrafilter von/bis (hoch):** `filterUrl` nahm `fVon`/`fBis` aus der Closure und überschrieb
+   neue Werte — Ändern/Leeren war unmöglich. Jetzt nimmt `filterUrl` die Werte aus den Parametern,
+   und `von`/`bis` gehen an die `/zahlungen`-API (filtert dort seit 0.13.0).
+3. **`wertelisten.neu` (hoch):** `steuerrelevant=NULL` gegen NOT NULL schlug für alle Listen außer
+   `zahlung_kategorie` fehl und wurde falsch als „gibt es schon“ gemeldet. Jetzt `st = 1` als
+   Spalten-Default vor dem INSERT (0 nur für Buchungskategorie).
+4. **HTTP-Routen (mittel):** POST/PUT `/api/wertelisten` reichen `steuerrelevant` durch (Admin-
+   Checkbox wirksam; MCP hatte es schon).
+5. **Ticket-Kontaktfilter (mittel):** `kontakt_id=0` nur noch serverseitig, wenn „ohne Kontakt“
+   allein gewählt ist; bei Mischungen läuft der Filter clientseitig. Zusätzlich neue Ursache
+   gefunden und behoben: `filterWerte(q, [])` warf auch „ohne“ selbst weg — der Kontaktfilter
+   griff nie. Jetzt werden IDs + „ohne“ direkt geparsed.
+6. **Vorlagen-Notiz (mittel):** Ausgabe-Formular hat ein eigenes Notizfeld (`an`), Vorlage und
+   „Vorlage leeren“ nutzen es; Body sendet `notiz`.
+
+Neu: `tests/test_0130_fixes.py` (6 Tests, Punkte 1–6). Browser-Verifikation gegen Kopie der Live-DB
+auf Port 9141: `jahr=alle` 59 Zeilen ohne Fehler, von/bis setzen/ändern/leeren über die Datumsfelder,
+Vorlage „davon Erhaltungsrücklage“ belegt das Ausgabe-Notizfeld, Kontaktfilter (nur ohne → leer,
+gemischt → Clientfilter), Sichten 1280/390 Tag/Nacht ohne Overflow (Screenshots unter
+`/config/.hermes/cache/scratch/reimora-fixcheck/shots/`). Suite: 404 grün, `node --check` ok,
+Golden unverändert.
+
 ## Offene Punkte / Wartungsfenster (nicht Teil dieses Baus)
 - Deploy: Add-on-Update auf Live-DB (läuft dann auf v14) im vereinbarten Wartungsfenster — Koordination.
 - Danach MCP: id 47/49 stornieren, Turnus neu buchen (279,92 € Hausgeld Sofort + 41,08 €

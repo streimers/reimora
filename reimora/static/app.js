@@ -498,14 +498,24 @@ async function viewBuchungen(oeffnen = false) {
     const richtung = q.get("richtung") || "";
     const nurZuBestaetigen = statusSet.has("zu_bestaetigen") && statusSet.size === 1;
     const fVon = q.get("von") || "", fBis = q.get("bis") || "";
+    // 0.13.0-Fix 2: von/bis aus den übergebenen Parametern nehmen — sonst überschreibt die Closure
+    // (fVon/fBis aus der alten URL) neue Werte und ein einmal gesetztes Datum lässt sich nicht leeren
     const filterUrl = (n, p = {}) => { if (katSet.size) n.set("kategorie", [...katSet].join(","));
       if (stSet.size) n.set("steuerart", [...stSet].join(","));
       if (statusSet.size) n.set("status", [...statusSet].join(","));
       if (wegTopf) n.set("weg_topf", "1"); if (topf) n.set("topf", "1");
-      if (fVon) n.set("von", fVon); if (fBis) n.set("bis", fBis);
+      const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;
+      if (v) n.set("von", v); if (b) n.set("bis", b);
       const r = "richtung" in p ? p.richtung : richtung; if (r) n.set("richtung", r); return n; };
     const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n, p); };
-    const [z, w] = await Promise.all([api(`/zahlungen?jahr=${jahr}`), api("/auswertung/" + jahr)]);
+    // 0.13.0-Fix 1: „alle Jahre“ ohne jahr-Parameter laden (die API kennt kein jahr=alle);
+    // die drei Kacheln zeigen das Fokus-Jahr (state.jahr), nicht „alle“
+    const jahrZahlen = jahr === "alle" ? String(state.jahr || u.jahr) : jahr;
+    const zq = new URLSearchParams();
+    if (jahr !== "alle") zq.set("jahr", jahr);
+    if (fVon) zq.set("von", fVon);                      // 0.13.0-Fix 2: Zeitraum an die API
+    if (fBis) zq.set("bis", fBis);
+    const [z, w] = await Promise.all([api("/zahlungen" + (zq.size ? "?" + zq : "")), api("/auswertung/" + jahrZahlen)]);
     const datum = (x) => x.datum_zahlung || x.datum_rechnung || "";
     z.sort((a, b) => datum(b).localeCompare(datum(a)) || b.id - a.id);
     const zStatus = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
@@ -536,10 +546,11 @@ async function viewBuchungen(oeffnen = false) {
       mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go),
       mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go),
       topfSelect, vonFeld, bisFeld);
+    // Kacheln zeigen das Jahr, aus dem die Werte kommen (bei „alle Jahre“ das Fokus-Jahr)
     const zahlen = zahlenReihe(
-      zahlenZelle("Beglichen", w.anzeige.bezahlt + " €", `${jahr} bezahlt`, "bezahlt", false, `#/buchungen?jahr=${jahr}&status=bezahlt`),
-      zahlenZelle("Unbezahlt", w.anzeige.offen + " €", "offene Posten", "open", w.offen_cent > 0, offenLink(jahr)),
-      zahlenZelle("Zu bestätigen", String(monate.length), monate.length === 1 ? "1 Monatsvorgang" : monate.length + " Monatsvorgänge", "", monate.length > 0, `#/buchungen?jahr=${jahr}&status=zu_bestaetigen`));
+      zahlenZelle("Beglichen", w.anzeige.bezahlt + " €", `${jahrZahlen} bezahlt`, "bezahlt", false, `#/buchungen?jahr=${jahrZahlen}&status=bezahlt`),
+      zahlenZelle("Unbezahlt", w.anzeige.offen + " €", "offene Posten", "open", w.offen_cent > 0, offenLink(jahrZahlen)),
+      zahlenZelle("Zu bestätigen", String(monate.length), monate.length === 1 ? "1 Monatsvorgang" : monate.length + " Monatsvorgänge", "", monate.length > 0, `#/buchungen?jahr=${jahrZahlen}&status=zu_bestaetigen`));
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams({ jahr }));
