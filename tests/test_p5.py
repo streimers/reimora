@@ -104,15 +104,13 @@ def test_ereignis_loeschen_grund_index_und_verknuepfungen(conn):
                                    "betrag_cent": 100, "verweis": "Abrechnungsordner", "zahlung_id": z,
                                    "anpassung": {"ab_monat": "2026-08", "nebenkosten_vz": "200"}})
     assert suche.suchen(conn, "Abrechnungsordner")
-    for grund in (None, "", "  "):
-        with pytest.raises(Fehler, match="Grund"):
-            ereignisse.loeschen(conn, e["id"], grund)
-    ereignisse.loeschen(conn, e["id"], "Irrtum")
+    r = ereignisse.loeschen(conn, e["id"], "  ")          # 0.13.1 (Q-4): Begründung optional
+    assert r["ok"]
     assert zaehle(conn, "ereignis") == 0
     assert not suche.suchen(conn, "Abrechnungsordner")
     assert zaehle(conn, "mietanpassung") == 1                         # Mietanpassung bleibt
     assert conn.execute("SELECT 1 FROM zahlung WHERE id=?", (z,)).fetchone()          # Buchung bleibt
-    assert conn.execute("SELECT grund FROM aenderung WHERE tabelle='ereignis' AND aktion='gelöscht'").fetchone()["grund"] == "Irrtum"
+    assert not conn.execute("SELECT grund FROM aenderung WHERE tabelle='ereignis' AND aktion='gelöscht'").fetchone()["grund"]   # 0.13.1 (Q-4): leer
     with pytest.raises(Fehler, match="nicht gefunden"):
         ereignisse.loeschen(conn, e["id"], "nochmal")
 
@@ -200,9 +198,7 @@ def test_zaehler_regeln(conn):
         zaehler.zaehler_aendern(conn, z["id"], {"objekt_id": 999})
     zaehler.stand_anlegen(conn, {"zaehler_id": z["id"], "mietverhaeltnis_id": mv["id"], "datum": "2026-01-01", "wert": 10})
     assert zaehler.zaehler_fuer_objekt(conn, o["id"])[0]["staende"] == 1
-    with pytest.raises(Fehler, match="Grund"):
-        zaehler.zaehler_loeschen(conn, z["id"], "")
-    r = zaehler.zaehler_loeschen(conn, z["id"], "nicht mehr da")
+    r = zaehler.zaehler_loeschen(conn, z["id"], "")        # 0.13.1 (Q-4): Begründung optional
     assert r["geloescht"]["zaehlerstand"] == 1 and zaehle(conn, "zaehler") == 0 and zaehle(conn, "zaehlerstand") == 0
 
 
@@ -242,8 +238,7 @@ def test_zaehlerstand_regeln_und_verbrauch(conn):
         zaehler.stand_aendern(conn, s1["id"], {"mietverhaeltnis_id": 999})
     r = zaehler.stand_aendern(conn, s1["id"], {"wert": 90, "notiz": "Sören", "grund": "Abgelesen"})
     assert r["wert"] == 90 and r["notiz"] == "Sören"
-    with pytest.raises(Fehler, match="Grund"):
-        zaehler.stand_loeschen(conn, s1["id"], None)
+    assert zaehler.stand_loeschen(conn, s1["id"], None)["ok"]   # 0.13.1 (Q-4): Begründung optional
     assert suche.suchen(conn, "Sören") == []                                             # Zählerstände nicht im FTS
 
 
@@ -273,9 +268,7 @@ def test_vertraege(conn):
     with pytest.raises(Fehler, match="lässt sich nicht ändern"):
         vertraege.aendern(conn, v["id"], {"objekt_id": 999})
     assert vertraege.fuer_objekt(conn, o["id"])[0]["id"] == v["id"]
-    with pytest.raises(Fehler, match="Grund"):
-        vertraege.loeschen(conn, v["id"], "")
-    vertraege.loeschen(conn, v["id"], "gekündigt")
+    assert vertraege.loeschen(conn, v["id"], "")["ok"]    # 0.13.1 (Q-4): Begründung optional
     assert zaehle(conn, "vertrag") == 0 and not [x for x in suche.suchen(conn, "Zurich") if x["typ"] == "vertrag"]
 
 
@@ -370,8 +363,7 @@ def test_api_routen(client):
     assert len(d["ereignisse"]) == 1 and d["zaehlerstaende"][0]["wert"] == 6 and d["tickets"] == []
     od = client.get(f"/api/objekte/{o['id']}").json()
     assert od["zaehler"][0]["id"] == z["id"] and od["vertraege"][0]["id"] == v["id"] and od["ereignisse"] == []
-    assert client.request("DELETE", f"/api/vertraege/{v['id']}", json={}).status_code in (400, 409, 422)
-    assert client.request("DELETE", f"/api/vertraege/{v['id']}", json={"grund": "weg"}).json()["ok"] is True
+    assert client.request("DELETE", f"/api/vertraege/{v['id']}", json={}).json()["ok"] is True   # 0.13.1 (Q-4): Begründung optional
     r = client.request("DELETE", f"/api/zaehler/{z['id']}", json={"grund": "weg"}).json()
     assert r["ok"] and r["geloescht"]["zaehlerstand"] == 1                     # Kaskade mit dem Stand
     assert client.request("DELETE", f"/api/ereignisse/{eid}", json={"grund": "weg"}).json()["ok"]
@@ -422,9 +414,8 @@ def test_mcp_neue_werkzeuge_und_fehlerfaelle(client, data_dir):
     od = call("objekt_detail", {"id": o["id"]})
     assert od["zaehler"][0]["id"] == z["id"] and od["vertraege"][0]["id"] == v["id"] and od["ereignisse"][0]["id"] == j["id"]
     assert "Pflichtfeld fehlt: grund" in fehler("vertrag_loeschen", {"id": v["id"]})
-    assert "Grund" in fehler("vertrag_loeschen", {"id": v["id"], "grund": " "})
-    assert call("suche", {"q": "Haftpflicht"})["daten"][0]["typ"] == "vertrag"
-    assert call("vertrag_loeschen", {"id": v["id"], "grund": "t"})["ok"]
+    assert call("vertrag_loeschen", {"id": v["id"], "grund": " "})["ok"]      # 0.13.1 (Q-4): leerer Grund erlaubt
+    assert call("suche", {"q": "Haftpflicht"})["daten"] == []                 # Vertrag gelöscht → raus aus der Suche
     assert call("zaehlerstand_loeschen", {"id": s1["id"], "grund": "t"})["ok"]
     assert call("zaehler_loeschen", {"id": z["id"], "grund": "t"})["geloescht"]["zaehlerstand"] == 1      # Kaskade
     assert call("ereignis_loeschen", {"id": j["id"], "grund": "t"})["ok"]
@@ -486,14 +477,14 @@ def test_migration_6_auf_stand_5_mit_daten(tmp_path):
     tabellen = ["zahlung", "vorgang", "eintrag", "kontakt", "objekt", "mietverhaeltnis", "sollstellung", "mietanpassung", "aenderung"]
     vor = {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen}
     assert c.execute("PRAGMA user_version").fetchone()[0] == 5
-    assert db.migrate(c) == 14 and db.migrate(c) == 14                  # idempotent
+    assert db.migrate(c) == 15 and db.migrate(c) == 15                  # idempotent
     assert {t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tabellen} == vor
     for t in ("ereignis", "zaehler", "zaehlerstand", "vertrag"):
         assert c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
     assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert not c.execute("SELECT 1 FROM suche WHERE typ='geist'").fetchone()                  # FTS neu aufgebaut
-    assert db.neueste_version() == 14 and db.NACH_MIGRATION[6] is db._nach_006
+    assert db.neueste_version() == 15 and db.NACH_MIGRATION[6] is db._nach_006
     with pytest.raises(sqlite3.IntegrityError):
         c.execute("INSERT INTO ereignis(art,datum) VALUES ('Einzug','2026-01-01')")
     with pytest.raises(sqlite3.IntegrityError):

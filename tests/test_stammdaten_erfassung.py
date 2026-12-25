@@ -70,8 +70,7 @@ def test_personen_verwalten(c):
     assert c.post(f"/api/mietverhaeltnisse/{mid}/personen", json={"rolle": "Mieter", "kontakt_id": k2}).status_code == 422
     r = c.post(f"/api/mietverhaeltnisse/{mid}/personen", json={"name": "Bello", "verhaeltnis": "Hund"}).json()
     pid = [p for p in r["personen"] if p["name"] == "Bello"][0]["id"]
-    assert c.delete(f"/api/mietverhaeltnisse/{mid}/personen/{pid}").status_code == 422        # Grund fehlt
-    assert c.delete(f"/api/mietverhaeltnisse/{mid}/personen/{pid}?grund=ausgezogen").status_code == 200
+    assert c.delete(f"/api/mietverhaeltnisse/{mid}/personen/{pid}").status_code == 200        # 0.13.1 (Q-4): Begründung optional
     ids = [p["id"] for p in c.get(f"/api/mietverhaeltnisse/{mid}").json()["personen"] if p["rolle"] == "Mieter"]
     assert c.delete(f"/api/mietverhaeltnisse/{mid}/personen/{ids[0]}?grund=x").status_code == 200
     assert c.delete(f"/api/mietverhaeltnisse/{mid}/personen/{ids[1]}?grund=x").status_code == 422   # letzter Mieter
@@ -107,11 +106,11 @@ def test_soll_zeile_per_betrag_und_prozent(c):
     zl = c.get(f"/api/mietverhaeltnisse/{mid}/abgleich?stand=2026-12-10").json()["zeilen"]
     miete = [z for z in zl if z["periode"] == "2026-12" and z["art"] == "Miete"][0]
     assert miete["soll_cent"] == 120000
-    assert c.put(f"/api/sollstellungen/{miete['id']}", json={"prozent": -10}).status_code == 422        # Grund fehlt
+    assert c.put(f"/api/sollstellungen/{miete['id']}", json={"prozent": -10}).status_code == 200   # 0.13.1 (Q-4): ohne Grund
     assert c.put(f"/api/sollstellungen/{miete['id']}", json={"grund": "x"}).status_code == 422           # nichts angegeben
     assert c.put(f"/api/sollstellungen/{miete['id']}", json={"grund": "x", "betrag": "1", "prozent": 1}).status_code == 422
     r = c.put(f"/api/sollstellungen/{miete['id']}", json={"prozent": "-12,5", "grund": "Mietminderung Heizung"}).json()
-    assert r["soll_cent"] == 105000 and r["manuell"] == 1
+    assert r["soll_cent"] == 94500 and r["manuell"] == 1   # -12,5 % auf 108000 (nach -10 % ohne Grund)
     r = c.put(f"/api/sollstellungen/{miete['id']}", json={"betrag": "999,99", "grund": "Vergleich"}).json()
     assert r["soll_cent"] == 99999
     # Nachziehen/Mieterhöhung überschreibt die Handänderung nicht
@@ -124,7 +123,7 @@ def test_soll_zeile_per_betrag_und_prozent(c):
     conn = db.connect()
     v = conn.execute("SELECT grund, vorher_json FROM aenderung WHERE tabelle='sollstellung' AND datensatz_id=? ORDER BY id",
                      (miete["id"],)).fetchall()
-    assert [x["grund"] for x in v] == ["Mietminderung Heizung", "Vergleich"] and "120000" in v[0]["vorher_json"]
+    assert not v[0]["grund"] and [x["grund"] for x in v[1:]] == ["Mietminderung Heizung", "Vergleich"] and "108000" in v[1]["vorher_json"]
     conn.close()
 
 

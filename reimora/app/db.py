@@ -329,6 +329,14 @@ def log_aenderung(conn, tabelle, datensatz_id, wer, aktion, grund=None, vorher=N
         (tabelle, datensatz_id, wer, aktion, grund,
          json.dumps(vorher, ensure_ascii=False, default=str) if vorher is not None else None),
     )
+    # 0.13.1 (L-46/U-28): Verlaufs-Begründungen in die Volltextsuche (Treffer → Datensatz-Detail).
+    # Aenderung-Zeilen sind append-only; rebuild() legt denselben Bestand neu an.
+    if grund:
+        try:
+            conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('aenderung',?,?,?)",
+                         (f"{tabelle}:{datensatz_id}", aktion, str(grund)))
+        except Exception:                                     # noqa: BLE001 — Index darf nie die Buchung brechen
+            pass
 
 
 def get_setting(conn, key, default=None):

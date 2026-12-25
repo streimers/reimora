@@ -85,6 +85,23 @@ def reindex_vertrag(conn, vid):
     conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('vertrag',?,?,?)", (str(vid), v["bezeichnung"], text))
 
 
+def reindex_sollstellung(conn, sid):
+    """0.13.1 (L-46/U-28): Soll-Zeilen durchsuchbar (Art · Periode); Treffer verlinkt auf das
+    Mietverhältnis (Soll/Ist-Block). ausgeblendete Zeilen bleiben unsichtbar."""
+    _del(conn, "sollstellung", sid)
+    s = conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone()
+    if not s or s["ausgeblendet"]:
+        return
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('sollstellung',?,?,?)",
+                 (str(sid), f"Soll {s['periode']} {s['art']}", f"{s['art']} {s['periode']}"))
+
+
+def reindex_soll_mv(conn, mid):
+    """Alle Soll-Zeilen eines Mietverhältnisses neu indexieren (nach Erzeugen/Ändern)."""
+    for r in conn.execute("SELECT id FROM sollstellung WHERE mietverhaeltnis_id=?", (mid,)).fetchall():
+        reindex_sollstellung(conn, r["id"])
+
+
 def reindex_weg(conn, wid):
     """WEG: Titel = Bezeichnung; Text = Anschrift, Bankverbindung, Einheiten, Notiz (B4)."""
     _del(conn, "weg", wid)
@@ -130,6 +147,14 @@ def rebuild(conn):
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tab,)).fetchone():   # Migration 5 läuft vor 6, weg ab 10
             for r in conn.execute(f"SELECT id FROM {tab}").fetchall():
                 fn(conn, r["id"])
+    # 0.13.1 (L-46/U-28): Soll-Zeilen und Verlaufs-Begründungen gehören in den Index
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sollstellung'").fetchone():
+        for r in conn.execute("SELECT id FROM sollstellung WHERE ausgeblendet=0").fetchall():
+            reindex_sollstellung(conn, r["id"])
+    for r in conn.execute("SELECT tabelle, datensatz_id, aktion, grund FROM aenderung "
+                          "WHERE grund IS NOT NULL AND TRIM(grund)<>''").fetchall():
+        conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('aenderung',?,?,?)",
+                     (f"{r['tabelle']}:{r['datensatz_id']}", r["aktion"], r["grund"]))
 
 
 def sicherstellen(conn) -> bool:
@@ -169,10 +194,37 @@ def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bo
         (*par, -1 if limit is None else limit, offset)).fetchall()
     out = []
     for r in rows:
-        d = {"typ": r["typ"], "id": int(r["ref"]), "titel": r["titel"], "auszug": r["auszug"]}
+        d = {"typ": r["typ"], "id": int(r["ref"]) if r["ref"].isdigit() else None,
+             "titel": r["titel"], "auszug": r["auszug"]}
         if r["typ"] == "eintrag":      # Treffer im Verlauf → Link auf den Vorgang
             e = conn.execute("SELECT vorgang_id FROM eintrag WHERE id=?", (d["id"],)).fetchone()
             d["vorgang_id"] = e["vorgang_id"] if e else None
+        elif r["typ"] == "sollstellung":   # 0.13.1 (L-46): Link auf das Mietverhältnis (Soll/Ist)
+            e = conn.execute("SELECT mietverhaeltnis_id FROM sollstellung WHERE id=?", (d["id"],)).fetchone()
+            d["mietverhaeltnis_id"] = e["mietverhaeltnis_id"] if e else None
+        elif r["typ"] == "aenderung":      # 0.13.1 (L-46): ref = "tabelle:id" → Linkziel je Tabelle
+            tab, _, rid = r["ref"].partition(":")
+            d["tabelle"] = tab
+            if rid.isdigit():
+                rid = int(rid)
+                if tab == "zahlung":
+                    d["zahlung_id"] = rid
+                elif tab == "vorgang":
+                    d["vorgang_id"] = rid
+                elif tab == "mietverhaeltnis":
+                    d["mietverhaeltnis_id"] = rid
+                elif tab == "eintrag":
+                    e = conn.execute("SELECT vorgang_id FROM eintrag WHERE id=?", (rid,)).fetchone()
+                    d["vorgang_id"] = e["vorgang_id"] if e else None
+                elif tab == "sollstellung":
+                    e = conn.execute("SELECT mietverhaeltnis_id FROM sollstellung WHERE id=?", (rid,)).fetchone()
+                    d["mietverhaeltnis_id"] = e["mietverhaeltnis_id"] if e else None
+                elif tab == "kontakt":
+                    d["kontakt_id"] = rid
+                elif tab == "objekt":
+                    d["objekt_id"] = rid
+                elif tab == "weg":
+                    d["weg_id"] = rid
         elif r["typ"] == "ereignis":      # Linkziel: Mietverhältnis-, Objekt- bzw. WEG-Detail (#ereignis-<id>)
             e = conn.execute("SELECT mietverhaeltnis_id, objekt_id, weg_id FROM ereignis WHERE id=?", (d["id"],)).fetchone()
             d["mietverhaeltnis_id"], d["objekt_id"], d["weg_id"] = (

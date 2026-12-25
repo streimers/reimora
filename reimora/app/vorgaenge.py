@@ -17,7 +17,8 @@ VORGANG_SEL = ("SELECT v.*, k.name AS kontakt, wk.text AS kategorie FROM vorgang
 EINTRAG_SEL = ("SELECT e.*, wa.text AS art FROM eintrag e "
                "LEFT JOIN werteliste wa ON wa.id=e.art_id")
 BALD_TAGE = 7
-AENDERBAR = ("titel", "kategorie", "status", "frist", "fristhinweis", "kontakt_id", "objekt_id", "beschreibung")
+AENDERBAR = ("titel", "kategorie", "status", "frist", "fristhinweis", "kontakt_id", "objekt_id", "beschreibung",
+             "richtung")   # 0.13.1 (Q-9/L-47): Ticket-Richtung ein|aus (NULL erlaubt)
 
 
 def _jetzt() -> str:
@@ -62,6 +63,11 @@ def _pruefen(conn, felder: dict) -> dict:
                 out[f] = int(out[f])
                 if not conn.execute(f"SELECT 1 FROM {tab} WHERE id=?", (out[f],)).fetchone():
                     raise Fehler(f"{f}: {tab} nicht gefunden")
+    if "richtung" in out:      # 0.13.1 (Q-9): ein|aus oder NULL (leer löscht die Richtung)
+        v = out["richtung"] or None
+        if v and v not in RICHTUNGEN:
+            raise Fehler(f"richtung: {RICHTUNGEN}")
+        out["richtung"] = v
     return out
 
 
@@ -86,7 +92,7 @@ def holen(conn, vid):
 
 def _anlegen_pruefen(conn, d: dict):
     f = _pruefen(conn, {k: d.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "kontakt_id",
-                                                "objekt_id", "beschreibung") if k in d})
+                                                "objekt_id", "beschreibung", "richtung") if k in d})
     if "titel" not in f:
         raise Fehler("titel fehlt")
     status = d.get("status") or "neu"
@@ -291,10 +297,10 @@ def detail(conn, vid, heute: date | None = None) -> dict:
         raise Fehler("Ticket nicht gefunden")
     d = _zeile(conn, r, heute)
     d["eintraege"] = [eintrag_holen(conn, e["id"]) for e in conn.execute(
-        "SELECT id FROM eintrag WHERE vorgang_id=? ORDER BY datum, zeit, id", (vid,))]
+        "SELECT id FROM eintrag WHERE vorgang_id=? ORDER BY datum DESC, zeit DESC, id DESC", (vid,))]   # L-08: neueste oben
     d["verlauf"] = [dict(a) for a in conn.execute(
         "SELECT zeit, wer, aktion, grund, vorher_json FROM aenderung WHERE tabelle='vorgang' AND datensatz_id=? "
-        "ORDER BY id", (vid,))]
+        "ORDER BY id DESC", (vid,))]
     d["dokumente"] = [dict(x) for x in conn.execute(
         "SELECT id, titel, dateiname, mime FROM dokument WHERE zuordnung_typ='vorgang' AND zuordnung_id=? "
         "AND ausgeblendet=0 ORDER BY id", (vid,))]

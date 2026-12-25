@@ -33,7 +33,7 @@ def test_titel_auf_system_sans():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.13.0"
-    assert 'reimora-shell-v30' in lies("sw.js")
+    assert config.VERSION == "0.13.1"
+    assert 'reimora-shell-v32' in lies("sw.js")
     changelog = (STATIC.parent / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## 0.13.0" in changelog
+    assert "## 0.13.1" in changelog

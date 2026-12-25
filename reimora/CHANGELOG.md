@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.13.1 — Korrekturrunde: Lücken aus dem 0.13.0-Audit (25.12.2026)
+
+- **Backend:** Verläufe neueste zuerst (L-08); Begründung überall optional — Storno, als bezahlt markieren,
+  Person entfernen, Soll ändern, Löschen, Wertelisten (Q-4; MCP-Schemata verlangen sie weiter); Betrag im
+  Bearbeiten über Feld `betrag` (Q-11: Euro-Text, Vorzeichen aus der Richtung; `betrag_cent` als Eingabe
+  gesperrt; Storno-Paare und Vorgangsbuchungen ausgenommen); Häkchen „mindert WEG-Topf" verboten bei
+  Ausgaben der Kategorie Erhaltungsrücklage (L-75 — würde doppelt zählen); Suche indexiert Soll-Zeilen
+  (Link aufs Mietverhältnis) und Begründungen aus Verläufen (L-46/U-28); `/uebersicht` liefert
+  `alle={bezahlt_cent, offen_cent}` über alle Jahre (Q-1); neue Auswertungs-API `einnahmen_alle_aufschl`
+  mit festen Schlüsseln kueche/stellplatz/nebenkosten/miete/sonstiges auf Buchungsjahr-Basis (Q-6);
+  AfA-Basis/„davon bezahlt" raus aus Auswertung, API und Export — stattdessen WEG-Topf-Zeilen
+  (Bestand / Topf-Zufluss (Rücklage + Vorschuss) / Topf-Minderung (Häkchen), Q-7); Wertelisten-Änderungen
+  (neu/umbenennen/löschen) mit Begründung im Verlauf, `/verlauf` kennt `werteliste` und `sollstellung`
+  (L-12/L-46); MCP: `zahlungen`-Werkzeug mit Filtern richtung/bezahlt/topf/von/bis (L-81), `vorgang_neu`
+  mit Richtung `ein|aus` (Q-9).
+- **Frontend:** Dashboard zeigt Gesamtsicht über alle Jahre — Kacheln „Beglichen"/„Unbezahlt" aus
+  `/uebersicht.alle`, Links ohne Jahr-Parameter (Q-1); untere Karte nur aktuelles Jahr mit
+  Einnahmen · Ausgaben · Saldo, keine Grafik (Q-2); Todo-Sortierung nach Fälligkeit/Periode (L-25);
+  „alle anzeigen →" kontextabhängig (L-26). Buchungsliste: Kacheln folgen Jahr/Kategorie/Steuerart/
+  Richtung/WEG-Topf/Zeitraum, Status ist die Kachelachse (L-30); Monatsvorgänge bleiben bei allen
+  Filtern außer Status sichtbar (L-29); von/bis starten leer, Zeitraum verdrängt den Jahr-Filter (Q-12/
+  L-88) mit sichtbarer Beschriftung; kurze Filter-Labels (L-87), Rohwerte im Dropdown übersetzt (L-86);
+  Statusbegriffe Beglichen/Unbezahlt/Zu bestätigen/Storniert auch in Soll/Ist und WEG (Q-5/L-01).
+  Tickets: Status-Mehrfachfeld (L-49), Kontakt-Filter alle/mit/ohne (L-50), Filterleiste über der
+  „Suche" (L-48), Placeholder „Filtern …" (L-55), Shortcut „als erledigt markieren" (L-52), Richtung
+  im Anlegen und Bearbeiten (Q-9/L-47), Abbrechen verwirft (L-54), Anhänge im Eintrag-Bearbeiten (L-53).
+  Detailseiten: Stornieren/Löschen/Ticket löschen/WEG löschen/Objekt/Kontakt/MV löschen oben rechts in
+  der Titelzeile (L-10); „Historie" einheitlich klappbar statt „Verlauf" (L-09); Info-Karten bei Objekt,
+  Kontakt und WEG (L-11/L-69); WEG-Stammdaten (Bezeichnung/Anschrift/Beginn) bearbeitbar (L-70);
+  AfA-Reihe als Tabelle Jahr · AfA Wohnung · AfA Küche · Restwert · Hinweis (Q-8/L-66); „Fällig am"
+  in der Zeile änderbar (L-67); Rückstand nur bei Warnung (L-72); „Mieteingang bestätigen" unter der
+  Monatswahl (L-71); Daten-Unterseiten mit eigenen Unterzeilen (L-02); Zähler Singular/Plural und
+  rechts in der Kopfzeile (L-03/L-04). Einnahme-Formular: „von (wer gezahlt hat)" nach empfaenger
+  statt quelle, Beleg- und Ticket-Feld, eigene Vorlagen und Vorbelegung aus der letzten Einnahme
+  (L-06/Q-3/L-58/L-62); Ausgabe-Vorlagen gefiltert auf Ausgaben, `katPruefen()` nach jeder Übernahme,
+  „Vorlage leeren" setzt den Select zurück, angefasst zählt Betrag/Rechnungsnr./WEG-Topf (L-59);
+  Vorschuss-WEG-Hinweis auf 0.13.0-Optik (L-60); Hinweis „nicht steuerrelevant" auch im Mieteingang
+  (L-61). Datei-Auswahl sammelt mehrere Auswahlen statt zu ersetzen (L-07); Monatsvorgang-Zeile im
+  Buchungszeilen-Layout mit Betragsspalte und sichtbarem „Bestätigen" (L-33); Abbrechen in
+  WEG-/Mieteingang-Bestätigung und Admin-Hinzufügen (L-14); „… erfassen" einheitlich (L-13); keine
+  h2-Dopplung bei Mieteingang/WEG-Zahlung (L-68); Steuer-Block zeigt genau die fünf Werte (L-42);
+  Einnahmen-Aufschlüsselung unter „Im Jahr" (Q-6/L-37); Theme-Label zeigt das Ziel-Theme (L-20),
+  Marke „Reimora." mit Gold-Punkt und Submarke „Meine Immobilien" (L-17/L-18/L-19), Hauptlink „Daten"
+  auf die Übersicht (L-21); SW-Cache `reimora-shell-v32`.
+
 ## 0.13.0 — UI- & Funktions-Challenge: kostenwirksam entfällt, ein WEG-Topf, Steuerrelevanz an der Kategorie, Querschnitts-UI (25.12.2026)
 - **Migration 014 (`user_version` 14):** Spalte `kostenwirksam` entfernt (Tabellen-Neubau `zahlung`,
   `db._nach_014`, Fremdschlüsselprüfung danach) — Kosten = `richtung='Ausgabe'`, Einnahmen =

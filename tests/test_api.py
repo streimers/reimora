@@ -28,7 +28,7 @@ PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 def test_health_ohne_login_nur_status(client):
     r = client.get("/api/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.13.0"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "version": "0.13.1"}
 
 
 def test_api_braucht_login(client):
@@ -117,7 +117,7 @@ def test_buchung_ausblenden_storno_ueber_api(login):
     assert login.get("/api/auswertung/2026").json()["sofort_cent"] == 0
     assert login.get("/api/zahlungen/99999").status_code == 404
     d = login.get(f"/api/zahlungen/{b['id']}").json()
-    assert [v["aktion"] for v in d["verlauf"]] == ["angelegt", "ausgeblendet"]
+    assert [v["aktion"] for v in d["verlauf"]] == ["ausgeblendet", "angelegt"]   # 0.13.1 (L-08): neueste zuerst
 
 
 def test_suche_api(login):

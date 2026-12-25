@@ -11,7 +11,7 @@ def test_migration_002_von_p1_db(data_dir):
     """P1-Stand (user_version 1) mit Daten → Migration vorwärts ohne Datenverlust."""
     c = db.connect()
     sql = db._migrations()
-    assert [n for n, _ in sql] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    assert [n for n, _ in sql] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     # nur v1 anwenden, Daten anlegen, dann v2
     c.execute("BEGIN IMMEDIATE")
     for stmt in db._split(sql[0][1]):
@@ -23,12 +23,12 @@ def test_migration_002_von_p1_db(data_dir):
     c.execute("INSERT INTO mietverhaeltnis(objekt_id,mieter_kontakt_id,beginn) VALUES (1,1,'2026-01-01')")
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,bezahlt) VALUES (2026,'x',1000,'Ausgabe','ja')")
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,bezahlt) VALUES (2026,'y',1000,'Ausgabe','nein')")
-    assert db.migrate(c) == 14
+    assert db.migrate(c) == 15
     p = c.execute("SELECT * FROM mietverhaeltnis_person").fetchall()
     assert len(p) == 1 and p[0]["rolle"] == "Mieter" and p[0]["name"] == "Max Mustermann" and p[0]["kontakt_id"] == 1
     assert [r["steuerjahr"] for r in c.execute("SELECT steuerjahr FROM zahlung ORDER BY id")] == [2026, None]
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert db.migrate(c) == 14        # idempotent
+    assert db.migrate(c) == 15        # idempotent
     c.close()
 
 
@@ -64,8 +64,8 @@ def test_status_nur_per_hand_mit_verlauf(conn):
     d = v.aendern(conn, a["id"], {"status": "in Arbeit"}, grund="angefangen", heute=H)
     assert d["status"] == "in Arbeit"
     d = v.aendern(conn, a["id"], {"status": "erledigt"}, heute=H)
-    assert [x["aktion"] for x in d["verlauf"]] == ["angelegt", "Status geändert", "Status geändert"]
-    assert "in Arbeit" in d["verlauf"][2]["vorher_json"]
+    assert [x["aktion"] for x in d["verlauf"]] == ["Status geändert", "Status geändert", "angelegt"]   # 0.13.1 (L-08): neueste zuerst
+    assert "in Arbeit" in d["verlauf"][0]["vorher_json"]   # 0.13.1 (L-08): neueste zuerst
     # Einträge ändern den Status nie
     b = v.anlegen(conn, {"titel": "U"}, heute=H)
     v.eintrag_anlegen(conn, b["id"], {"art": "E-Mail", "richtung": "ein", "text": "Antwort da"}, heute=H)
@@ -84,7 +84,7 @@ def test_eintraege_verlauf_und_validierung(conn):
     e2 = v.eintrag_anlegen(conn, a["id"], {"text": "Notiz heute"}, heute=H)
     assert e2["art"] == "Notiz" and e2["datum"] == "2026-12-21"
     d = v.detail(conn, a["id"], H)
-    assert [x["id"] for x in d["eintraege"]] == [e["id"], e2["id"]]     # nach Datum
+    assert [x["id"] for x in d["eintraege"]] == [e2["id"], e["id"]]   # 0.13.1 (L-08): neueste oben
     for bad in ({"text": ""}, {"art": "Fax", "text": "x"}, {"richtung": "quer", "text": "x"}, {"text": "x", "datum": "gestern"}):
         with pytest.raises(core.Fehler):
             v.eintrag_anlegen(conn, a["id"], bad, heute=H)
@@ -158,4 +158,4 @@ def test_aenderung_fuer_vorgang_und_eintrag(conn):
     assert [(r["tabelle"], r["aktion"]) for r in rows] == [("vorgang", "angelegt"), ("eintrag", "angelegt"), ("vorgang", "geändert"), ("eintrag", "geändert")]
     assert rows[2]["grund"] == "Umbenannt" and all(r["wer"] == "App" for r in rows)
     d = v.detail(conn, a["id"], H)
-    assert "T" in d["verlauf"][1]["vorher_json"] and "frist" in d["verlauf"][1]["vorher_json"]
+    assert "T" in d["verlauf"][0]["vorher_json"] and "frist" in d["verlauf"][0]["vorher_json"]   # 0.13.1 (L-08): neueste zuerst

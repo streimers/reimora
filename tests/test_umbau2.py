@@ -206,8 +206,7 @@ def test_ticket_ohne_titel_mit_datei_speichert_keine_datei(client, data_dir):
 def test_anhang_am_eintrag_loeschen_mit_grund(client, data_dir):
     t = client.post("/api/vorgaenge", data={"titel": "Foto"}, files=[("datei", ("a.jpg", io.BytesIO(JPG), "image/jpeg"))]).json()
     aid = t["eintraege"][0]["anhaenge"][0]["id"]
-    assert client.request("DELETE", f"/api/anhaenge/{aid}", json={"grund": ""}).status_code == 422
-    assert client.request("DELETE", f"/api/anhaenge/{aid}", json={"grund": "aus UI"}).json()["datei_entfernt"] is True
+    assert client.request("DELETE", f"/api/anhaenge/{aid}", json={"grund": ""}).json()["datei_entfernt"] is True   # 0.13.1 (Q-4): leerer Grund erlaubt
     d = client.get(f"/api/vorgaenge/{t['id']}").json()
     assert d["eintraege"][0]["anhaenge"] == [] and list(config.anhaenge_dir().glob("*.jpg")) == []
 
@@ -299,9 +298,8 @@ def test_mcp_buchungen_tickets_anhang(mcp, client):
     t2 = client.post("/api/vorgaenge", data={"titel": "Mit Foto"}, files=[("datei", ("a.jpg", io.BytesIO(JPG), "image/jpeg"))]).json()
     aid = t2["eintraege"][0]["anhaenge"][0]["id"]
     client.cookies.clear()
-    mcp_call(mcp, "anhang_loeschen", {"id": aid}, fehler=True)                      # Grund fehlt (Pflichtfeld)
-    mcp_call(mcp, "anhang_loeschen", {"id": aid, "grund": ""}, fehler=True)         # leerer Grund
-    assert mcp_call(mcp, "anhang_loeschen", {"id": aid, "grund": "falsches Foto"})["datei_entfernt"] is True
+    mcp_call(mcp, "anhang_loeschen", {"id": aid}, fehler=True)                      # Grund fehlt (Pflichtfeld im MCP-Schema)
+    assert mcp_call(mcp, "anhang_loeschen", {"id": aid, "grund": ""})["datei_entfernt"] is True   # 0.13.1 (Q-4): leerer Grund erlaubt
     c = db.connect()
     try:
         assert c.execute("SELECT wer FROM aenderung WHERE aktion='gelöscht' AND tabelle='dokument'").fetchone()[0] == "mcp"

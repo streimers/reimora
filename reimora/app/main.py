@@ -249,20 +249,23 @@ def wertelisten_lesen(conn=Depends(get_conn)):
 @api.post("/wertelisten")
 def werteliste_neu(body: dict = Body(...), conn=Depends(get_conn)):
     from . import wertelisten as wl
-    # 0.13.0-Fix 4: steuerrelevant auch über die HTTP-Routen pflegbar (Admin-Checkbox sendet es)
-    return wl.neu(conn, body.get("liste"), body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"))
+    # 0.13.0-Fix 4: steuerrelevant auch über die HTTP-Routen pflegbar (Admin-Checkbox sendet es);
+    # 0.13.1 (L-12): optionale Begründung landet im Verlauf
+    return wl.neu(conn, body.get("liste"), body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"),
+                  grund=body.get("grund"))
 
 
 @api.put("/wertelisten/{wid}")
 def werteliste_aendern(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
     from . import wertelisten as wl
-    return wl.umbenennen(conn, wid, body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"))
+    return wl.umbenennen(conn, wid, body.get("text"), body.get("gilt_fuer"), body.get("steuerrelevant"),
+                         grund=body.get("grund"))
 
 
 @api.delete("/wertelisten/{wid}")
 def werteliste_loeschen(wid: int, body: dict = Body(...), conn=Depends(get_conn)):
     from . import wertelisten as wl
-    return wl.loeschen(conn, wid)
+    return wl.loeschen(conn, wid, grund=_grund(body))
 
 
 # --- Monatsvorgang Mieteingang (B2): offene Monate, Monatsansicht, Bestätigen
@@ -339,8 +342,10 @@ def weg_soll(wid: int, conn=Depends(get_conn)):
 # --- Verlauf (B6): Änderungshistorie je Tabelle
 @api.get("/verlauf")
 def verlauf(tabelle: str, id: int, conn=Depends(get_conn)):
-    if tabelle not in ("zahlung", "mietverhaeltnis", "vorgang", "kontakt", "objekt", "weg"):
-        raise core.Fehler("tabelle: zahlung|mietverhaeltnis|vorgang|kontakt|objekt|weg")
+    # 0.13.1 (L-12): Wertelisten-Verlauf im Admin sichtbar; L-46: Soll-Verlauf am Mietverhältnis
+    if tabelle not in ("zahlung", "mietverhaeltnis", "vorgang", "kontakt", "objekt", "weg",
+                       "werteliste", "sollstellung"):
+        raise core.Fehler("tabelle: zahlung|mietverhaeltnis|vorgang|kontakt|objekt|weg|werteliste|sollstellung")
     return core.verlauf(conn, tabelle, id)
 
 
@@ -484,7 +489,9 @@ def uebersicht(jahr: int | None = None, conn=Depends(get_conn)):
                    "warnung_cent": a["warnung_cent"], "warnung": fmt_cent(a["warnung_cent"]),
                    "rueckstand_cent": a["rueckstand_cent"], "rueckstand": fmt_cent(a["rueckstand_cent"]),
                    "naechste_erwartete": a["naechste_erwartete"]})
-    return {"jahr": jahr, "jahre": jahre, "heute": config.heute().isoformat(), "werte": auswertung.jahreswerte(conn, jahr), "mietverhaeltnisse": mv,
+    return {"jahr": jahr, "jahre": jahre, "heute": config.heute().isoformat(), "werte": auswertung.jahreswerte(conn, jahr),
+            "alle": auswertung.alle_jahre(conn),      # 0.13.1 (Q-1): Dashboard = Gesamtsicht alle Jahre
+            "mietverhaeltnisse": mv,
             "vorgaenge": vorgaenge.fristen(conn)}
 
 
@@ -738,7 +745,8 @@ async def vorgang_neu(request: Request, conn=Depends(get_conn)):
     ctype = request.headers.get("content-type", "")
     if "multipart/form-data" in ctype or "application/x-www-form-urlencoded" in ctype:
         form = await request.form()
-        body = {k: form.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "beschreibung", "tags", "status")
+        body = {k: form.get(k) for k in ("titel", "kategorie", "frist", "fristhinweis", "beschreibung", "tags",
+                                         "status", "richtung")     # 0.13.1 (Q-9): Ticket-Richtung im Formular
                 if form.get(k) not in (None, "")}
         for k in ("kontakt_id", "objekt_id"):
             if form.get(k) not in (None, ""):

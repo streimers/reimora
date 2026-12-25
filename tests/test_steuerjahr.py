@@ -55,7 +55,7 @@ def test_entscheidung_per_hand_im_fenster(conn):
     assert w["sofort_cent"] == 10000 and auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 0
     z2 = core.zahlung_aendern(conn, z["id"], {"steuerjahr": 2026}, "doch Zahlungsjahr")
     assert z2["steuerjahr"] == 2026 and z2["jahr"] == 2026
-    assert [r["aktion"] for r in core.verlauf(conn, "zahlung", z["id"])][-1] == "geändert"
+    assert [r["aktion"] for r in core.verlauf(conn, "zahlung", z["id"])][0] == "geändert"   # 0.13.1 (L-08): neueste zuerst
 
 
 def test_herkunft_auto_manuell_und_grund_pflicht(conn):

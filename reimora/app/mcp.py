@@ -41,7 +41,7 @@ INTEGERS = {"type": "array", "items": INTEGER}
 
 
 TOOLS = [
-    {"name": "suche", "description": "Lokale Volltextsuche über Buchungen, Tickets (Vorgänge) mit Einträgen, Kontakte, Objekte, Mietverhältnisse, Ereignisse und Verträge. Treffer: typ (zahlung|vorgang|eintrag|kontakt|objekt|mietverhaeltnis|ereignis|vertrag), id, titel, auszug.",
+    {"name": "suche", "description": "Lokale Volltextsuche über Buchungen, Tickets (Vorgänge) mit Einträgen, Kontakte, Objekte, Mietverhältnisse, Ereignisse, Verträge, Soll-Zeilen und Verlaufs-Begründungen. Treffer: typ (zahlung|vorgang|eintrag|kontakt|objekt|mietverhaeltnis|ereignis|vertrag|sollstellung|aenderung), id, titel, auszug.",
      "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
@@ -52,25 +52,33 @@ TOOLS = [
     {"name": "kontakte", "description": "Sichtbare Kontakte auflisten.", "inputSchema": _schema()},
     {"name": "objekte", "description": "Objekte auflisten.", "inputSchema": _schema()},
     {"name": "mietverhaeltnisse", "description": "Mietverhältnisse auflisten.", "inputSchema": _schema()},
-    {"name": "zahlungen", "description": "Zahlungen nach Jahr, Kategorie oder Steuerart filtern.",
-     "inputSchema": _schema({"jahr": INTEGER, "kategorie": STRING, "steuerart": STRING, "offset": OFFSET})},
+    {"name": "zahlungen", "description": "Zahlungen nach Jahr, Kategorie, Steuerart, Richtung, "
+     "Zahlungsstatus, WEG-Topf-Menge oder Zeitraum filtern. topf=true liefert die Topf-Menge "
+     "(Kategorie Erhaltungsrücklage/Vorschuss WEG oder Häkchen), von/bis (JJJJ-MM-TT) filtern auf "
+     "COALESCE(datum_zahlung, datum_rechnung, faellig) — Zeilen ohne Datum fallen dann raus.",
+     "inputSchema": _schema({"jahr": INTEGER, "kategorie": STRING, "steuerart": STRING, "richtung": STRING,
+                             "bezahlt": STRING, "topf": BOOLEAN, "von": STRING, "bis": STRING, "offset": OFFSET})},
     {"name": "zahlung_detail", "description": "Eine Zahlung mit Änderungsverlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "vorgaenge", "description": "Tickets (Vorgänge) filtern und auflisten.",
      "inputSchema": _schema({"status": STRING, "kategorie": STRING, "q": STRING, "offset": OFFSET})},
     {"name": "vorgang_detail", "description": "Einen Vorgang mit Einträgen und Verlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
-    {"name": "vorgang_neu", "description": "Ein Ticket (Tickets, intern Vorgänge) anlegen. Pflicht: titel; kategorie, frist (JJJJ-MM-TT), kontakt_id, objekt_id, tags optional. Anhänge nur über die Oberfläche.",
+    {"name": "vorgang_neu", "description": "Ein Ticket (Tickets, intern Vorgänge) anlegen. Pflicht: titel; kategorie, "
+     "frist (JJJJ-MM-TT), richtung (ein|aus — Richtung des Tickets, optional), kontakt_id, objekt_id, tags optional. "
+     "Anhänge nur über die Oberfläche.",
      "inputSchema": _schema({"titel": STRING, "kategorie": STRING, "frist": STRING, "fristhinweis": STRING,
-                              "kontakt_id": INTEGER, "objekt_id": INTEGER, "beschreibung": STRING, "status": STRING,
+                              "richtung": STRING, "kontakt_id": INTEGER, "objekt_id": INTEGER,
+                              "beschreibung": STRING, "status": STRING,
                               "tags": {"type": "array", "items": STRING}}, ("titel",))},
     {"name": "eintrag_neu", "description": "Einen Verlaufseintrag an ein Ticket (Vorgang) anhängen. Pflicht: vorgang_id, text; art z. B. Notiz, E-Mail, Telefon.",
      "inputSchema": _schema({"vorgang_id": INTEGER, "datum": STRING, "zeit": STRING, "art": STRING,
                               "richtung": STRING, "text": STRING},
                              ("vorgang_id", "text"))},
-    {"name": "vorgang_aendern", "description": "Ein Ticket (Vorgang) mit Änderungsverlauf aktualisieren (Titel, Kategorie, Status, Frist, Kontakt, Objekt, Beschreibung, Tags). grund (Pflicht).",
+    {"name": "vorgang_aendern", "description": "Ein Ticket (Vorgang) mit Änderungsverlauf aktualisieren (Titel, Kategorie, "
+     "Status, Frist, Richtung ein|aus — leer löscht sie, Kontakt, Objekt, Beschreibung, Tags). grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "titel": STRING, "kategorie": STRING, "status": STRING,
-                              "frist": STRING, "fristhinweis": STRING, "kontakt_id": INTEGER,
+                              "frist": STRING, "fristhinweis": STRING, "richtung": STRING, "kontakt_id": INTEGER,
                               "objekt_id": INTEGER, "beschreibung": STRING, "tags": {"type": "array", "items": STRING},
                               "grund": STRING}, ("id", "grund"))},
     {"name": "mieteingang_neu", "description": "Mieteingang erfassen; Zuordnung berechnet das Backend.",
@@ -154,21 +162,25 @@ TOOLS = [
      "richtung Ausgabe|Einnahme, kategorie, steuerart, datum_zahlung/datum_rechnung, bezahlt ja|nein. "
      "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu. weg_topf=true mindert den WEG-Topf "
      "(Ausgaben und Einnahmen gleich, betragsrichtig). Kategorie 'Vorschuss WEG' = Zufluss an die WEG "
-     "(Ausgabe, steuerart='keine'); die Rückzahlung ist eine Einnahme derselben Kategorie, ohne weg_topf — "
-     "steuerrelevante Einnahmen hängen am Flag der Kategorie.",
+     "(Ausgabe, steuerart='keine'); ihre Rückzahlung ist eine Einnahme derselben Kategorie MIT weg_topf=true "
+     "(mindernd) — steuerrelevante Einnahmen hängen am Flag der Kategorie. Auf Ausgaben der Kategorien "
+     "Erhaltungsrücklage und Vorschuss WEG ist weg_topf verboten (zählen schon über die Kategorie).",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "richtung": STRING, "kategorie": STRING,
                               "steuerart": STRING, "datum_rechnung": STRING, "datum_zahlung": STRING, "faellig": STRING,
                               "bezahlt": STRING, "empfaenger": STRING, "rechnungsnr": STRING, "quelle": STRING,
                               "notiz": STRING, "steuerjahr": INTEGER, "grund": STRING, "mietverhaeltnis_id": INTEGER,
                               "vorgang_id": INTEGER, "weg_topf": BOOLEAN}, ("verwendung", "betrag"))},
-    {"name": "zahlung_aendern", "description": "Buchung ändern (Betrag/Richtung nicht änderbar: Storno + neue Buchung). "
-     "Grund Pflicht (Änderungsverlauf). Felder: verwendung, empfaenger, kategorie, steuerart, datum_rechnung, "
-     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr, weg_topf "
-     "(Minderung des WEG-Topfs, Ausgaben und Einnahmen).",
+    {"name": "zahlung_aendern", "description": "Buchung ändern. Grund Pflicht (Änderungsverlauf). Felder: verwendung, "
+     "empfaenger, kategorie, steuerart, datum_rechnung, rechnungsnr, faellig, datum_zahlung, quelle, notiz, "
+     "bezahlt, vorgang_id, steuerjahr, weg_topf (Minderung des WEG-Topfs, Ausgaben und Einnahmen), betrag "
+     "(Euro-Text wie beim Anlegen, > 0 — das Vorzeichen setzt die Richtung; nur aktive Buchungen, nicht bei "
+     "Vorgangsbuchungen Mieteingang/WEG-Zahlung oder Storno-Zeilen). Richtung bleibt gesperrt (Storno + neue "
+     "Buchung), betrag_cent als Eingabe ist abgelehnt.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "verwendung": STRING, "empfaenger": STRING,
                               "kategorie": STRING, "steuerart": STRING, "datum_rechnung": STRING, "rechnungsnr": STRING,
                               "faellig": STRING, "datum_zahlung": STRING, "quelle": STRING, "notiz": STRING,
-                              "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER, "weg_topf": BOOLEAN}, ("id", "grund"))},
+                              "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER, "weg_topf": BOOLEAN,
+                              "betrag": STRING}, ("id", "grund"))},
     {"name": "zahlung_ausblenden", "description": "Buchung ausblenden (Grund Pflicht; zählt dann nicht mehr, bleibt im Verlauf).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_wiederherstellen", "description": "Ausgeblendete Buchung wiederherstellen.",
@@ -278,12 +290,12 @@ TOOLS = [
     # --- WEG und Monatsvorgänge (0.10.0, Block B)
     {"name": "wege", "description": "WEG-Einträge auflisten (mit Anzahl Einheiten und offenen Monaten).",
      "inputSchema": _schema()},
-    {"name": "weg_detail", "description": "Einen WEG-Eintrag mit Einheiten (Hausgeld/davon Rücklage), offenen Monaten, Ereignissen und "
+    {"name": "weg_detail", "description": "Einen WEG-Eintrag mit Einheiten (Hausgeld und enthaltener Erhaltungsrücklage), offenen Monaten, Ereignissen und "
      "Änderungsverlauf laden.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
     {"name": "weg_neu", "description": "WEG-Eintrag anlegen (wie ein Mietverhältnis, U-35). Pflicht: bezeichnung, beginn (JJJJ-MM-TT), "
      "einheiten: Liste aus {bezeichnung (z. B. 'Wohnung Nr. 20'), nummer?, anteil_tsd? (Tausendstel, nur speichern/anzeigen), "
-     "hausgeld, ruecklage (Text; Rücklage ist im Hausgeld enthalten)}. Optional: anschrift, verwaltung_kontakt_id, iban, bic, "
+     "hausgeld, ruecklage (Text; Erhaltungsrücklage ist Teil des Hausgelds)}. Optional: anschrift, verwaltung_kontakt_id, iban, bic, "
      "kontoinhaber, ende, notiz. Sollstellungen (laufender + Folgemonat) entstehen automatisch.",
      "inputSchema": _schema({"bezeichnung": STRING, "anschrift": STRING, "verwaltung_kontakt_id": INTEGER, "iban": STRING,
                               "bic": STRING, "kontoinhaber": STRING, "beginn": STRING, "ende": STRING, "notiz": STRING,
@@ -293,7 +305,7 @@ TOOLS = [
                               "iban": STRING, "bic": STRING, "kontoinhaber": STRING, "beginn": STRING, "ende": STRING,
                               "notiz": STRING, "grund": STRING}, ("id", "grund"))},
     {"name": "weg_einheit_neu", "description": "Einheit (Wohnung/Tiefgarage) an einen WEG-Eintrag hängen. Pflicht: bezeichnung, "
-     "hausgeld, ruecklage (Text, im Hausgeld enthalten).",
+     "hausgeld, ruecklage (Text; Erhaltungsrücklage ist Teil des Hausgelds).",
      "inputSchema": _schema({"weg_id": INTEGER, "bezeichnung": STRING, "nummer": STRING, "anteil_tsd": INTEGER,
                               "hausgeld": STRING, "ruecklage": STRING, "grund": STRING},
                              ("weg_id", "bezeichnung", "hausgeld", "ruecklage"))},
@@ -399,7 +411,10 @@ def _dispatch(name, args, conn):
     if name == "mietverhaeltnisse":
         return stammdaten.liste(conn)
     if name == "zahlungen":
+        von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))     # 0.13.1 (L-81): neue Filter
         page = core.zahlungen_liste(conn, args.get("jahr"), args.get("kategorie"), args.get("steuerart"),
+                                    richtung=args.get("richtung"), bezahlt=args.get("bezahlt"),
+                                    topf=1 if args.get("topf") else None, von=von, bis=bis,
                                     limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
         return _page_result(page, offset)
     if name == "zahlung_detail":

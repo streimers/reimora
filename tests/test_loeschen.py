@@ -20,14 +20,14 @@ def zaehle(conn, tab, where="", par=()):
 
 def test_grund_pflicht_und_vorschau(conn):
     o, k, mv = stamm(conn)
-    with pytest.raises(Fehler, match="Grund"):
-        loeschen.loeschen(conn, "objekt", o["id"], "  ")
     v = loeschen.vorschau(conn, "objekt", o["id"])
     tabellen = {x["tabelle"]: x["anzahl"] for x in v["kaskade"]}
     assert tabellen["mietverhaeltnis"] == 1 and tabellen["sollstellung"] >= 6 and tabellen["mietverhaeltnis_person"] == 1
     byt = {x["tabelle"]: x for x in v["kaskade"]}
     assert byt["sollstellung"]["label_plural"] == "Sollstellungen" and byt["mietverhaeltnis"]["label_plural"] == "Mietverhältnisse"
     assert zaehle(conn, "objekt") == 1                      # Vorschau ändert nichts
+    r = loeschen.loeschen(conn, "kontakt", k["id"], "  ")   # 0.13.1 (Q-4): Begründung optional — leer erlaubt
+    assert r["ok"] and r["geloescht"]["mietverhaeltnis"] == 1
     with pytest.raises(Fehler, match="nicht gefunden"):
         loeschen.loeschen(conn, "objekt", 999, "Test")
 
@@ -184,7 +184,7 @@ def test_migration_008_auf_daten(tmp_path, monkeypatch):
     c.execute("INSERT INTO mietverhaeltnis(id,objekt_id,mieter_kontakt_id,beginn) VALUES (9,5,7,'2026-01-01')")
     c.execute("INSERT INTO zahlung(id,jahr,verwendung,betrag_cent,richtung,mietverhaeltnis_id) VALUES (11,2026,'Miete',1000,'Einnahme',9)")
     c.execute("INSERT INTO zaehler(id,objekt_id,bezeichnung,nummer) VALUES (3,5,'Strom','N-1')")
-    assert db.migrate(c) == 14
+    assert db.migrate(c) == 15
     assert [r[0] for r in c.execute("SELECT id FROM zahlung")] == [11]
     assert c.execute("SELECT mietverhaeltnis_id FROM zahlung").fetchone()[0] == 9
     assert c.execute("SELECT nummer FROM zaehler WHERE id=3").fetchone()[0] == "N-1"

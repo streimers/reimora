@@ -129,6 +129,7 @@ def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: dat
                     conn.execute("UPDATE sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
                     res["ausgeblendet"] += 1
         log_aenderung(conn, "mietverhaeltnis", mv_id, wer, "sollstellungen_erzeugen", vorher=res)
+    suche.reindex_soll_mv(conn, mv_id)     # 0.13.1 (L-46): Soll-Zeilen im Suchindex aktuell halten
     return res
 
 
@@ -281,13 +282,14 @@ def _flag(v, feld) -> int:
 def _vorschuss_pruefen(kat: dict, richtung, steuerart, weg_topf=0):
     """Vorschuss WEG (Schlüssel an der Buchungskategorie): zwingend steuerart='keine'. Bei der Ausgabe
     (Zufluss) ist weg_topf verboten — sie steht über die Kategorie im Topf, das Häkchen würde doppelt
-    zählen (NOTES-0.13.0 Auflage 1). Die Rückzahlung (Einnahme) mindert den Topf über das Häkchen."""
-    if kat.get("schluessel") != VORSCHUSS_SCHLUESSEL:
-        return
-    if steuerart != "keine":
+    zählen (NOTES-0.13.0 Auflage 1). Die Rückzahlung (Einnahme) mindert den Topf über das Häkchen.
+    0.13.1 (L-75): dasselbe Häkchen-Verbot gilt für Ausgaben der Kategorie Erhaltungsrücklage
+    (auch Turnus-Buchungen) — auch sie stehen schon über die Kategorie im Topf."""
+    if kat.get("schluessel") == VORSCHUSS_SCHLUESSEL and steuerart != "keine":
         raise Fehler("Vorschuss WEG trägt keine Steuerzuordnung (steuerart='keine' ist zwingend)")
-    if weg_topf and richtung == "Ausgabe":
-        raise Fehler("weg_topf: Vorschuss WEG steht über die Kategorie im Topf, das Häkchen würde doppelt zählen")
+    if weg_topf and richtung == "Ausgabe" and kat.get("schluessel") in (VORSCHUSS_SCHLUESSEL, "erhaltungsruecklage"):
+        raise Fehler("weg_topf: Erhaltungsrücklage und Vorschuss WEG (Ausgabe) zählen bereits über die "
+                     "Kategorie — das Häkchen würde doppelt zählen")
 
 
 def zahlung_anlegen(conn, d: dict, wer="App", heute: date | None = None, ohne_auto=False):
@@ -514,11 +516,33 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
     if z["status"] != "aktiv":
         raise Fehler("Ausgeblendete Buchung zuerst wiederherstellen")
     vorgang = ist_vorgangsbuchung(conn, z)
+    felder = dict(felder)
+    # 0.13.1 (Q-11): Betrag aktiver Ausgaben/Einnahmen im Bearbeiten änderbar — als Euro-Text (oder Zahl),
+    # > 0; das Vorzeichen setzt der Server aus der Richtung. betrag_cent bleibt gesperrt; Richtung gesperrt
+    # (Storno + neu); Vorgangsbuchungen und Storno-Zeilen sind abgelehnt.
+    if "betrag_cent" in felder:
+        raise Fehler("betrag_cent ist als Eingabe gesperrt — Betrag als Text (betrag, z. B. „12,34“)")
+    hand_betrag = None
+    if felder.get("betrag") not in (None, ""):
+        if z["storno_von_id"] or z["storniert_durch_id"]:
+            raise Fehler("Betrag von Storno-/stornierten Buchungen ist gesperrt — Storno-Paar bleibt unverändert")
+        if vorgang:
+            raise Fehler("Betrag einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) ist gesperrt — "
+                         "über den Monatsvorgang oder Storno korrigieren")
+        try:
+            hand_betrag = abs(parse_cent(felder["betrag"]))
+        except ValueError as e:
+            raise Fehler(f"betrag: {e}")
+        if hand_betrag <= 0:
+            raise Fehler("betrag muss größer als 0 sein (Vorzeichen setzt die Richtung)")
+        hand_betrag = hand_betrag if z["richtung"] == "Ausgabe" else -hand_betrag
+        felder.pop("betrag")
     neu = {}
     hand_jahr = None
     for k, v in felder.items():
         if k not in AENDERBAR:
-            raise Fehler(f"Feld {k!r} ist nicht änderbar (Betrag/Richtung: Storno + neue Buchung)")
+            raise Fehler(f"Feld {k!r} ist nicht änderbar (Richtung: Storno + neue Buchung; "
+                          f"Betrag: Feld betrag, Q-11)")
         if vorgang and k in _GESPERRT_BEI_VORGANG:
             raise Fehler(f"{k} ist bei einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) gesperrt — "
                          "über Mieteingang/WEG-Zahlung korrigieren oder stornieren")
@@ -550,6 +574,9 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         raise Fehler("Einnahmen tragen keine Steuerzuordnung")
     vorher = {"kategorie" if kk == "kategorie_id" else kk: z["kategorie" if kk == "kategorie_id" else kk]
               for kk in neu}
+    if hand_betrag is not None and hand_betrag != z["betrag_cent"]:    # 0.13.1 (Q-11): Verlauf alt → neu
+        neu["betrag_cent"] = hand_betrag
+        vorher["betrag_cent"] = z["betrag_cent"]
     if not neu and hand_jahr is None:
         return _zahlung_dict(z)
     # Vorschuss WEG / WEG-Topf: Endzustand prüfen (weg_topf gilt seit 0.13.0 für Ausgaben und Einnahmen)
@@ -647,9 +674,9 @@ def wiederherstellen(conn, zid, grund, wer="App"):
 
 
 def storno(conn, zid, grund, wer="App", datum: str | None = None):
-    """Echte Geldbewegung rückgängig: Gegenbuchung mit Grund; beide Zeilen bleiben sichtbar und zählen."""
-    if not (grund or "").strip():
-        raise Fehler("Storno braucht einen Grund")
+    """Echte Geldbewegung rückgängig: Gegenbuchung mit Grund; beide Zeilen bleiben sichtbar und zählen.
+    0.13.1 (Q-4): Begründung optional (MCP verlangt sie weiter über das Werkzeug-Schema)."""
+    grund = (grund or "").strip() or None
     z = zahlung_holen(conn, zid)
     if z["status"] != "aktiv":
         raise Fehler("Nur aktive Buchungen lassen sich stornieren")
@@ -689,7 +716,8 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
 
 def verlauf(conn, tabelle, did):
     return [dict(r) for r in conn.execute(
-        "SELECT zeit,wer,aktion,grund,vorher_json FROM aenderung WHERE tabelle=? AND datensatz_id=? ORDER BY id", (tabelle, did))]
+        "SELECT zeit,wer,aktion,grund,vorher_json FROM aenderung WHERE tabelle=? AND datensatz_id=? "
+        "ORDER BY id DESC", (tabelle, did))]      # 0.13.1 (L-08): Verläufe neueste oben
 
 
 def zahlungen_liste(conn, jahr=None, kategorie=None, steuerart=None, richtung=None, bezahlt=None,
@@ -894,4 +922,5 @@ def mieteingang_bestaetigen(conn, body: dict, wer="App", heute: date | None = No
     out["zuordnungen"] = len(allokationen)
     monat = mieteingang_monat(conn, mv_id, periode, heute)
     out["offen"] = monat["offen"]
+    suche.reindex_soll_mv(conn, mv_id)     # 0.13.1 (L-46): Soll-Änderungen (Haken weg/Differenz) neu indexieren
     return out

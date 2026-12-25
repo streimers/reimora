@@ -81,7 +81,7 @@ async function adminBetrieb(box, msg, neu) {
     h("div", { class: "row" }, exportKnopf("/exporte/finanz", "Finanz-Export"), exportKnopf("/exporte/vollexport", "Vollexport")),
     h("p", { class: "muted" }, "Finanz-Export = die Bücher für die Steuer (Jahresblätter + Einnahmen). Vollexport = alle Tabellen lesbar inkl. Verweisliste der Anhänge. Ohne Datum: alles."),
     exMsg,
-    exporte.length ? h("details", {}, h("summary", {}, `${exporte.length} vorhandene Exporte`),
+    exporte.length ? h("details", {}, h("summary", {}, zaehlText(exporte.length, "vorhandender Export", "vorhandene Exporte")),   // 0.13.1 (L-03)
       h("div", { class: "liste" }, exporte.map((x) => h("div", { class: "item" }, h("div", { class: "t" }, x.datei), h("div", { class: "s" }, fmtGroesse(x.groesse)),
         h("div", { class: "b" }, h("a", { class: "btn sek", href: x.download }, "laden")))))) : h("p", { class: "muted" }, "Noch keine Exporte."));
 
@@ -155,52 +155,70 @@ function wertelistenBlock(wl, msg, neu) {
     const label = (wl.listen || {})[key] || key;
     const eintraege = wl[key] || [];
     const neuText = h("input", { placeholder: "neuer Wert" });
+    const neuGrund = h("input", { placeholder: "optional: Begründung" });   // 0.13.1 (L-12)
     const neuGilt = key === "zahlung_kategorie" ? giltFeld("beide") : null;
     const neuSt = key === "zahlung_kategorie" ? h("input", { type: "checkbox", checked: true }) : null;
     const gMsg = h("div");
     const hinweis = key === "zahlung_kategorie"
       ? h("p", { class: "muted" }, "„gilt für“: Formular Ausgabe zeigt Ausgabe + beides, Einnahme zeigt Einnahme + beides. „steuerrelevant“ filtert Einnahmen in Steuer-Bereich und Export (Blatt „Einnahmen“).")
       : h("p", { class: "muted" }, "Alphabetisch; unbenutzte Werte lassen sich sofort löschen, benutzte nur umbenennen.");
+    // 0.13.1 (L-09/L-12): Historie je Wert — klappbar, lädt beim ersten Öffnen (Verlauf mit Begründung)
+    const historie = (e) => {
+      const inhalt = h("div", { class: "liste" });
+      return h("details", { class: "historie", onclick: async (ev) => {
+        if (inhalt.childNodes.length || !ev.currentTarget.open) return;
+        try { const v = await api(`/verlauf?tabelle=werteliste&id=${e.id}`);
+          inhalt.replaceChildren(...v.map((x) => h("div", { class: "item" },
+            h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [fmtZeit(x.zeit), x.wer, x.grund].filter(Boolean).join(" · ")))));
+        } catch (_) { inhalt.replaceChildren(h("p", { class: "muted pad" }, "Keine Historie.")); }
+      } }, h("summary", {}, "Historie"), inhalt);
+    };
     const zeile = (e) => {
       const el = h("div", { class: "item" }, h("div", { class: "t" }, e.text),
-        h("div", { class: "s" }, `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}${key === "zahlung_kategorie" && !e.steuerrelevant ? " · nicht steuerrelevant" : ""}`),
+        h("div", { class: "s" }, `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}` +
+          (key === "zahlung_kategorie" ? (e.steuerrelevant ? " · steuerrelevant" : " · nicht steuerrelevant") : "")),   // 0.13.1 (L-73): positiv sichtbar
         h("div", { class: "b" },
           h("button", { class: "sek", onclick: () => el.replaceWith(bearbeite(e)) }, "umbenennen"), " ",
           e.verwendet ? h("span", { class: "muted" }, "in Benutzung") :
             h("button", { class: "sek", onclick: async () => {
-              if (!await bestaetigen(`„${e.text}“ löschen?`, { text: "Nicht wiederherstellbar.", ok: "Löschen", gefahr: true })) return;
-              try { await api("/wertelisten/" + e.id, { method: "DELETE", json: {} }); neu(); }
-              catch (err) { meldung(msg, err.message); } } }, "löschen")));
+              const b = await bestaetigen(`„${e.text}“ löschen?`, { text: "Nicht wiederherstellbar.", grund: true, ok: "Löschen", gefahr: true });   // 0.13.1 (L-12/Q-4): Begründung optional
+              if (!b) return;
+              try { await api("/wertelisten/" + e.id, { method: "DELETE", json: { grund: b.grund } }); neu(); }
+              catch (err) { meldung(msg, err.message); } } }, "löschen")), historie(e));
       return el;
     };
     const bearbeite = (e) => {
       const text = h("input", { value: e.text, required: true });
       const gilt = key === "zahlung_kategorie" ? giltFeld(e.gilt_fuer) : null;
       const st = key === "zahlung_kategorie" ? h("input", { type: "checkbox", checked: !!e.steuerrelevant }) : null;
+      const grund = h("input", { placeholder: "optional: Begründung" });       // 0.13.1 (L-12/Q-4)
       const bMsg = h("div");
       return h("form", { class: "grid", onsubmit: async (ev) => {
         ev.preventDefault();
         try {
-          await api("/wertelisten/" + e.id, { method: "PUT", json: { text: text.value,
+          await api("/wertelisten/" + e.id, { method: "PUT", json: { text: text.value, grund: grund.value,
             ...(gilt ? { gilt_fuer: gilt.querySelector("select").value } : {}),
             ...(st ? { steuerrelevant: st.checked ? 1 : 0 } : {}) } });
           neu();
         } catch (err) { meldung(bMsg, err.message); }
-      } }, fld("Text", text), gilt, st ? fld("steuerrelevant", st) : null,
+      } }, fld("Text", text), gilt, st ? fld("steuerrelevant", st) : null, fld("Begründung", grund, "voll"),
         h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
           h("button", { type: "button", class: "sek", onclick: () => neu() }, "Abbrechen")), bMsg);
     };
-    return h("div", { class: "admin-gruppe" }, h("h3", {}, `${label} (${eintraege.length})`), hinweis,
+    return h("div", { class: "admin-gruppe" }, h("h3", {}, `${label} — ${zaehlText(eintraege.length, "Eintrag", "Einträge")}`), hinweis,   // 0.13.1 (L-03/L-04)
       h("div", { class: "liste" }, eintraege.map(zeile)),
       h("form", { class: "grid", onsubmit: async (ev) => {
         ev.preventDefault();
         try {
-          await api("/wertelisten", { json: { liste: key, text: neuText.value,
+          await api("/wertelisten", { json: { liste: key, text: neuText.value, grund: neuGrund.value,     // 0.13.1 (L-12)
             ...(neuGilt ? { gilt_fuer: neuGilt.querySelector("select").value } : {}),
             ...(neuSt ? { steuerrelevant: neuSt.checked ? 1 : 0 } : {}) } });
           neu();
         } catch (err) { meldung(gMsg, err.message); }
-      } }, fld("Hinzufügen", neuText), neuGilt, neuSt ? fld("steuerrelevant", neuSt) : null, h("div", { class: "voll" }, h("button", { type: "submit" }, "Hinzufügen"))), gMsg);
+      } }, fld("Hinzufügen", neuText), neuGilt, neuSt ? fld("steuerrelevant", neuSt) : null,
+        fld("Begründung", neuGrund, "voll"),
+        h("div", { class: "voll" }, h("button", { type: "submit" }, "Hinzufügen"), " ",
+          h("button", { type: "button", class: "sek", onclick: () => { neuText.value = ""; if (neuSt) neuSt.checked = true; } }, "Abbrechen"))), gMsg);   // 0.13.1 (L-14)
   };
   return h("div", {}, WERTELISTEN_FOLGE.map(gruppe));
 }

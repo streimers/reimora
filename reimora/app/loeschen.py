@@ -157,11 +157,10 @@ def vorschau(conn, tab, rid) -> dict:
 
 
 def loeschen(conn, tab, rid, grund, wer="App") -> dict:
+    """0.13.1 (Q-4): Begründung optional — MCP verlangt sie weiter über das Werkzeug-Schema."""
     if tab not in LOESBAR:
         raise Fehler(f"Tabelle {tab!r} lässt sich nicht direkt löschen")
-    if not isinstance(grund, str) or not grund.strip():
-        raise Fehler("Löschen braucht einen Grund")
-    grund = grund.strip()
+    grund = (grund or "").strip()
     p = plan(conn, tab, rid)
     # Vorfahren-Label für den Verlauf der kaskadierten Zeilen (z. B. „(mit Ticket 2 gelöscht)")
     kaskade_grund = f"{grund} (mit {TABELLEN.get(tab, tab)} {rid} gelöscht)"

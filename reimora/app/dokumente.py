@@ -117,9 +117,8 @@ def pfad(r) -> Path:
 
 
 def loeschen(conn, did, grund, wer="App"):
-    """Anhang echt löschen (Grund Pflicht). Die Datei geht nur weg, wenn keine andere Zeile denselben sha256 nutzt."""
-    if not (grund or "").strip():
-        raise Fehler("Löschen braucht einen Grund")
+    """Anhang echt löschen. 0.13.1 (Q-4): Begründung optional — MCP verlangt sie weiter über das
+    Werkzeug-Schema. Die Datei geht nur weg, wenn keine andere Zeile denselben sha256 nutzt."""
     r = holen(conn, did)
     datei = pfad(r)
     geteilt = conn.execute("SELECT 1 FROM dokument WHERE sha256=? AND id<>? LIMIT 1", (r["sha256"], did)).fetchone()

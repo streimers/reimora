@@ -175,11 +175,10 @@ def person_aendern(conn, mid, pid, felder: dict, wer="App") -> dict:
 
 
 def person_entfernen(conn, mid, pid, grund, wer="App") -> dict:
+    """0.13.1 (Q-4): Begründung optional — MCP verlangt sie weiter über das Werkzeug-Schema."""
     alt = conn.execute("SELECT * FROM mietverhaeltnis_person WHERE id=? AND mietverhaeltnis_id=?", (pid, mid)).fetchone()
     if not alt:
         raise Fehler("Person nicht gefunden")
-    if not (grund or "").strip():
-        raise Fehler("Entfernen braucht einen Grund")
     if alt["rolle"] == "Mieter" and conn.execute("SELECT COUNT(*) FROM mietverhaeltnis_person WHERE mietverhaeltnis_id=? "
                                                  "AND rolle='Mieter'", (mid,)).fetchone()[0] <= 1:
         raise Fehler("Der letzte Mieter lässt sich nicht entfernen")
@@ -202,13 +201,13 @@ def _altspalte(conn, mid):
 def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differenz=None) -> dict:
     """Einzelne Soll-Zeile ändern: neuer Betrag ODER Prozent-Änderung (z. B. −10 = 10 % Minderung) vom bisherigen Soll.
     differenz="akzeptiert" (nur bei ist_cent > 0): Soll = gezahlt (manuell=1, U-33);
-    differenz="zurueck": Soll zurück auf den Vertragswert, manuell=0 (Checkbox weg)."""
+    differenz="zurueck": Soll zurück auf den Vertragswert, manuell=0 (Checkbox weg).
+    0.13.1 (Q-4): Begründung optional — MCP verlangt sie weiter über das Werkzeug-Schema."""
+    from . import suche
     z = conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone()
     if not z:
         raise Fehler("Soll-Zeile nicht gefunden")
     if differenz in ("akzeptiert", "zurueck"):
-        if not (grund or "").strip():
-            raise Fehler("Änderung braucht einen Grund")
         if differenz == "akzeptiert":
             ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?", (sid,)).fetchone()[0]
             if ist <= 0:
@@ -222,9 +221,8 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differe
         with tx(conn):
             conn.execute("UPDATE sollstellung SET soll_cent=?, manuell=? WHERE id=?", (neu, manuell, sid))
             log_aenderung(conn, "sollstellung", sid, wer, aktion, grund, {"soll_cent": z["soll_cent"], "manuell": z["manuell"]})
+        suche.reindex_sollstellung(conn, sid)     # 0.13.1 (L-46): Suchindex aktuell halten
         return dict(conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone())
-    if not (grund or "").strip():
-        raise Fehler("Änderung braucht einen Grund")
     if (betrag in (None, "")) == (prozent in (None, "")):
         raise Fehler("Entweder betrag oder prozent angeben")
     if betrag not in (None, ""):
@@ -244,6 +242,7 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differe
         conn.execute("UPDATE sollstellung SET soll_cent=?, manuell=1 WHERE id=?", (neu, sid))
         log_aenderung(conn, "sollstellung", sid, wer, "Soll geändert", grund,
                       {"soll_cent": z["soll_cent"], "prozent": prozent})
+    suche.reindex_sollstellung(conn, sid)     # 0.13.1 (L-46): Suchindex aktuell halten
     return dict(conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone())
 
 

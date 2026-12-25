@@ -73,22 +73,24 @@ def _sheet_jahr(wb, conn, jahr):
     a = r_i + 2                      # eine Leerzeile; reimport stoppt an „Gesamt bezahlt:“ in Spalte C
     put = lambda r, c, v, fmt=EURO: (ws.cell(r, c, v), setattr(ws.cell(r, c), "number_format", fmt) if isinstance(v, Decimal) else None)
     ws.cell(a, 3, "Gesamt bezahlt:")
-    put(a, 4, _eur(w["bezahlt_cent"])); put(a, 5, _eur(w["afa_wohnung_leitwert_cent"]))
+    put(a, 4, _eur(w["bezahlt_cent"]))
     put(a, 6, _eur(w["finanzierung_cent"])); put(a, 7, _eur(w["sofort_cent"]))
     ws.cell(a, 8, "Kredit"); ws.cell(a, 9, "Eigenkapital")
     ws.cell(a + 1, 2, f"in Lohnsteuer {jahr} berücksichtigt"); ws.cell(a + 1, 3, "noch offen:")
-    put(a + 1, 4, _eur(w["offen_cent"])); put(a + 1, 5, _eur(w["afa_kueche_leitwert_cent"]))
+    put(a + 1, 4, _eur(w["offen_cent"]))
     ws.cell(a + 1, 7, "355K"); put(a + 1, 8, _eur(w["kredit_355_cent"])); put(a + 1, 9, _eur(w["eigenkapital_cent"]))
     ws.cell(a + 2, 3, "Gesamtkosten:"); put(a + 2, 4, _eur(w["gesamt_cent"]))
     ws.cell(a + 2, 7, "100K"); put(a + 2, 8, _eur(w["kredit_100_cent"]))
     ws.cell(a + 3, 3, "davon Zinskosten:"); put(a + 3, 4, _eur(w["zinsen_cent"]))
     ws.cell(a + 3, 7, "Gesamt:"); put(a + 3, 8, _eur(w["kredit_gesamt_cent"]))
     ws.cell(a + 4, 7, "Rest:"); put(a + 4, 8, _eur(w["kredit_rest_cent"]))
-    ws.cell(a + 5, 5, "Erh.-rücklage:"); put(a + 5, 6, _eur(w["ruecklage_cent"]))
+    # 0.13.1 (Q-7): „Erh.-rücklage:“-Zeile, AfA-Basis-Zeilen und AfA-Basis-Hinweis entfallen —
+    # stattdessen die WEG-Topf-Werte wie in der Auswertung
+    ws.cell(a + 5, 5, "WEG-Topf (Bestand):"); put(a + 5, 6, _eur(w["weg_topf_cent"]))
     ws.cell(a + 5, 7, f"{jahr} - 355K:"); put(a + 5, 8, _eur(w["kredit_355_jahr_cent"]))
+    ws.cell(a + 6, 5, "Topf-Zufluss (Rücklage + Vorschuss):"); put(a + 6, 6, _eur(w["weg_topf_zufluss_jahr_cent"]))
     ws.cell(a + 6, 7, f"{jahr} - 100K:"); put(a + 6, 8, _eur(w["kredit_100_jahr_cent"]))
-    ws.cell(a + 7, 2, "AfA Basis (Spalte E) = Anschaffungskosten kumuliert inkl. Vorjahre und offener Raten (Leitwert); "
-            f"davon bezahlt: Wohnung {w['anzeige']['afa_wohnung_davon_bezahlt']} €, Küche {w['anzeige']['afa_kueche_davon_bezahlt']} €")
+    ws.cell(a + 7, 5, "Topf-Minderung (Häkchen):"); put(a + 7, 6, _eur(w["weg_topf_minderung_jahr_cent"]))
     # 0.13.0 (S6): Block „Steuer <jahr>“ — nur Text/Zahlen in Spalte C/D, keine Formeln,
     # nur wenn mindestens ein Wert ≠ 0; Excel-Spiegel (A–N, Summen, Import-Stoppzeile) bleibt unverändert
     steuer = [("Einnahmen (steuerrelevant)", w["einnahmen_cent"]), ("Finanzierung", w["finanzierung_cent"]),
@@ -476,7 +478,9 @@ def vollexport_wb(conn, von=None, bis=None):
     ws.cell(r, 1, "Mieteingang im Zeitraum (aktive Einnahmen)").font = Font(bold=True)
     c = ws.cell(r, 2, _eur_c(summe_miete)); c.number_format = EURO_FMT
     r += 2
-    kopf = ["Jahr", "bezahlt", "noch offen", "Gesamtkosten", "AfA Wohnung (davon bezahlt, kumuliert)", "Finanzierung", "Sofort", "Zeilen"]
+    # 0.13.1 (Q-7): AfA-Spalte entfällt — stattdessen WEG-Topf-Werte wie in der Auswertung
+    kopf = ["Jahr", "bezahlt", "noch offen", "Gesamtkosten", "WEG-Topf (Bestand)", "Topf-Zufluss",
+            "Finanzierung", "Sofort", "Zeilen"]
     for i, h in enumerate(kopf, 1):
         ws.cell(r, i, h).font = Font(bold=True)
     for jahr in auswertung.jahre(conn):
@@ -484,13 +488,13 @@ def vollexport_wb(conn, von=None, bis=None):
             continue
         jw = auswertung.jahreswerte(conn, jahr)
         r += 1
-        vals = [jahr, jw["bezahlt_cent"], jw["offen_cent"], jw["gesamt_cent"], jw["afa_wohnung_davon_bezahlt_cent"],
-                jw["finanzierung_cent"], jw["sofort_cent"], jw["anzahl_zeilen"]]
+        vals = [jahr, jw["bezahlt_cent"], jw["offen_cent"], jw["gesamt_cent"], jw["weg_topf_cent"],
+                jw["weg_topf_zufluss_jahr_cent"], jw["finanzierung_cent"], jw["sofort_cent"], jw["anzahl_zeilen"]]
         for i, v in enumerate(vals, 1):
-            c = ws.cell(r, i, _eur_c(v) if 2 <= i <= 7 else v)
-            if 2 <= i <= 7:
+            c = ws.cell(r, i, _eur_c(v) if 2 <= i <= 8 else v)
+            if 2 <= i <= 8:
                 c.number_format = EURO_FMT
-    for col, wd in zip("ABCDEFGH", (46, 18, 16, 16, 24, 16, 14, 8)):
+    for col, wd in zip("ABCDEFGHI", (46, 18, 16, 16, 20, 20, 16, 14, 8)):
         ws.column_dimensions[col].width = wd
     ws["B4"].alignment = Alignment(wrap_text=True, vertical="top")
     ws.merge_cells("B4:H4")

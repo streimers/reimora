@@ -24,10 +24,11 @@ def test_fix1_alle_jahre_ohne_jahr_parameter():
     app = lies("app.js")
     buchungen = app.split("async function viewBuchungen(")[1].split("// ---------------------------------------------------------------")[0]
     assert "jahr=${jahr}`" not in buchungen and '"/auswertung/" + jahr)' not in buchungen
-    # statt dessen: ohne jahr-Parameter laden, Auswertung mit dem Fokus-Jahr
+    # statt dessen: ohne jahr-Parameter laden; 0.13.1 (L-30): keine Auswertungs-Anfrage mehr —
+    # die Kacheln rechnen aus der geladenen Liste (clientseitig, folgen allen Filtern)
     assert 'if (jahr !== "alle") zq.set("jahr", jahr);' in buchungen
-    assert 'api("/auswertung/" + jahrZahlen)' in buchungen
-    assert 'const jahrZahlen = jahr === "alle" ? String(state.jahr || u.jahr) : jahr;' in buchungen
+    assert 'api("/auswertung/"' not in buchungen
+    assert 'const keinStorno = (x) => !x.storno_von_id && !x.storniert_durch_id;' in buchungen
 
 
 # ---------------------------------------------------------------- Fix 2: von/bis
@@ -38,7 +39,7 @@ def test_fix2_zeitraumfilter_wirklich_in_der_url_und_anfrage():
     # von/bis gehen an die API (die seit 0.13.0 filtert), nicht nur in die URL
     assert 'if (fVon) zq.set("von", fVon);' in app and 'if (fBis) zq.set("bis", fBis);' in app
     # Leeren des Datums landet als leerer Wert in p; filterUrl entfernt leere Parameter aus der URL
-    assert 'go({ von: e.target.value, bis: fBis })' in app and 'go({ von: fVon, bis: e.target.value })' in app
+    assert 'go({ von: e.target.value, bis: fBis, jahr: "alle" })' in app and 'go({ von: fVon, bis: e.target.value, jahr: "alle" })' in app   # 0.13.1 (Q-12)
     assert 'for (const [k, val] of [...n]) if (!val) n.delete(k);' in app   # kein `von=`, `bis=`, `weg_topf=` mehr
 
 
@@ -50,7 +51,8 @@ def test_runde3_weg_topf_filter_laesst_sich_zuruecksetzen():
     assert 'if (wegTopf) n.set("weg_topf", "1"); if (topf) n.set("topf", "1");' not in app
     assert 'const wt = "weg_topf" in p ? p.weg_topf : (wegTopf ? "1" : ""), tp = "topf" in p ? p.topf : (topf ? "1" : "");' in app
     assert 'if (wt) n.set("weg_topf", "1"); if (tp) n.set("topf", "1");' in app
-    assert "onchange: (e) => go({ richtung, weg_topf: e.target.value === \"minderung\" ? \"1\" : \"\", topf: e.target.value === \"menge\" ? \"1\" : \"\" })" in app
+    # Fix 4 (Sören 25.12.): WEG-Topf ist jetzt ein einfachFeld mit demselben Handler (beide Parameter immer mitgeben)
+    assert 'topf ? "menge" : wegTopf ? "minderung" : "", (v) => go({ richtung, weg_topf: v === "minderung" ? "1" : "", topf: v === "menge" ? "1" : "" }));' in app
 
 
 def test_runde3_lademonat_fehler_leert_positionsbox():
@@ -102,10 +104,12 @@ def test_fix4_http_routen_reichen_steuerrelevant_durch(data_dir):
 # ---------------------------------------------------------------- Fix 5 + 6 (Frontend, statisch)
 def test_fix5_kontaktfilter_ohne_nur_wenn_allein():
     p2 = lies("p2.js")
-    # „ohne Kontakt“ + IDs von Hand parsen — filterWerte() mit leerer Erlaubt-Liste verwirft alles
-    assert 'const kontaktFilter = new Set((q.get("kontakt") || "").split(",").map((s) => s.trim()).filter(Boolean));' in p2
-    assert 'const nurOhne = ohne && kontaktFilter.size === 1;' in p2
-    assert '${nurOhne ? "kontakt_id=0" : ""}' in p2
+    # 0.13.1 (L-50): Kontaktfilter als Dropdown alle/mit/ohne statt Kontakt-ID-Liste;
+    # „ohne“ filtert serverseitig über kontakt_id=0, „mit“ clientseitig über istGefiltert
+    assert 'const kontakt = q.get("kontakt") || "";' in p2
+    assert '${kontakt === "ohne" ? "kontakt_id=0" : ""}' in p2
+    assert '(!kontakt || (kontakt === "ohne" ? !v.kontakt_id : !!v.kontakt_id))' in p2
+    assert 'einfachFeld("alle Kontakte", [["mit", "mit Kontakt"], ["ohne", "ohne Kontakt"]]' in p2
 
 
 def test_fix6_ausgabe_hat_eigenes_notizfeld():
@@ -135,7 +139,7 @@ def test_fix7_topf_zeilen_zaehler_und_unterzeile(conn):
     assert w["topf_zeilen"] == 3
     # Unterzeile der Kachel nennt den Zähler (Paket §5), nicht mehr nur „Bestand bis Ende …“
     app = lies("app.js")
-    assert "${w.topf_zeilen} Buchungen im Jahr ${jahr}" in app
+    assert 'zaehlText(w.topf_zeilen, "Buchung", "Buchungen") + ` im Jahr ${jahr}`' in app   # 0.13.1 (L-03/L-32)
 
 
 # ---------------------------------------------------------------- Fix 8: Mieteingang-Maske

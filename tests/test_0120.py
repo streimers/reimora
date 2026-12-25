@@ -51,7 +51,7 @@ def test_migration_013_auf_alter_db(data_dir, tmp_path):
                "VALUES (2026,'Alt',1000,'Ausgabe',(SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='sonstiges'),'ja',2026,'auto')")
     c0.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 14 and c.execute("PRAGMA user_version").fetchone()[0] == 14
+    assert db.migrate(c) == 15 and c.execute("PRAGMA user_version").fetchone()[0] == 15
     cols = [r["name"] for r in c.execute("PRAGMA table_info(objekt)")]
     assert all(x in cols for x in ("bodenwert_cent", "afa_beginn", "afa_methode", "afa_wechsel_jahr"))
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0]

@@ -55,8 +55,12 @@ select { -webkit-appearance:none; appearance:none; padding-right:38px; line-heig
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687672' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 html[data-theme="dark"] select { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393a29d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 select::-ms-expand { display:none; }
-input[type=date],input[type=month],input[type=time] { -webkit-appearance:none; appearance:none; display:block; min-height:44px; text-align:left; }
-input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-and-time-value { text-align:left; }
+input[type=date],input[type=month],input[type=time] { -webkit-appearance:none; appearance:none; display:flex; align-items:center; min-height:44px; text-align:left; }
+input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-and-time-value { text-align:left; margin:0; }
+/* Einheitliche Feldhöhe: einzeilige Eingaben, Selects und Datumsfelder sind exakt 44 px hoch (auch Datum auf macOS/WebKit) */
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=hidden]),
+select { height:44px; padding-top:0; padding-bottom:0; box-sizing:border-box; }
+textarea { box-sizing:border-box; }
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,.btn:focus-visible,a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 form.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; align-items:end; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; }
 form.grid label,.grid-kopf label { display:flex; flex-direction:column; font-size:12px; color:var(--mut); gap:4px; }
@@ -219,8 +223,24 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .number-cell>small { display:block; color:var(--mut); font-size:12px; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--paid); }
 .dot.open { background:var(--open); }
-.booking-filters { display:grid; grid-template-columns:110px repeat(3,minmax(130px,1fr)) auto; gap:8px; align-items:center; margin:16px 0 10px; }
-.booking-filters select { width:100%; min-width:0; }
+/* Buchungsfilter (0.13.0-Fix 4, Sören 25.12.): Zeile 1 = Jahr, Richtung, Kategorie, Steuerart, Status;
+   Zeile 2 = WEG-Topf über die ganze linke Breite, die zwei Datumfenster rechts außen */
+.booking-filters { display:flex; flex-direction:column; gap:8px; margin:16px 0 10px; }
+.filter-zeile { display:flex; gap:8px; align-items:center; min-width:0; }
+.filter-zeile > * { min-width:0; }
+.filter-zeile > .mselect-wrap { flex:1 1 0; }
+.filter-zeile > .filter-jahr { flex:0 0 96px; }
+.filter-zeile > .filter-richtung { flex:1.45 1 0; }
+.filter-zeile > .filter-topf { flex:1 1 auto; }
+.filter-zeile > .filter-datum { flex:0 0 138px; width:138px; font-size:15px; }
+@media(max-width:1180px) {
+  .filter-zeile { flex-wrap:wrap; }
+  .filter-zeile > .mselect-wrap,.filter-zeile > .filter-jahr { flex:1 1 calc(50% - 4px); }
+  .filter-zeile > .filter-topf { flex:1 1 100%; }
+  .filter-zeile > .filter-datum { flex:1 1 calc(50% - 4px); width:auto; }
+  /* 0.13.1 (Q-12): von/bis sind Labels mit sichtbarer Beschriftung */
+  .filter-zeile > label.filter-von,.filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); }
+}
 .filter-check { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:13px; white-space:nowrap; }
 .filter-check input { width:18px; height:18px; min-height:18px; accent-color:var(--accent); }
 .booking-section { margin-top:18px; }
@@ -242,7 +262,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-amount small { color:var(--mut); font-size:12px; }
 .tag.paid { background:var(--paid-bg); color:var(--paid); }
 .tag.openT { background:var(--open-bg); color:var(--open); }
-.again { display:flex; align-items:center; justify-content:center; gap:7px; min-width:150px; padding:0 12px; border-left:1px solid var(--line-2); color:var(--accent-ink); font-size:12px; font-weight:700; text-align:left; line-height:1.25; }
+.again { display:flex; align-items:center; justify-content:center; gap:7px; min-width:112px; padding:0 12px; border-left:1px solid var(--line-2); color:var(--accent-ink); font-size:12px; font-weight:700; text-align:left; line-height:1.25; }
 .again svg { width:17px; height:17px; flex:0 0 17px; }
 .again:hover { background:var(--accent-soft); }
 .again.is-muted { opacity:.42; pointer-events:none; }
@@ -253,15 +273,19 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-form-body .row { margin:0 0 12px; }
 /* Mehrfachauswahl-Filter (U-22/A8): Knopf im Select-Look, Häkchen-Panel darunter */
 .mselect-wrap { position:relative; min-width:0; }
-.mselect { width:100%; min-height:44px; justify-content:space-between; gap:8px; background:var(--card-2); color:var(--ink); border:1px solid var(--line); font-size:14px; text-align:left; }
+.mselect { width:100%; height:44px; min-height:44px; padding:0 12px; justify-content:space-between; gap:8px; background:var(--card-2); color:var(--ink); border:1px solid var(--line); font-size:15px; font-weight:400; text-align:left; }
 .mselect svg { width:15px; height:15px; flex:0 0 15px; transition:transform .15s; }
 .mselect[aria-expanded="true"] svg { transform:rotate(180deg); }
 .mselect-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mselect-panel { position:absolute; top:calc(100% + 4px); left:0; min-width:100%; max-width:290px; max-height:262px; overflow:auto; z-index:40; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 14px 34px var(--shadow); padding:6px; }
-.mselect-option { display:flex; align-items:center; gap:9px; padding:8px 9px; border-radius:8px; font-size:14px; color:var(--ink); cursor:pointer; }
+.mselect-option { display:flex; align-items:center; justify-content:flex-start; gap:9px; width:100%; padding:8px 9px; border:0; border-radius:8px; background:transparent; color:var(--ink); font-size:15px; font-weight:400; text-align:left; cursor:pointer; }
 .mselect-option:hover { background:var(--card-2); }
+.mselect-option.aktiv { background:var(--accent-soft); color:var(--accent-ink); font-weight:600; }
+.mselect-option svg { width:16px; height:16px; flex:0 0 16px; margin-left:auto; }
 .mselect-option input { width:18px; height:18px; min-height:18px; accent-color:var(--accent); }
-.mselect-alles { width:100%; margin-top:4px; font-size:13px; }
+/* „alle …“ bleibt unten im Panel sichtbar (über der Liste der Werte, auch wenn sie scrollt) */
+.mselect-alles { position:sticky; bottom:0; width:100%; margin-top:4px; font-size:14px; background:var(--card); }
+.mselect-alles.aktiv { background:var(--accent-soft); color:var(--accent-ink); border-color:var(--accent-soft); }
 /* Bereichs-Übersicht „Daten“ (U-19/A1) */
 .daten-kacheln { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; margin-bottom:14px; }
 .daten-kachel { display:flex; align-items:center; gap:13px; padding:18px; }
@@ -272,7 +296,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .ticket-search input { width:100%; }
 .ticket-search button { min-width:112px; }
 .ticket-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:8px; align-items:center; margin:10px 0 18px; }
-.ticket-filters select { width:100%; min-width:0; }
+.ticket-filters select { width:100%; min-width:0; font-size:15px; }   /* gleiche Schrift wie die .mselect-Filter daneben */
 .ticket-section { margin-top:16px; }
 .ticket-row { display:grid!important; grid-template-columns:42px minmax(0,1fr); align-items:center; gap:12px; min-height:76px; padding:12px 16px; color:inherit; text-decoration:none; }
 .ticket-icon { width:42px; height:42px; display:grid; place-items:center; border-radius:13px; background:var(--accent-soft); color:var(--accent-ink); }
@@ -311,8 +335,8 @@ body.panel-offen .fab { display:none; }
   .number-label { gap:5px; font-size:12px; letter-spacing:.04em; }
   .number-cell>strong { margin:7px 0 2px; font-size:17px; }
   .number-cell>small { font-size:12px; }
-  .booking-filters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:12px 0 8px; }
-  .booking-filters select { font-size:13px; }
+  .booking-filters { gap:7px; margin:12px 0 8px; }
+  .booking-filters select,.booking-filters .mselect,.booking-filters .filter-datum { font-size:13px; }
   .filter-check { min-height:40px; }
   .booking-row-main { grid-template-columns:38px minmax(0,1fr) auto; gap:8px; padding:10px 8px; }
   .booking-row .ic { width:36px; height:36px; border-radius:11px; }
@@ -373,4 +397,40 @@ body.panel-offen .fab { display:none; }
   /* W8-Zusatz: große Beträge dürfen umbrechen, statt an den Kachelrand zu stoßen (390-px-Sichtprüfung) */
   .number-cell>strong { font-size:15px; white-space:normal; overflow-wrap:anywhere; }
   .number-cell { align-self:stretch; }
+}
+
+/* ---------- 0.13.1: Marke, Theme-Label, Kachel-Punkt, Titel-Aktionen, Historie (L-16…L-22, L-09) ---------- */
+.punkt { color: var(--accent); }                          /* L-18: Gold-Punkt im Schriftzug „Reimora.“ */
+.dot.warn { background: var(--accent-ink); }              /* L-22: gelber Punkt für „Zu bestätigen“ */
+.tIcon { display: inline-flex; flex: 0 0 18px; }         /* L-16/L-20: Icons im Theme-Label, feste Größe */
+.tIcon svg { width: 18px; height: 18px; flex: 0 0 18px; }
+html[data-theme="dark"] .tIcon-mond { display: none; }    /* dunkel → Sonne (Ziel: hell) */
+html[data-theme="light"] .tIcon-sonne { display: none; }  /* hell → Mond (Ziel: dunkel) */
+.mKopf-brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--sidebar-text); }   /* L-17 */
+.mKopf-brand .logoMark { width: 28px; height: 30px; flex: 0 0 28px; }
+.mKopf-brand > span { display: flex; flex-direction: column; gap: 2px; }
+.mKopf-brand b { font-size: 18px; line-height: 1; letter-spacing: -.03em; }
+.mKopf-brand small { color: var(--sidebar-muted); font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.aktionen { margin-left: auto; display: flex; gap: 8px; align-items: center; }           /* L-10: zerstörende Aktionen oben rechts */
+details.historie { margin: 20px 0 10px; }                                                 /* L-09: „Historie“ klappbar, h2-Optik */
+details.historie > summary { padding: 0; font-weight: 700; font-size: 22px; line-height: 1.2; color: var(--ink); }
+details.historie[open] > summary { margin-bottom: 8px; }
+table.afa-tabelle { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin: 8px 0; font-size: 14px; }   /* L-66/Q-8 */
+.afa-tabelle th, .afa-tabelle td { padding: 10px 14px; border-top: 1px solid var(--line-2); text-align: right; font-variant-numeric: tabular-nums; }
+.afa-tabelle tr:first-child th { border-top: 0; }
+.afa-tabelle th { color: var(--mut); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.afa-tabelle th:first-child, .afa-tabelle td:first-child { text-align: left; }
+.afa-tabelle td:last-child { text-align: left; color: var(--mut); }
+button.link { background: none; border: 0; padding: 0; margin: 0; color: var(--accent-ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; display: inline; cursor: pointer; }   /* L-67: „Fällig am“ in der Zeile */
+.frist.rot { color: var(--open); font-weight: 700; }                                       /* L-51: Fristfarbe am Datum */
+.frist.gelb { color: var(--accent-ink); font-weight: 700; }
+input.frist-feld.frist-rot { border-color: var(--open); }
+input.frist-feld.frist-gelb { border-color: var(--accent); }
+.filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex: 0 0 138px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--mut); }   /* Q-12: sichtbare Beschriftung von/bis */
+.filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { width: 100%; font-size: 15px; }
+.year-values dd.negativ { color: var(--open); }                                           /* Q-2: negativer Saldo rot */
+/* 0.13.1 (L-66/Q-8): AfA-Tabelle bleibt mobil im viewport — breite Tabelle scrollt in sich */
+@media (max-width: 880px) {
+  table.afa-tabelle { display: block; overflow-x: auto; }
+  .afa-tabelle th, .afa-tabelle td { white-space: nowrap; }
 }

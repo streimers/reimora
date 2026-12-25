@@ -9,3 +9,4 @@ cache/
 docs/
 tests/test_import_golden.py
 tests/test_export.py
+out/

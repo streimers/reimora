@@ -119,7 +119,7 @@ def _steuer_pruefen(liste, steuerrelevant):
     raise Fehler("steuerrelevant: 0/1 (ja/nein) erwartet")
 
 
-def neu(conn, liste, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> dict:
+def neu(conn, liste, text, gilt_fuer=None, steuerrelevant=None, wer="App", grund=None) -> dict:
     if liste not in LISTEN:
         raise Fehler(f"liste: {', '.join(LABELS[l] for l in LISTEN)}")
     text = _text_pruefen(text)
@@ -134,11 +134,11 @@ def neu(conn, liste, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> di
                                (liste, text, gilt, st))
         except sqlite3.IntegrityError:
             raise Fehler(f"„{text}“ gibt es in {LABELS[liste]} schon")
-        log_aenderung(conn, "werteliste", cur.lastrowid, wer, "angelegt")
+        log_aenderung(conn, "werteliste", cur.lastrowid, wer, "angelegt", grund)   # 0.13.1 (L-12): Begründung optional
     return dict(_holen(conn, cur.lastrowid))
 
 
-def umbenennen(conn, wid, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> dict:
+def umbenennen(conn, wid, text, gilt_fuer=None, steuerrelevant=None, wer="App", grund=None) -> dict:
     """Auch benutzte Werte; die Anzeige ändert sich überall (alles joint über die id)."""
     r = _holen(conn, wid)
     text = _text_pruefen(text)
@@ -157,12 +157,12 @@ def umbenennen(conn, wid, text, gilt_fuer=None, steuerrelevant=None, wer="App") 
                          (text, gilt, st, wid))
         except sqlite3.IntegrityError:
             raise Fehler(f"„{text}“ gibt es in {LABELS[r['liste']]} schon")
-        log_aenderung(conn, "werteliste", wid, wer, "geändert", None,
+        log_aenderung(conn, "werteliste", wid, wer, "geändert", grund,
                       {"text": r["text"], "gilt_fuer": r["gilt_fuer"], "steuerrelevant": st})
     return dict(_holen(conn, wid))
 
 
-def loeschen(conn, wid, wer="App") -> dict:
+def loeschen(conn, wid, wer="App", grund=None) -> dict:
     r = _holen(conn, wid)
     tab, col = _VERWENDUNG[r["liste"]]
     n = conn.execute(f"SELECT COUNT(*) FROM {tab} WHERE {col}=?", (wid,)).fetchone()[0]
@@ -172,7 +172,7 @@ def loeschen(conn, wid, wer="App") -> dict:
         raise Fehler("letzter Eintrag – Liste darf nicht leer werden")
     with tx(conn):
         conn.execute("DELETE FROM werteliste WHERE id=?", (wid,))
-        log_aenderung(conn, "werteliste", wid, wer, "gelöscht", None, dict(r))
+        log_aenderung(conn, "werteliste", wid, wer, "gelöscht", grund, dict(r))
     return {"ok": True, "id": wid}
 
 

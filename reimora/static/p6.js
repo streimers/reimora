@@ -20,14 +20,16 @@ async function offeneMonatsvorgaenge() {
   return zeilen;
 }
 
+// 0.13.1 (L-33/Q-5): exakt das Buchungszeilen-Layout — Betrag fluchtet in der Betragsspalte,
+// „Bestätigen“ rechts mit Icon (bleibt mobil sichtbar), Statusbegriff „Zu bestätigen“
 function monatsvorgangZeile(x) {
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: x.href },
       h("span", { class: "ic" }, icon("check")),
       h("span", { class: "booking-copy" }, h("strong", {}, x.titel), h("small", {}, x.unter),
-        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "openT") }, x.ueberfaellig ? "überfällig" : "offen"),
-        h("span", { class: "tag gelb" }, "zu bestätigen"))),   // W6: hinter der Zeile steht noch eine Bestätigung aus
-    h("a", { class: "again", href: x.href }, h("span", {}, "Bestätigen")));   // 0.13.0: Shortcut mit „Bestätigen“ rechts
+        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "gelb") }, "Zu bestätigen"))),   // Monatsvorgang = „Zu bestätigen“
+    h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "offen")),   // x.betrag kommt mit „ €“
+    h("a", { class: "again", href: x.href, "aria-label": `${x.titel} bestätigen` }, icon("check"), h("span", {}, "Bestätigen")));
 }
 
 // ---------------------------------------------------------------- Mieteingang bestätigen (B2, U-29)
@@ -77,12 +79,12 @@ async function viewMieteingangMonat(mvId, periode) {
         box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"), msg);
       } catch (err) { meldung(msg, err.message); }
     } },
-      h("div", { class: "voll" }, h("h2", {}, `${monatsName(m.periode)} — Mieteingang bestätigen`)),
       fld("Zahlungseingang am", datum),
       h("div", { class: "voll liste" }, positionen.map((x) => x.zeile)),
       fld("Notiz / Grund (optional)", grund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen"),
-        " ", h("a", { class: "btn sek", href: `#/mietverhaeltnis/${m.mietverhaeltnis_id}` }, "zum Mietverhältnis")), msg);
+        " ", h("a", { class: "btn sek", href: `#/mietverhaeltnis/${m.mietverhaeltnis_id}` }, "zum Mietverhältnis"),
+        " ", h("a", { class: "btn sek", href: "#/buchungen?status=offen" }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral
     box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"),
       h("p", { class: "muted" }, `Haken weg = schuldet diese Position nicht (Soll wird mit Grund auf 0 gesetzt; nur bei unberührten Zeilen). „gezahlt“ ist der insgesamt gezahlte Betrag des Monats — gebucht wird der Rest. „Differenz akzeptieren“ setzt das Soll auf den gezahlten Betrag.`),
       form);
@@ -117,17 +119,19 @@ async function datenWege(box, neu) {
     catch (err) { meldung(msg, err.message); }
   } }, fld("Bezeichnung", b, "voll"), fld("Anschrift", an, "voll"), fld("Beginn", beginn), fld("Verwaltung (Kontakt)", verw, "voll"),
     h("div", { class: "voll" }, h("strong", {}, "Einheiten"), " (Wohnung, Tiefgarage …) ", h("button", { type: "button", class: "sek", onclick: () => addEinheit() }, "Einheit hinzufügen"), einheitenBox),
-    h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG anlegen")), msg);
+    h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG erfassen")), msg);   // 0.13.1 (L-13): einheitlich „… erfassen“
   const zeile = (w) => h("a", { class: "item mit-av", href: "#/weg/" + w.id }, avatar(w.bezeichnung), h("div", { class: "t" }, w.bezeichnung),
-    h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${w.offene_monate} Monat${w.offene_monate === 1 ? "" : "e"} offen` : ""}`),
-    h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag rot" }, "Zahlung offen") : ""));
-  box.replaceChildren(neuPanel("wege", "Neuer WEG-Eintrag", form, { neu, leer: !wege.length }),
+    h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${zaehlText(w.offene_monate, "Monat", "Monate")} zu bestätigen` : ""}`),
+    h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag gelb" }, "Zu bestätigen") : ""));   // 0.13.1 (Q-5/L-01): Monatsvorgang = „Zu bestätigen“
+  box.replaceChildren(neuPanel("wege", "WEG erfassen", form, { neu, leer: !wege.length }),
     filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.iban, w.kontoinhaber, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge."));
 }
 
 async function viewWeg(id) {
+  // 0.13.1 (L-10): „WEG löschen“ oben rechts in der Titelzeile
+  const aktionen = h("div", { class: "row aktionen" });
   const box = h("div");
-  rahmen("daten", box, "WEG", "wege", null, "…", "");
+  rahmen("daten", box, "WEG", "wege", aktionen, "…", "");
   await guard(box, async () => {
     const [w, kontakte] = await Promise.all([api("/wege/" + id), api("/kontakte")]);
     // 0.13.0: Titel = WEG-Name, Untertitel = „WEG“ bzw. Anschrift
@@ -135,7 +139,19 @@ async function viewWeg(id) {
     if (titelEl) titelEl.textContent = w.bezeichnung;
     if (unterEl) unterEl.textContent = w.anschrift || "WEG";
     const msg = h("div");
+    aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("weg", id, `WEG „${w.bezeichnung}“`, () => { location.hash = "#/daten/wege"; }, msg) }, "WEG löschen"));
     const neu = () => viewWeg(id);
+    // 0.13.1 (L-70): Stammdaten des WEG (Bezeichnung/Anschrift/Beginn) sind hier bearbeitbar
+    const sbez = h("input", { value: w.bezeichnung, required: true }), sans = h("input", { value: w.anschrift || "" });
+    const sbeg = h("input", { type: "date", value: w.beginn || "" });
+    const sgrund = h("input", { placeholder: "optional: Begründung" });
+    const stammdatenForm = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      try { await api("/wege/" + id, { method: "PUT", json: { bezeichnung: sbez.value, anschrift: sans.value, beginn: sbeg.value, grund: sgrund.value } }); neu(); }
+      catch (err) { meldung(msg, err.message); }
+    } }, fld("Bezeichnung", sbez), fld("Anschrift", sans), fld("Beginn", sbeg), fld("Begründung", sgrund, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+        abbrechenPlatz(() => stammdatenForm, () => stammdatenForm.closest("details")?.removeAttribute("open"))), msg);
     // Ereignis erfassen (B4): WEG-Arten, Wirkungen macht das Backend
     const art = h("select", {}, opts(WEG_ARTEN, "Sonstiges"));
     const edatum = h("input", { type: "date", required: true, value: lokalHeute() });
@@ -197,6 +213,7 @@ async function viewWeg(id) {
     box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"),
       kv([["Anschrift", w.anschrift], ["Verwaltung", w.verwaltung_kontakt_id ? h("a", { href: "#/kontakt/" + w.verwaltung_kontakt_id }, (kontakte.find((k) => k.id === w.verwaltung_kontakt_id) || {}).name) : null],
         ["IBAN", w.iban], ["BIC", w.bic], ["Kontoinhaber", w.kontoinhaber], ["Beginn", fmtD(w.beginn)], ["Ende", fmtD(w.ende)]]),
+      h("details", { class: "aktion" }, h("summary", {}, "Bearbeiten"), stammdatenForm),   // 0.13.1 (L-11/L-70): Stammdaten bearbeitbar
       h("h2", {}, "Offene WEG-Zahlungen"),
       w.offene_monate.length ? h("div", { class: "liste" }, w.offene_monate.map((m) => h("a", { class: "item", href: `#/wegzahlung/${id}/${m.periode}` },
         h("div", { class: "t" }, monatsName(m.periode)), h("div", { class: "b" }, h("span", { class: "tag rot" }, `offen ${euro(m.offen_cent)}`)))))
@@ -209,9 +226,7 @@ async function viewWeg(id) {
       w.ereignisse.length ? h("div", { class: "liste" }, w.ereignisse.map((e) => h("div", { class: "item", id: "ereignis-" + e.id },
         h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.titel || ""]), h("div", { class: "s" }, [fmtD(e.datum), e.notiz].filter(Boolean).join(" · ")),
         h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen"))))) : h("p", { class: "muted" }, "Noch keine Ereignisse."),
-      h("h2", {}, "Verlauf"),
-      h("div", { class: "liste" }, w.verlauf.map((v) => h("div", { class: "item" }, h("div", { class: "t" }, v.aktion), h("div", { class: "s" }, [fmtZeit(v.zeit), v.wer, v.grund].filter(Boolean).join(" · "))))),
-      h("p", {}, h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("weg", id, `WEG „${w.bezeichnung}“`, () => { location.hash = "#/daten/wege"; }, msg) }, "WEG löschen")));
+      historieBlock(w.verlauf));   // 0.13.1 (L-09/L-10): „Historie“ klappbar — Löschen steht oben rechts
     springeZuEintrag();
   });
 }
@@ -257,11 +272,12 @@ async function viewWegZahlung(wid, periode) {
         box.replaceChildren(h("a", { href: "#/weg/" + s.weg_id }, "← WEG"), msg);
       } catch (err) { meldung(msg, err.message); }
     } },
-      h("div", { class: "voll" }, h("h2", {}, `${monatsName(s.periode)} — WEG-Zahlung bestätigen`)),
+      // 0.13.1 (L-68): keine h2-Dopplung — der Seitentitel zeigt schon den Monat, der Untertitel den WEG-Namen
       fld("Zahlung am", datum),
       h("div", { class: "voll liste" }, einheiten.map((x) => x.zeile)),
       fld("Notiz / Grund (optional)", grund, "voll"),
-      h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG-Zahlung buchen")), msg);
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG-Zahlung buchen"),
+        " ", h("a", { class: "btn sek", href: `#/weg/${wid}` }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral
     box.replaceChildren(h("a", { href: `#/weg/${wid}` }, "← WEG"),
       h("p", { class: "muted" }, "Je Einheit entstehen zwei Buchungen: „Hausgeld {Einheit} {Monat}“ ohne Rücklagenanteil (Sofort) und „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart „keine“, zählt in den WEG-Topf). Haken weg = nichts an die WEG schulden (Soll 0 mit Grund)."),
       form);
@@ -269,11 +285,12 @@ async function viewWegZahlung(wid, periode) {
 }
 
 // ---------------------------------------------------------------- Verlauf (B6): Änderungshistorie je Datensatz
-async function verlaufBlock(tabelle, id, titel = "Verlauf") {
+// 0.13.1 (L-09): Änderungshistorie heißt überall „Historie“ und ist einheitlich klappbar
+async function verlaufBlock(tabelle, id, titel = "Historie") {
   let eintraege = [];
   try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { /* ohne Verlauf darstellen */ }
   if (!eintraege.length) return null;
-  return h("details", { class: "aktion" }, h("summary", {}, `${titel} (${eintraege.length})`),
+  return h("details", { class: "historie" }, h("summary", {}, `${titel} (${eintraege.length})`),
     h("div", { class: "liste" }, eintraege.map((v) => h("div", { class: "item" },
       h("div", { class: "t" }, v.aktion), h("div", { class: "s" }, [fmtZeit(v.zeit), v.wer, v.grund].filter(Boolean).join(" · "))))));
 }

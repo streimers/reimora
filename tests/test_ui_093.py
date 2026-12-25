@@ -28,7 +28,7 @@ def test_a1_daten_uebersicht_und_tabbar():
     assert "daten-kacheln" in lies("style.css")
     # Desktop-Sidebar bleibt auf der Unterseite
     sidebar = app.split('const navLink')[1].split('const objekt')[0]
-    assert '#/daten/mietverhaeltnisse' in sidebar
+    assert 'href: id === "daten" ? "#/daten" : "#/" + id' in sidebar   # 0.13.1 (L-21): Hauptlink auf die Übersicht
 
 
 def test_a2_fab_kontextbezogen():
@@ -38,11 +38,12 @@ def test_a2_fab_kontextbezogen():
     assert 'NEU_TEXT[datenSeite] || "Eintrag erfassen"' in app          # Daten-Unterseiten: passendes Anlegen
     # Detailseiten blenden den FAB aus
     # 0.13.0: Detailseiten tragen Titel/Untertitel nach dem Laden (Platzhalter "…" statt null)
-    for snippet in ('rahmen("buchungen", box, "Buchung", null, null, "…", "")',
-                    'rahmen("tickets", box, "Ticket", null, null, "…", "")',
-                    'rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, "…", "")',
-                    'rahmen("daten", box, "Objekt", "objekte", null, "…", "")',
-                    'rahmen("daten", box, "Kontakt", von, null, "…", "")'):
+    # 0.13.1 (L-10): Detailseiten tragen ihre zerstörenden Aktionen im Titelzeilen-Slot
+    for snippet in ('rahmen("buchungen", box, "Buchung", null, aktionen, "…", "")',
+                    'rahmen("tickets", box, "Ticket", null, aktionen, "…", "")',
+                    'rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", aktionen, "…", "")',
+                    'rahmen("daten", box, "Objekt", "objekte", aktionen, "…", "")',
+                    'rahmen("daten", box, "Kontakt", von, aktionen, "…", "")'):
         assert any(snippet in t for t in alles.values()), snippet
     assert 'rahmen("daten", box, "Daten", null, null, "Stammdaten der Vermietung");' in lies("p4.js")  # Übersicht: kein FAB
 
@@ -51,7 +52,7 @@ def test_a3_vorlage_leeren():
     p2 = lies("p2.js")
     # 0.13.0: „Vorlage leeren“ leert alles — Kategorie zurück auf „– bitte wählen –“, Steuerart bleibt „Sofort“
     assert 'vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; an.value = ""; kat.value = ""; st.value = "Sofort";' in p2
-    assert "angefasst.clear(); vorlage.hidden = true;" in p2
+    assert 'angefasst.clear(); vorlagenSelect.value = ""; vorlage.hidden = true;' in p2   # 0.13.1 (L-59)
     assert "> \"leeren\"" not in p2
     assert 'opts(AKAT, "", "– bitte wählen –")' in p2 and '"keine"], "Sofort")' in p2
 
@@ -88,15 +89,16 @@ def test_a7_bearbeiten_und_bezahlt_markieren():
     p2 = lies("p2.js")
     assert "function eintragBearbeiten" in p2 and 'api("/eintraege/" + e.id, { method: "PUT"' in p2
     assert 'eintragBearbeiten(e, o, neuLaden)' in p2
-    # 0.13.0: Grund im Bearbeiten optional
-    assert 'const eGrund = h("input", { placeholder: "optional: Grund der Änderung" });' in app
-    assert 'required: true });' in p2.split("function eintragBearbeiten")[1].split("async function viewTicket")[0]
+    # 0.13.1 (Q-4): Begründung überall optional — kein required-Feld mehr im Eintrag-Bearbeiten
+    assert 'const grund = h("input", { placeholder: "optional: Begründung" });' in p2
+    assert 'required: true });' not in p2.split("function eintragBearbeiten")[1].split("async function viewTicket")[0]
 
 
 def test_a8_mehrfachfilter():
     app = lies("app.js")
     assert "function mehrfachFeld(" in app and "function filterWerte(" in app
-    assert '"alle …"' in app
+    # „alle …“-Rücksetzknopf unten im Panel trägt jetzt den Namen des Filters (Fix 4)
+    assert 'class: "sek mselect-alles"' in app and '}, leerLabel));' in app
     # Buchungen: drei Mehrfachfilter statt Selects, URL mehrwertig
     assert 'mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go)' in app
     assert 'mehrfachFeld("alle Steuerarten"' in app and 'mehrfachFeld("alle Status", STATUS_OPTIONEN' in app
@@ -134,7 +136,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.13.0"
-    assert 'reimora-shell-v30' in lies("sw.js")
+    assert config.VERSION == "0.13.1"
+    assert 'reimora-shell-v32' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## 0.13.0" in changelog
+    assert "## 0.13.1" in changelog

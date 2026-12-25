@@ -101,12 +101,9 @@ def jahreswerte(conn, jahr: int) -> dict:
         # — dieselbe Menge wie /zahlungen?topf=1, für die Unterzeile der Kachel „WEG-Rücklagen“
         "topf_zeilen": sum(1 for r in j if r["kategorie_schluessel"] in ("erhaltungsruecklage", "vorschuss_weg") or r["weg_topf"]),
     }
-    # Leitwert (Sören 21.12.): AfA hängt an den Anschaffungskosten, nicht am Zahlungsstand → inkl. offener Raten;
-    # „davon bezahlt“ ist die Zahlungsstand-Sicht (= bisherige Sollzahl 434.063,80).
-    w["afa_wohnung_leitwert_cent"] = w["afa_wohnung_kumuliert_inkl_offen_cent"]
-    w["afa_wohnung_davon_bezahlt_cent"] = w["afa_wohnung_kumuliert_cent"]
-    w["afa_kueche_leitwert_cent"] = w["afa_kueche_kumuliert_inkl_offen_cent"]
-    w["afa_kueche_davon_bezahlt_cent"] = w["afa_kueche_kumuliert_cent"]
+    # 0.13.1 (Q-7/L-41): AfA-Basis/„davon bezahlt“ entfallen aus Jahreswerten und Anzeige — AfA lebt
+    # nur noch in der Tabelle am Objekt und den zwei Jahreswerten im Steuer-Abschnitt (afa_*_kumuliert_*
+    # bleiben interne Rechengrößen für den Golden-Vergleich mit der Excel E38/E39).
     w["kredit_gesamt_cent"] = w["kredit_355_cent"] + w["kredit_100_cent"]
     summe = int(get_setting(conn, "kredit_summe_cent", config.KREDIT_SUMME_CENT))
     w["kredit_rest_cent"] = summe - w["kredit_gesamt_cent"]
@@ -136,10 +133,47 @@ def jahreswerte(conn, jahr: int) -> dict:
             "WHERE z.status='aktiv' AND z.richtung='Einnahme' "
             f"AND COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER))=? "
             "GROUP BY wk.text ORDER BY wk.text COLLATE NOCASE", (jahr,))]
+    # 0.13.1 (Q-6/L-37): feste Aufschlüsselung aller Einnahmen im Buchungsjahr (zahlung.jahr, dieselbe
+    # Basis wie einnahmen_alle_cent — kein NULL-Verlust über das Zuflussjahr); die Zeilen summieren
+    # zur Kachel. Sonstiges = alle übrigen Kategorien (Vorschuss WEG, Darlehensrückfluss, künftige).
+    w["einnahmen_alle_aufschl"] = einnahmen_alle_aufschl(conn, jahr)
     from . import afa
     w.update(afa.jahreswerte_fuer(conn, jahr))     # afa_wohnung_cent, afa_kueche_cent, afa_gesamt_cent
     w["anzeige"] = {k[:-5]: fmt_cent(v) for k, v in w.items() if k.endswith("_cent") and isinstance(v, int)}
     return w
+
+
+_AUF_SCHLUESSEL = (("kueche", "Küche"), ("stellplatz", "Stellplatz"),
+                   ("nebenkosten", "Nebenkosten"), ("miete", "Miete"))
+
+
+def einnahmen_alle_aufschl(conn, jahr: int) -> dict:
+    """0.13.1 (Q-6): {kueche, stellplatz, nebenkosten, miete, sonstiges} mit betrag_cent/anzahl_zeilen
+    über alle aktiven Einnahmen des Buchungsjahres; Summe der Zeilen = einnahmen_alle_cent."""
+    out = {key: {"betrag_cent": 0, "anzahl_zeilen": 0} for key, _ in _AUF_SCHLUESSEL}
+    out["sonstiges"] = {"betrag_cent": 0, "anzahl_zeilen": 0}
+    for r in conn.execute(
+            "SELECT wk.text AS kategorie, COUNT(*) AS n, SUM(z.betrag_cent) AS s FROM zahlung z "
+            "JOIN werteliste wk ON wk.id=z.kategorie_id "
+            "WHERE z.status='aktiv' AND z.richtung='Einnahme' AND z.jahr=? GROUP BY wk.text", (jahr,)):
+        key = next((k for k, text in _AUF_SCHLUESSEL if text == r["kategorie"]), "sonstiges")
+        out[key]["betrag_cent"] += -(r["s"] or 0)
+        out[key]["anzahl_zeilen"] += r["n"]
+    return out
+
+
+def alle_jahre(conn) -> dict:
+    """0.13.1 (Q-1): Dashboard = Gesamtsicht über alle Jahre — Ausgaben nach Zahlungsstatus der
+    aktiven Buchungen; Storno-Paare heben sich netto auf (beide Zeilen zählen mit entgegengesetztem
+    Vorzeichen). Einnahmen zählen nicht (Q-10: „Unbezahlt“ = nur angelegte Ausgaben)."""
+    def s(sql):
+        return conn.execute(sql).fetchone()[0] or 0
+    return {
+        "bezahlt_cent": s("SELECT COALESCE(SUM(betrag_cent),0) FROM zahlung "
+                          "WHERE status='aktiv' AND richtung='Ausgabe' AND bezahlt='ja'"),
+        "offen_cent": s("SELECT COALESCE(SUM(betrag_cent),0) FROM zahlung "
+                        "WHERE status='aktiv' AND richtung='Ausgabe' AND bezahlt='nein'"),
+    }
 
 
 def jahre(conn) -> list[int]:
@@ -156,8 +190,9 @@ ANZEIGE_GRUPPEN = (
     ("WEG-Topf", ("weg_topf_zufluss_jahr", "weg_topf_minderung_jahr", "vorschuss_weg", "weg_topf")),
 )
 ANZEIGE_LABELS = {
-    "gesamt": "Ausgaben gesamt", "hausgeld": "Hausgeld", "bezahlt": "Ausgaben bezahlt",
-    "offen": "Ausgaben unbezahlt", "ohne_status": "Ohne Zahlungsstatus", "einnahmen_alle": "Einnahmen",
+    # 0.13.1 (Q-5/L-01): Statusbegriffe global — Beglichen/Unbezahlt statt „Ausgaben bezahlt/unbezahlt“
+    "gesamt": "Ausgaben gesamt", "hausgeld": "Hausgeld", "bezahlt": "Beglichen",
+    "offen": "Unbezahlt", "ohne_status": "Ohne Zahlungsstatus", "einnahmen_alle": "Einnahmen",
     "finanzierung": "Finanzierung", "sofort": "Sofort", "zinsen": "Zinsen", "tilgung": "Tilgung",
     "kredit_rest": "Kredit Rest", "eigenkapital": "Eigenkapital",
     "einnahmen": "Einnahmen (steuerrelevant)", "afa_wohnung": "AfA Gebäude", "afa_kueche": "AfA Küche",

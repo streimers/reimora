@@ -138,7 +138,7 @@ def test_ausblenden_wiederherstellen_summen_und_suche(conn):
                                         steuerart="Sofort", empfaenger="Müller"))
     assert suche.suchen(conn, "Schornstein")
     with pytest.raises(core.Fehler):
-        core.ausblenden(conn, z["id"], "  ")
+        core.ausblenden(conn, z["id"], "  ")     # Ausblenden ist nicht in der Q-4-Liste: Grund bleibt Pflicht
     core.ausblenden(conn, z["id"], "Eingabefehler")
     assert auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 0
     assert not suche.suchen(conn, "Schornstein")
@@ -147,7 +147,8 @@ def test_ausblenden_wiederherstellen_summen_und_suche(conn):
     core.wiederherstellen(conn, z["id"], "doch richtig")
     assert auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 8000
     assert suche.suchen(conn, "Schornstein")
-    assert [v["aktion"] for v in core.verlauf(conn, "zahlung", z["id"])] == ["angelegt", "ausgeblendet", "wiederhergestellt"]
+    # 0.13.1 (L-08): Verläufe kommen neueste zuerst
+    assert [v["aktion"] for v in core.verlauf(conn, "zahlung", z["id"])] == ["wiederhergestellt", "ausgeblendet", "angelegt"]
 
 
 def test_aendern_grund_optional_und_schreibt_verlauf(conn):
@@ -157,7 +158,7 @@ def test_aendern_grund_optional_und_schreibt_verlauf(conn):
     with pytest.raises(core.Fehler):
         core.zahlung_aendern(conn, z["id"], {"betrag_cent": 5}, "Korrektur")   # Betrag nur per Storno
     core.zahlung_aendern(conn, z["id"], {"notiz": "neu"}, "Notiz ergänzt")
-    v = core.verlauf(conn, "zahlung", z["id"])[-1]
+    v = core.verlauf(conn, "zahlung", z["id"])[0]   # 0.13.1 (L-08): neueste zuerst
     assert v["aktion"] == "geändert" and v["grund"] == "Notiz ergänzt"
 
 
@@ -184,4 +185,4 @@ def test_datumsaenderung_verschiebt_jahr_bei_app_buchung(conn):
     n = core.zahlung_aendern(conn, z["id"], {"datum_zahlung": "2026-01-02"}, "Datum korrigiert")
     assert n["jahr"] == 2026
     assert auswertung.jahreswerte(conn, 2025)["sofort_cent"] == 0 and auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 1000
-    assert core.verlauf(conn, "zahlung", z["id"])[-1]["vorher_json"].count("2025") >= 1
+    assert core.verlauf(conn, "zahlung", z["id"])[0]["vorher_json"].count("2025") >= 1   # 0.13.1 (L-08): neueste zuerst

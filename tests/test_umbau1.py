@@ -26,7 +26,7 @@ def test_migration_005_zaehlproben_und_fts_neu_aufgebaut(data_dir):
     assert c.execute("PRAGMA user_version").fetchone()[0] == 4
     vorher = zaehle(c, "dokument", "dokument_fakt", "eingang", "eintrag_anhang", "zahlung", "vorgang", "eintrag")
     assert vorher == {"dokument": 2, "dokument_fakt": 1, "eingang": 1, "eintrag_anhang": 1, "zahlung": 2, "vorgang": 1, "eintrag": 1}
-    assert db.migrate(c) == 14 and c.execute("PRAGMA user_version").fetchone()[0] == 14
+    assert db.migrate(c) == 15 and c.execute("PRAGMA user_version").fetchone()[0] == 15
     nachher = zaehle(c, "dokument", "eintrag_anhang", "zahlung", "vorgang", "eintrag")
     assert nachher == {"dokument": 0, "eintrag_anhang": 0, "zahlung": 2, "vorgang": 1, "eintrag": 1}       # Buchungen/Tickets bleiben
     assert not c.execute("SELECT name FROM sqlite_master WHERE name IN ('dokument_fakt','eingang','idx_fakt_dokument','idx_eingang_drive')").fetchall()
@@ -40,7 +40,7 @@ def test_migration_005_zaehlproben_und_fts_neu_aufgebaut(data_dir):
     assert [x["typ"] for x in suche.suchen(c, "Handwerker")] == ["zahlung"]
     assert {x["typ"] for x in suche.suchen(c, "Wasserfleck")} == {"vorgang", "eintrag"}                  # Eintrag trägt den Ticket-Titel
     assert [x["typ"] for x in suche.suchen(c, "Foto")] == ["eintrag"]
-    assert db.migrate(c) == 14                                                                              # idempotent
+    assert db.migrate(c) == 15                                                                              # idempotent
     c.close()
 
 
@@ -55,7 +55,7 @@ def test_migration_von_v2_ueber_alle_stufen(data_dir):
     c.execute("INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel) VALUES ('a.pdf','a.pdf','s',1,'application/pdf','Alt')")
     c.execute("INSERT INTO eingang(dateiname,anzeigename,sha256,groesse,mime,herkunft) VALUES ('e.pdf','e.pdf','s2',1,'application/pdf','Upload')")
     c.execute("INSERT INTO objekt(bezeichnung) VALUES ('Bleibt')")
-    assert [n for n, _ in db._migrations()] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] and db.migrate(c) == 14 == db.neueste_version()
+    assert [n for n, _ in db._migrations()] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] and db.migrate(c) == 15 == db.neueste_version()
     assert zaehle(c, "dokument", "objekt") == {"dokument": 0, "objekt": 1}
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     c.close()
@@ -65,7 +65,7 @@ def test_frische_datenbank_hat_keine_entfernten_tabellen(conn):
     namen = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert not namen & {"dokument_fakt", "eingang"}
     assert {"dokument", "eintrag_anhang", "zahlung", "vorgang", "eintrag", "mcp_aufruf"} <= namen
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
 
 
 # ---------------------------------------------------------------- Testdaten über die API
@@ -213,15 +213,20 @@ def test_finanz_export_reproduziert_die_vier_sollzahlen(conn, fixture_xlsx, tmp_
     assert round(ws.cell(kopf, 4).value, 2) == 266379.02            # 2026 bezahlt
     assert round(ws.cell(kopf, 6).value, 2) == 6617.15              # Finanzierung
     assert round(ws.cell(kopf, 7).value, 2) == 411.87               # Sofort
-    assert "davon bezahlt: Wohnung 434.063,80" in ws.cell(kopf + 7, 2).value      # AfA (Zahlungsstand-Sicht)
+    # 0.13.1 (Q-7): AfA-Basis-/„davon bezahlt“-Zeilen sind raus — stattdessen die WEG-Topf-Zeilen
+    assert ws.cell(kopf + 5, 5).value == "WEG-Topf (Bestand):"
+    assert ws.cell(kopf + 7, 5).value == "Topf-Minderung (Häkchen):"
     # und identisch zur Backend-Auswertung (eine Quelle der Wahrheit)
     w = auswertung.jahreswerte(conn, 2026)
-    assert (w["bezahlt_cent"], w["finanzierung_cent"], w["sofort_cent"], w["afa_wohnung_davon_bezahlt_cent"]) == (26637902, 661715, 41187, 43406380)
-    # Vollexport: dieselben Zahlen in der Übersicht
+    assert (w["bezahlt_cent"], w["finanzierung_cent"], w["sofort_cent"]) == (26637902, 661715, 41187)
+    assert "afa_wohnung_davon_bezahlt_cent" not in w and "afa_wohnung_leitwert_cent" not in w   # 0.13.1 (Q-7)
+    assert round(ws.cell(kopf + 5, 6).value, 2) == round(w["weg_topf_cent"] / 100, 2)
+    # Vollexport: dieselben Zahlen in der Übersicht (AfA-Spalte → WEG-Topf-Spalten, 0.13.1/Q-7)
     v = exporter.vollexport(conn, tmp_path)
     u = load_workbook(tmp_path / v["datei"])["Übersicht"]
     jahr2026 = [[cell.value for cell in row] for row in u.iter_rows() if row[0].value == 2026][0]
-    assert [round(float(x), 2) for x in jahr2026[1:2] + jahr2026[4:7]] == [266379.02, 434063.80, 6617.15, 411.87]
+    assert [round(float(x), 2) for x in jahr2026[1:2] + jahr2026[6:8]] == [266379.02, 6617.15, 411.87]
+    assert round(float(jahr2026[4]), 2) == round(w["weg_topf_cent"] / 100, 2)
 
 
 def test_finanz_export_zeitraum_waehlt_jahresblaetter(conn, fixture_xlsx, tmp_path):

@@ -20,7 +20,7 @@ function eurCent(s, feld) {
 const ganz = (s) => { s = String(s || "").trim(); return s === "" ? null : parseInt(s, 10); };
 const verweisLink = (v) => !v ? null : /^https?:\/\//i.test(v) ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Link") : h("span", {}, "Ordner: " + v);
 
-// Löschen mit Schranke (0.7.0): Vorschau → Bestätigung mit Kaskadenliste → Grund (Pflicht) → DELETE
+// Löschen mit Schranke (0.7.0): Vorschau → Bestätigung mit Kaskadenliste → Begründung (0.13.1/Q-4: optional) → DELETE
 // 0.13.0: ruecklage_bewegung ist weg (Tabelle entfernt)
 const LOESCH_PFAD = {
   kontakt: "/kontakte/", objekt: "/objekte/", mietverhaeltnis: "/mietverhaeltnisse/", mietanpassung: "/mietanpassungen/",
@@ -94,7 +94,7 @@ function ereignisFormular(ctx, e, fertig) {
   const kdatum = h("input", { type: "date", value: e?.kaution_datum || "" });
   const kbetrag = h("input", { inputmode: "decimal", value: e && e.kaution_cent !== null && e.kaution_cent !== undefined ? cents(e.kaution_cent) : "" });
   const zid = h("input", { type: "number", min: 1, placeholder: "optional", value: e?.zahlung_id ?? "" });
-  const grund = h("input", { placeholder: "optional: Grund der Änderung" });
+  const grund = h("input", { placeholder: "optional: Begründung" });
   const msg = h("div");
   const ltitel = fld("Titel", titel), lkd = fld("", kdatum), lkb = fld("Kaution €", kbetrag);
   const felder = [
@@ -154,7 +154,7 @@ function ereignisFormular(ctx, e, fertig) {
       fertig();
     } catch (err) { meldung(msg, err.message); }
   } }, fld("Art", art), fld("Datum", datum), ...felder.map(([, el]) => el), fld("Link zum Dokument", verweis, "voll"), fld("Notiz", notiz, "voll"),
-    anp ? [anp.zeile, anp.block] : null, neu ? null : fld("Grund (Änderungsverlauf)", grund, "voll"));
+    anp ? [anp.zeile, anp.block] : null, neu ? null : fld("Begründung", grund, "voll"));
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, neu ? "Ereignis speichern" : "Speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form),
       neu ? () => form.closest("details")?.removeAttribute("open") : fertig)), msg);   // W3: Rückfrage nur bei Änderung
@@ -197,11 +197,11 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
 
 function standBearbeiten(s, neuladen) {
   const msg = h("div"), datum = h("input", { type: "date", required: true, value: s.datum }), wert = h("input", { inputmode: "decimal", required: true, value: String(s.wert).replace(".", ",") });
-  const notiz = h("input", { value: s.notiz || "" }), grund = h("input", { placeholder: "optional: Grund der Änderung" });
+  const notiz = h("input", { value: s.notiz || "" }), grund = h("input", { placeholder: "optional: Begründung" });
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehlerstaende/" + s.id, { method: "PUT", json: { datum: datum.value, wert: wert.value, notiz: notiz.value, grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, h("div", { class: "voll" }, h("strong", {}, `${s.zaehler} ändern`)), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), fld("Grund (Änderungsverlauf)", grund, "voll"));
+  } }, h("div", { class: "voll" }, h("strong", {}, `${s.zaehler} ändern`)), fld("Datum", datum), fld("Stand", wert), fld("Notiz", notiz, "voll"), fld("Begründung", grund, "voll"));
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
   return form;
@@ -236,7 +236,7 @@ function zaehlerBlock(o, neuladen) {
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (z) => {
-    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? `${z.staende} Zählerstand/-stände` : "keine Stände", z.notiz ? " · " + z.notiz : ""]),
+    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? zaehlText(z.staende, "Zählerstand", "Zählerstände") : "keine Stände", z.notiz ? " · " + z.notiz : ""]),   // 0.13.1 (L-03)
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(zaehlerBearbeiten(z, neuladen)) }, "ändern"), " ",
         h("button", { class: "sek", type: "button", onclick: () => loesche("zaehler", z.id, "Zähler", neuladen, msg) }, "löschen")));
     return el;
@@ -246,11 +246,11 @@ function zaehlerBlock(o, neuladen) {
 }
 
 function zaehlerBearbeiten(z, neuladen) {
-  const msg = h("div"), f = zaehlerFelder(z), grund = h("input", { placeholder: "optional: Grund der Änderung" });
+  const msg = h("div"), f = zaehlerFelder(z), grund = h("input", { placeholder: "optional: Begründung" });
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/zaehler/" + z.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"));
+  } }, ...f.felder, fld("Begründung", grund, "voll"));
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
   return form;
@@ -288,11 +288,11 @@ function vertragBlock(o, kontakte, neuladen) {
 }
 
 function vertragBearbeiten(v, kontakte, neuladen) {
-  const msg = h("div"), f = vertragFelder(v, kontakte), grund = h("input", { placeholder: "optional: Grund der Änderung" });
+  const msg = h("div"), f = vertragFelder(v, kontakte), grund = h("input", { placeholder: "optional: Begründung" });
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     try { await api("/vertraege/" + v.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"));
+  } }, ...f.felder, fld("Begründung", grund, "voll"));
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3: Rückfrage nur bei Änderung
   return form;

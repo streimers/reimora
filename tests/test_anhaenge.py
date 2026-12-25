@@ -89,8 +89,7 @@ def test_anhang_loeschen_mit_grund(c, data_dir):
     vid = c.post("/api/vorgaenge", json={"titel": "Löschtest"}).json()["id"]
     e = c.post(f"/api/vorgaenge/{vid}/eintraege", json={"text": "Foto"}).json()
     d = up(c, f"/api/vorgaenge/{vid}/anhang", "a.jpg", JPG, eintrag_id=str(e["id"])).json()
-    assert c.request("DELETE", f"/api/anhaenge/{d['id']}", json={}).status_code == 422
-    r = c.request("DELETE", f"/api/anhaenge/{d['id']}", json={"grund": "Fehlaufnahme"})
+    r = c.request("DELETE", f"/api/anhaenge/{d['id']}", json={})       # 0.13.1 (Q-4): Begründung optional
     assert r.status_code == 200 and r.json() == {"ok": True, "id": d["id"], "datei_entfernt": True}
     assert not (data_dir / "Anhaenge" / d["dateipfad"]).exists()
     assert c.get(f"/api/anhaenge/{d['id']}").status_code == 404
@@ -99,7 +98,7 @@ def test_anhang_loeschen_mit_grund(c, data_dir):
     x = db.connect()
     try:
         a = x.execute("SELECT aktion, grund FROM aenderung WHERE tabelle='dokument' AND datensatz_id=? ORDER BY id DESC LIMIT 1", (d["id"],)).fetchone()
-        assert tuple(a) == ("gelöscht", "Fehlaufnahme")
+        assert tuple(a) == ("gelöscht", None)     # 0.13.1 (Q-4): ohne Begründung gelöscht
         assert x.execute("SELECT aktion FROM aenderung WHERE tabelle='eintrag' AND datensatz_id=? ORDER BY id DESC LIMIT 1", (e["id"],)).fetchone()[0] == "Anhang gelöscht"
     finally:
         x.close()
