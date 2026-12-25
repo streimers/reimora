@@ -503,10 +503,14 @@ async function viewBuchungen(oeffnen = false) {
     const filterUrl = (n, p = {}) => { if (katSet.size) n.set("kategorie", [...katSet].join(","));
       if (stSet.size) n.set("steuerart", [...stSet].join(","));
       if (statusSet.size) n.set("status", [...statusSet].join(","));
-      if (wegTopf) n.set("weg_topf", "1"); if (topf) n.set("topf", "1");
+      // Fix-Runde 3: auch WEG-Topf-Parameter aus p nehmen (Closure-Werte ließen sich nicht zurücksetzen)
+      const wt = "weg_topf" in p ? p.weg_topf : (wegTopf ? "1" : ""), tp = "topf" in p ? p.topf : (topf ? "1" : "");
+      if (wt) n.set("weg_topf", "1"); if (tp) n.set("topf", "1");
       const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;
       if (v) n.set("von", v); if (b) n.set("bis", b);
-      const r = "richtung" in p ? p.richtung : richtung; if (r) n.set("richtung", r); return n; };
+      const r = "richtung" in p ? p.richtung : richtung; if (r) n.set("richtung", r);
+      for (const [k, val] of [...n]) if (!val) n.delete(k);      // leere Parameter (von=, bis= …) raus
+      return n; };
     const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n, p); };
     // 0.13.0-Fix 1: „alle Jahre“ ohne jahr-Parameter laden (die API kennt kein jahr=alle);
     // die drei Kacheln zeigen das Fokus-Jahr (state.jahr), nicht „alle“
@@ -534,7 +538,7 @@ async function viewBuchungen(oeffnen = false) {
     const jahrSelect = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = e.target.value === "alle" ? null : +e.target.value; go({ jahr: e.target.value }); } },
       [h("option", { value: "alle", selected: jahr === "alle" }, "alle Jahre"),
         ...(u.jahre.length ? u.jahre : [+jahr]).map((j) => h("option", { value: j, selected: String(j) === jahr }, j))]);
-    const topfSelect = h("select", { "aria-label": "WEG-Topf", onchange: (e) => { const n = filterUrl(new URLSearchParams({ jahr, weg_topf: "", topf: "" }), { richtung }); if (e.target.value === "minderung") n.set("weg_topf", "1"); if (e.target.value === "menge") n.set("topf", "1"); location.hash = "#/buchungen?" + n; } },
+    const topfSelect = h("select", { "aria-label": "WEG-Topf", onchange: (e) => go({ richtung, weg_topf: e.target.value === "minderung" ? "1" : "", topf: e.target.value === "menge" ? "1" : "" }) },   // Fix-Runde 3: beide Parameter immer mitgeben
       opts([["", "WEG-Topf: alle"], ["minderung", "mindert Topf"], ["menge", "Topf-Menge"]], topf ? "menge" : wegTopf ? "minderung" : ""));
     const vonFeld = h("input", { type: "date", value: fVon, "aria-label": "von", onchange: (e) => go({ von: e.target.value, bis: fBis }) });
     const bisFeld = h("input", { type: "date", value: fBis, "aria-label": "bis", onchange: (e) => go({ von: fVon, bis: e.target.value }) });

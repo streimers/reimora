@@ -312,6 +312,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
             h("label", { class: "check" }, x.akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", x.pgrund)))));
       } catch (err) {
         mpositionen = [];
+        mposBox.replaceChildren();      // Fix-Runde 3: alte Positionszeilen raus (auch bei anderen Fehlern)
         // 0.13.0-Fix 8 (Sören 25.12.): „Keine Soll-Zeilen für {Monat}“ ist kein Fehler — grauer Hinweis
         if (/^Keine Soll-Zeilen/.test(err.message)) mposBox.replaceChildren(h("p", { class: "muted" }, err.message));
         else meldung(ergebnis, err.message);

@@ -37,8 +37,27 @@ def test_fix2_zeitraumfilter_wirklich_in_der_url_und_anfrage():
     assert 'const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;' in app
     # von/bis gehen an die API (die seit 0.13.0 filtert), nicht nur in die URL
     assert 'if (fVon) zq.set("von", fVon);' in app and 'if (fBis) zq.set("bis", fBis);' in app
-    # Leeren des Datums landet als leerer Wert in p und verschwindet aus der URL
+    # Leeren des Datums landet als leerer Wert in p; filterUrl entfernt leere Parameter aus der URL
     assert 'go({ von: e.target.value, bis: fBis })' in app and 'go({ von: fVon, bis: e.target.value })' in app
+    assert 'for (const [k, val] of [...n]) if (!val) n.delete(k);' in app   # kein `von=`, `bis=`, `weg_topf=` mehr
+
+
+# ---------------------------------------------------------------- Fix-Runde 3
+def test_runde3_weg_topf_filter_laesst_sich_zuruecksetzen():
+    """FilterUrl muss weg_topf/topf aus den Parametern nehmen (Closure-Werte ließen sich nicht
+    zurückstellen und verUNDeten sich), und der topfSelect-Handler gibt beide immer mit."""
+    app = lies("app.js")
+    assert 'if (wegTopf) n.set("weg_topf", "1"); if (topf) n.set("topf", "1");' not in app
+    assert 'const wt = "weg_topf" in p ? p.weg_topf : (wegTopf ? "1" : ""), tp = "topf" in p ? p.topf : (topf ? "1" : "");' in app
+    assert 'if (wt) n.set("weg_topf", "1"); if (tp) n.set("topf", "1");' in app
+    assert "onchange: (e) => go({ richtung, weg_topf: e.target.value === \"minderung\" ? \"1\" : \"\", topf: e.target.value === \"menge\" ? \"1\" : \"\" })" in app
+
+
+def test_runde3_lademonat_fehler_leert_positionsbox():
+    p2 = lies("p2.js")
+    catch_block = p2.split("const ladeMonat")[1].split("const mform")[0]
+    assert "mpositionen = [];" in catch_block
+    assert "mposBox.replaceChildren();      // Fix-Runde 3" in catch_block   # alte Zeilen raus bei jedem Fehler
 
 
 # ---------------------------------------------------------------- Fix 3: werteliste anlegen

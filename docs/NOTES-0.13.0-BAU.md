@@ -154,6 +154,19 @@ akzeptieren“ + Grund, Monat 2026-12 grauer Hinweis „Keine Soll-Zeilen“ sta
 `/config/.hermes/cache/scratch/reimora-fixcheck/shots/`). Suite: 409 grün, `node --check` ok,
 Golden unverändert. „Miete“ bleibt wie entschieden.
 
+## Dritte Fix-Runde (Reste aus Prüfung von `2e9e748`/`bf3e67c`; 25.12.2026)
+
+1. **WEG-Topf-Auswahl (mittel):** `filterUrl` nimmt `weg_topf`/`topf` aus den Parametern statt aus
+   der Closure — „WEG-Topf: alle“ funktioniert, kein UND der beiden Parameter mehr; der
+   `topfSelect`-Handler gibt beide Parameter immer mit (`go({ richtung, weg_topf …, topf … })`).
+   Zus entfernt `filterUrl` leere Parameter aus der URL (kein `von=`, `bis=`, `weg_topf=` mehr).
+2. **`ladeMonat`-catch (niedrig):** bei jedem Fehler `mposBox.replaceChildren()` — keine alten
+   Positionszeilen neben der Fehlermeldung.
+3. **Kosmetik:** Testkommentar präzisiert — durch die Parameter-Bereinigung verschwindet das
+   geleerte Datum jetzt tatsächlich aus der URL (vorher blieb `von=` leer stehen).
+
+Suite: 411 grün (13 in test_0130_fixes.py), `node --check` ok, Golden unverändert.
+
 ## Offene Punkte / Wartungsfenster (nicht Teil dieses Baus)
 - Deploy: Add-on-Update auf Live-DB (läuft dann auf v14) im vereinbarten Wartungsfenster — Koordination.
 - Danach MCP: id 47/49 stornieren, Turnus neu buchen (279,92 € Hausgeld Sofort + 41,08 €
