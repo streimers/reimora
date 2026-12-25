@@ -97,6 +97,9 @@ def jahreswerte(conn, jahr: int) -> dict:
         "anzahl_zeilen": len(j),
         "ausgaben_zeilen": sum(1 for r in j if r["richtung"] == "Ausgabe"),
         "einnahmen_zeilen": sum(1 for r in j if r["richtung"] == "Einnahme"),
+        # 0.13.0-Fix 7: Zähler der Topf-Menge (Kategorie Erhaltungsrücklage/Vorschuss WEG oder Häkchen)
+        # — dieselbe Menge wie /zahlungen?topf=1, für die Unterzeile der Kachel „WEG-Rücklagen“
+        "topf_zeilen": sum(1 for r in j if r["kategorie_schluessel"] in ("erhaltungsruecklage", "vorschuss_weg") or r["weg_topf"]),
     }
     # Leitwert (Sören 21.12.): AfA hängt an den Anschaffungskosten, nicht am Zahlungsstand → inkl. offener Raten;
     # „davon bezahlt“ ist die Zahlungsstand-Sicht (= bisherige Sollzahl 434.063,80).

@@ -96,3 +96,78 @@ def test_fix6_ausgabe_hat_eigenes_notizfeld():
     assert 'fld("Notiz", an, "voll")' in p2
     # „Vorlage leeren“ leert das Ausgabe-Notizfeld, nicht das Einnahme-Feld
     assert 'rnr.value = ""; an.value = "";' in p2 and "en2.value = \"\"; kat.value" not in p2
+
+
+# ---------------------------------------------------------------- Fix 7: WEG-Rücklagen-Kachel
+def test_fix7_topf_zeilen_zaehler_und_unterzeile(conn):
+    from app import auswertung, core
+    # Topf-Menge: Rücklage + Vorschuss + Häkchen-Zeile = 3; Hausgeld und normale Ausgabe zählen nicht
+    core.zahlung_anlegen(conn, {"verwendung": "Hausgeld", "betrag": "299", "kategorie": "Hausgeld", "steuerart": "Sofort",
+                                "datum_zahlung": "2026-05-01", "bezahlt": "ja"})
+    core.zahlung_anlegen(conn, {"verwendung": "Reparatur", "betrag": "100", "kategorie": "Reparatur", "steuerart": "Sofort",
+                                "datum_zahlung": "2026-05-02", "bezahlt": "ja"})
+    core.zahlung_anlegen(conn, {"verwendung": "RL", "betrag": "50", "kategorie": "Erhaltungsrücklage", "steuerart": "keine",
+                                 "datum_zahlung": "2026-05-03", "bezahlt": "ja"})
+    core.zahlung_anlegen(conn, {"verwendung": "Vorschuss", "betrag": "840", "kategorie": "Vorschuss WEG", "steuerart": "keine",
+                                 "datum_zahlung": "2026-05-04", "bezahlt": "ja"})
+    core.zahlung_anlegen(conn, {"verwendung": "Anteil", "betrag": "30", "kategorie": "Reparatur", "steuerart": "Sofort",
+                                "datum_zahlung": "2026-05-05", "bezahlt": "ja", "weg_topf": True})
+    w = auswertung.jahreswerte(conn, 2026)
+    assert w["topf_zeilen"] == 3
+    # Unterzeile der Kachel nennt den Zähler (Paket §5), nicht mehr nur „Bestand bis Ende …“
+    app = lies("app.js")
+    assert "${w.topf_zeilen} Buchungen im Jahr ${jahr}" in app
+
+
+# ---------------------------------------------------------------- Fix 8: Mieteingang-Maske
+def test_fix8_api_vertrag_422_bleibt(data_dir):
+    """Sören 25.12.: Das Backend darf „Keine Soll-Zeilen“ weiter als Fehler melden (API-Vertrag
+    unverändert) — die Erfassungsmaske fragt erst beim Tab-Wechsel nach."""
+    from fastapi.testclient import TestClient
+    from app import auth
+    from app.main import app
+    auth.reset_limiter()
+    with TestClient(app, base_url="http://testserver") as c:
+        assert c.post("/api/login", json={"passwort": PW}).status_code == 200
+        o = c.post("/api/objekte", json={"bezeichnung": "Whg 20"}).json()
+        k = c.post("/api/kontakte", json={"name": "Krüger, Pascal", "rolle": "Mieter"}).json()
+        mv = c.post("/api/mietverhaeltnisse", json={"objekt_id": o["id"], "mieter": [{"kontakt_id": k["id"]}],
+                                                    "beginn": "2027-01-01", "grundmiete": "1200", "stellplatz": "50",
+                                                    "kueche": "75", "nebenkosten_vz": "180"}).json()
+        r = c.get(f"/api/mieteingang/{mv['id']}/2026-12")          # Monat vor Vertragsbeginn
+        assert r.status_code == 422 and "Keine Soll-Zeilen" in r.json()["detail"]
+        r = c.get(f"/api/mieteingang/{mv['id']}/2027-01")          # erster Vertragsmonat: vier Soll-Zeilen
+        assert r.status_code == 200 and len(r.json()["positionen"]) == 4
+
+
+def test_fix8_frontend_laedt_erst_beim_tab_wechsel():
+    p2 = lies("p2.js")
+    # kein unbedingtes ladeMonat() beim Öffnen mehr; Laden nur im Tab-Wechsel (zeige)
+    assert "if (mvs.length) ladeMonat();" not in p2
+    assert 'if (typ.value === "mieteingang" && !mpositionen.length) ladeMonat();' in p2
+    # Startmonat = max(heute, Vertragsbeginn); bei mv-Wechsel neu setzen und dann laden
+    assert "const startMonatVon = (m) =>" in p2
+    assert "mperiode.value = startMonatVon(mvs.find((m) => String(m.id) === mv.value));" in p2
+    # „Keine Soll-Zeilen“ im catch als grauer Hinweis, alles andere weiter als Meldung
+    assert "mpositionen = [];" in p2
+    assert 'if (/^Keine Soll-Zeilen/.test(err.message)) mposBox.replaceChildren(h("p", { class: "muted" }, err.message));' in p2
+    assert "else meldung(ergebnis, err.message);" in p2
+
+
+# ---------------------------------------------------------------- Fix 9: Einnahme-Kategorie Pflicht
+def test_fix9_einnahme_kategorie_required():
+    p2 = lies("p2.js")
+    assert 'const ekat = h("select", { required: true }, opts(EKAT.length ? EKAT : vs.kategorien_einnahme, "", "– bitte wählen –"))' in p2
+
+
+# ---------------------------------------------------------------- Nachtrag 4: Positionszeile wie p6
+def test_nachtrag4_mieteingang_positionen_akzeptiert_und_grund():
+    """Nachtrag 4 (Sören 25.12.): die Maske in „Buchung erfassen“ bucht über denselben Weg wie
+    „Mieteingang bestätigen“ — je Position „Differenz akzeptieren (Soll = gezahlt)“ und Grund,
+    und beides geht an /mieteingang/bestaetigen (akzeptiert, grund)."""
+    p2 = lies("p2.js")
+    maske = p2.split("// --- Mieteingang")[1].split("// --- Ausgabe")[0]
+    assert 'const akzeptiert = h("input", { type: "checkbox" });' in maske
+    assert '" Differenz akzeptieren (Soll = gezahlt)"' in maske
+    assert 'placeholder: "Grund (Pflicht bei Abweichung)"' in maske
+    assert "akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.pgrund.value" in maske

@@ -770,6 +770,8 @@ def mieteingang_monat(conn, mietverhaeltnis_id, periode, heute: date | None = No
         raise Fehler("Mietverhältnis nicht gefunden")
     zeilen = [z for z in _soll_ist(conn, int(mietverhaeltnis_id), heute) if z["periode"] == periode]
     if not zeilen:
+        # bleibt fachlich ein Fehler (API-Vertrag unverändert, Sören 25.12.); die Erfassungsmaske
+        # fragt erst beim Tab-Wechsel nach und zeigt den Text als Hinweis
         raise Fehler(f"Keine Soll-Zeilen für {periode}")
     return {"mietverhaeltnis_id": int(mietverhaeltnis_id), "periode": periode, "heute": heute.isoformat(),
             "offen": any(z["rest_cent"] > 0 and z["faellig"] <= heute.isoformat() for z in zeilen),

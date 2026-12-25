@@ -413,7 +413,7 @@ async function viewAuswertungen() {
     const kacheln = zahlenReihe(
       zahlenZelle("Ausgaben", w.anzeige.gesamt + " €", `${w.ausgaben_zeilen} Buchungen im Jahr ${jahr}`, "open", false, `#/buchungen?jahr=${jahr}&richtung=Ausgabe`),
       zahlenZelle("Einnahmen", w.anzeige.einnahmen_alle + " €", `${w.einnahmen_zeilen} Buchungen im Jahr ${jahr}`, "bezahlt", false, `#/buchungen?jahr=${jahr}&richtung=Einnahme`),
-      zahlenZelle("WEG-Rücklagen", w.anzeige.weg_topf + " €", "Bestand bis Ende " + jahr, w.weg_topf_cent >= 0 ? "bezahlt" : "open", w.weg_topf_cent < 0, `#/buchungen?jahr=${jahr}&topf=1`));
+      zahlenZelle("WEG-Rücklagen", w.anzeige.weg_topf + " €", `${w.topf_zeilen} Buchungen im Jahr ${jahr} — Bestand bis Ende ${jahr}`, w.weg_topf_cent >= 0 ? "bezahlt" : "open", w.weg_topf_cent < 0, `#/buchungen?jahr=${jahr}&topf=1`));
     // Anzeige-Auswahl (A-102): Abschnitte „Im Jahr <Jahr>“, „Kumuliert bis <Jahr>“, „Steuer“, „WEG-Topf“
     const auswahl = konfig.auswahl || [];
     const gruppen = konfig.gruppen || [];

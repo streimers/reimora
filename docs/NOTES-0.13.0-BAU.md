@@ -126,12 +126,33 @@ Vorzeichen, `eigenkapital_cent`, Topf-Formel, Test-Golden (geprüft und verworfe
 6. **Vorlagen-Notiz (mittel):** Ausgabe-Formular hat ein eigenes Notizfeld (`an`), Vorlage und
    „Vorlage leeren“ nutzen es; Body sendet `notiz`.
 
-Neu: `tests/test_0130_fixes.py` (6 Tests, Punkte 1–6). Browser-Verifikation gegen Kopie der Live-DB
-auf Port 9141: `jahr=alle` 59 Zeilen ohne Fehler, von/bis setzen/ändern/leeren über die Datumsfelder,
+## Zweite Fix-Runde: Paketabgleich/Validierung (Punkte 7–9 + Nachträge 8a–c, 4; 25.12.2026)
+
+7. **WEG-Rücklagen-Kachel (niedrig):** Unterzeile jetzt „X Buchungen im Jahr YYYY — Bestand bis Ende
+   YYYY"; neuer Jahreswert `topf_zeilen` zählt die Topf-Menge (Kategorie Erhaltungsrücklage/
+   Vorschuss WEG oder Häkchen — dieselbe Menge wie `/zahlungen?topf=1`).
+8. **Mieteingang-Maske in „Buchung erfassen“ (mittel, Entscheidung Sören 25.12. — reine UI):**
+   Backend bleibt beim 422 „Keine Soll-Zeilen“ (API-Vertrag unverändert). (a) Laden nicht mehr
+   unbedingt beim Öffnen, sondern in `zeige()` — nur wenn `typ.value === "mieteingang"` und noch
+   keine Positionen geladen; beim Öffnen (Standard „Ausgabe“) geht keine Anfrage an
+   `/api/mieteingang/{id}/{periode}`. (b) Startmonat = max(Vertragsbeginn, heute); bei mv-Wechsel
+   Startmonat neu setzen und dann laden. (c) Im catch: `mpositionen = []` und bei
+   /^Keine Soll-Zeilen/ graue Hinweiszeile in `mposBox`, sonst Meldung wie bisher.
+9. **Einnahme-Formular (niedrig):** `ekat`-Select mit `required: true` wie das Ausgabe-Select —
+   „Buchungskategorie: Wert fehlt“ aus dem Backend tritt nicht mehr auf.
+4. **Nachtrag 4 (Positionszeilen):** je Position „Differenz akzeptieren (Soll = gezahlt)“ und
+   Grundfeld wie auf „Mieteingang bestätigen“ (p6); `akzeptiert` und `grund` gehen an
+   `/mieteingang/bestaetigen` (vom Backend bereits unterstützt).
+
+Neu: `tests/test_0130_fixes.py` (Punkte 1–9 + Nachtrag 4, 12 Tests). Browser-Verifikation gegen Kopie
+der Live-DB: `jahr=alle` 59 Zeilen ohne Fehler, von/bis setzen/ändern/leeren über die Datumsfelder,
 Vorlage „davon Erhaltungsrücklage“ belegt das Ausgabe-Notizfeld, Kontaktfilter (nur ohne → leer,
-gemischt → Clientfilter), Sichten 1280/390 Tag/Nacht ohne Overflow (Screenshots unter
-`/config/.hermes/cache/scratch/reimora-fixcheck/shots/`). Suite: 404 grün, `node --check` ok,
-Golden unverändert.
+gemischt → Clientfilter), Mieteingang-Maske: beim Öffnen keine `/api/mieteingang/{id}/{periode}`-
+Anfrage, nach Tab-Wechsel Startmonat 2027-01 (Vertragsbeginn) mit 4 Positionen je „Differenz
+akzeptieren“ + Grund, Monat 2026-12 grauer Hinweis „Keine Soll-Zeilen“ statt Fehler; Sichten
+1280/390 Tag/Nacht ohne Overflow (Screenshots unter
+`/config/.hermes/cache/scratch/reimora-fixcheck/shots/`). Suite: 409 grün, `node --check` ok,
+Golden unverändert. „Miete“ bleibt wie entschieden.
 
 ## Offene Punkte / Wartungsfenster (nicht Teil dieses Baus)
 - Deploy: Add-on-Update auf Live-DB (läuft dann auf v14) im vereinbarten Wartungsfenster — Koordination.

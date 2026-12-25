@@ -285,7 +285,10 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // --- Mieteingang (0.13.0): eine Maske — Mietverhältnis vorausgewählt, Monat aktuell, vier Soll-Positionen;
     // bucht über denselben Weg wie „Mieteingang bestätigen“ (/mieteingang/bestaetigen)
     const mv = h("select", {}, opts(mvs.map((m) => [m.id, `${m.mieter} · ${m.objekt}`])));
-    const mperiode = h("input", { type: "month", value: lokalHeute().slice(0, 7), required: true });
+    // 0.13.0-Fix 8: Startmonat = max(heute, Vertragsbeginn) — bei Vertragsbeginn 2027 nicht 2026-12 laden
+    const heutemonat = lokalHeute().slice(0, 7);
+    const startMonatVon = (m) => { const b = ((m || {}).beginn || "").slice(0, 7); return b && b > heutemonat ? b : heutemonat; };
+    const mperiode = h("input", { type: "month", value: mvs.length ? startMonatVon(mvs[0]) : heutemonat, required: true });
     const mdatum = h("input", { type: "date", value: lokalHeute(), required: true });
     const mnotiz = h("input", { placeholder: "optional" });
     const mposBox = h("div", { class: "voll liste" });
@@ -297,21 +300,34 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         mpositionen = m.positionen.map((p) => {
           const haken = h("input", { type: "checkbox", checked: true });
           const gezahlt = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
-          return { p, haken, gezahlt };
+          // Nachtrag 4 (25.12.): je Position „Differenz akzeptieren“ + Grund, wie „Mieteingang bestätigen“ (p6)
+          const akzeptiert = h("input", { type: "checkbox" });
+          const pgrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+          return { p, haken, gezahlt, akzeptiert, pgrund };
         });
         mposBox.replaceChildren(...mpositionen.map((x) => h("div", { class: "item" },
           h("div", { class: "t" }, h("label", { class: "check" }, x.haken, ` ${x.p.art} — Soll ${euro(x.p.soll_cent)}`)),
           h("div", { class: "s" }, x.p.ist_cent ? `bereits zugeordnet: ${euro(x.p.ist_cent)} · Rest ${euro(x.p.rest_cent)}` : `fällig ${fmtD(x.p.faellig)}`),
-          h("div", { class: "b" }, fld("gezahlt € (gesamt)", x.gezahlt)))));
-      } catch (err) { meldung(ergebnis, err.message); }
+          h("div", { class: "b" }, fld("gezahlt € (gesamt)", x.gezahlt), " ",
+            h("label", { class: "check" }, x.akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", x.pgrund)))));
+      } catch (err) {
+        mpositionen = [];
+        // 0.13.0-Fix 8 (Sören 25.12.): „Keine Soll-Zeilen für {Monat}“ ist kein Fehler — grauer Hinweis
+        if (/^Keine Soll-Zeilen/.test(err.message)) mposBox.replaceChildren(h("p", { class: "muted" }, err.message));
+        else meldung(ergebnis, err.message);
+      }
     };
-    mv.addEventListener("change", ladeMonat);
+    mv.addEventListener("change", () => {           // Mietverhältnis gewechselt → Startmonat neu setzen, dann laden
+      mperiode.value = startMonatVon(mvs.find((m) => String(m.id) === mv.value));
+      ladeMonat();
+    });
     mperiode.addEventListener("change", ladeMonat);
     const mform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       try {
         const r = await api("/mieteingang/bestaetigen", { json: { mietverhaeltnis_id: +mv.value, periode: mperiode.value,
-          datum: mdatum.value, notiz: mnotiz.value, positionen: mpositionen.map((x) => ({ sollstellung_id: x.p.id, haken: x.haken.checked, betrag: x.gezahlt.value })) } });
+          datum: mdatum.value, notiz: mnotiz.value, positionen: mpositionen.map((x) => ({ sollstellung_id: x.p.id, haken: x.haken.checked, betrag: x.gezahlt.value,
+            akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.pgrund.value })) } });   // Nachtrag 4: akzeptiert + grund wie p6
         const zu = r.zuordnungen;
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag.replace("-", "")} € gebucht — ${zu} Zuordnung(en). ${r.offen ? "Rest bleibt offen (Teilzahlung)." : "Monat vollständig bezahlt."} `,
           h("a", { href: "#/buchung/" + r.id }, "Buchung ansehen")));
@@ -320,7 +336,6 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     } }, mvs.length > 1 ? fld("Mietverhältnis", mv, "voll") : null, fld("Monat", mperiode), fld("Zahlungseingang am", mdatum),
       mposBox, fld("Notiz / Grund (optional)", mnotiz, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen")));
-    if (mvs.length) ladeMonat();
 
     // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
     const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
@@ -410,7 +425,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // Miete hat ihr eigenes Formular; Darlehensrückfluss und Erhaltungsrücklage sind raus (0.13.0)
     const ekatRaus = new Set([vs.miete_kategorie, katTextFuer("darlehensrueckfluss")].filter(Boolean));
     const EKAT = vs.kategorien_einnahme.filter((k) => !ekatRaus.has(k));
-    const ekat = h("select", {}, opts(EKAT.length ? EKAT : vs.kategorien_einnahme, "", "– bitte wählen –")), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en2 = h("input", { placeholder: "optional" });
+    const ekat = h("select", { required: true }, opts(EKAT.length ? EKAT : vs.kategorien_einnahme, "", "– bitte wählen –")), eq = h("input", { placeholder: "optional: Quelle / Konto" }), en2 = h("input", { placeholder: "optional" });   // Fix 9: Kategorie Pflichtfeld wie bei der Ausgabe
     const eweg = h("input", { type: "checkbox" });
     // 0.13.0: Hinweis „nicht steuerrelevant“ beim Wählen der Kategorie (gleiche Stelle in allen Einnahme-Masken)
     const ekatInfo = (kategorie) => {
@@ -443,7 +458,12 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
 
     const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhältnis anlegen."), einnahme: eform };
     if (letzteVorlage) uebernehmen(letzteVorlage, `Vorbelegt aus der letzten Ausgabe „${letzteVorlage.verwendung}“ (${letzteVorlage.betrag} €) — Datum und Zahlungsstatus prüfen.`);
-    const zeige = () => { for (const [k, f] of Object.entries(formen)) f.hidden = k !== typ.value; };
+    const zeige = () => {
+      for (const [k, f] of Object.entries(formen)) f.hidden = k !== typ.value;
+      // 0.13.0-Fix 8 (Sören 25.12.): erst beim Tab-Wechsel auf „Mieteingang“ laden — beim Öffnen
+      // des Panels (Standard „Ausgabe“) geht keine Anfrage an /api/mieteingang/…
+      if (typ.value === "mieteingang" && !mpositionen.length) ladeMonat();
+    };
     typ.addEventListener("change", zeige);
     if (wiederholen) {
       const quelle = await api("/zahlungen/" + encodeURIComponent(wiederholen));
