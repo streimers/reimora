@@ -165,8 +165,9 @@ function wertelistenBlock(wl, msg, neu) {
     // 0.13.1 (L-09/L-12): Historie je Wert — klappbar, lädt beim ersten Öffnen (Verlauf mit Begründung)
     const historie = (e) => {
       const inhalt = h("div", { class: "liste" });
-      return h("details", { class: "historie", onclick: async (ev) => {
-        if (inhalt.childNodes.length || !ev.currentTarget.open) return;
+      // Fix (Luna 7): toggle statt onclick — beim Klick war open noch false, geladen wurde erst beim Zuklappen
+      return h("details", { class: "historie", ontoggle: async (ev) => {
+        if (!ev.currentTarget.open || inhalt.childNodes.length) return;
         try { const v = await api(`/verlauf?tabelle=werteliste&id=${e.id}`);
           inhalt.replaceChildren(...v.map((x) => h("div", { class: "item" },
             h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [fmtZeit(x.zeit), x.wer, x.grund].filter(Boolean).join(" · ")))));

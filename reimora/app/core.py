@@ -530,9 +530,12 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler("Betrag einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) ist gesperrt — "
                          "über den Monatsvorgang oder Storno korrigieren")
         try:
-            hand_betrag = abs(parse_cent(felder["betrag"]))
+            hand_betrag = parse_cent(felder["betrag"])
         except ValueError as e:
             raise Fehler(f"betrag: {e}")
+        # Fix (Luna 8): kein abs() — eine negative Eingabe ist ein Fehler, kein stiller Vorzeichensturz
+        if hand_betrag < 0:
+            raise Fehler("betrag darf kein Minus haben — das Vorzeichen setzt die Richtung")
         if hand_betrag <= 0:
             raise Fehler("betrag muss größer als 0 sein (Vorzeichen setzt die Richtung)")
         hand_betrag = hand_betrag if z["richtung"] == "Ausgabe" else -hand_betrag

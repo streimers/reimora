@@ -93,9 +93,11 @@ def test_q11_betrag_aendern_vorzeichen_und_verlauf(conn):
 
 def test_q11_betrag_gesperrte_faelle(conn):
     from app import core
-    z = core.zahlung_anlegen(conn, dict(verwendung="S", betrag="10", datum_zahlung="2026-05-01", steuerart="Sofort"))
+    z = core.zahlung_anlegen(conn, dict(verwendung="B", betrag="20,00", datum_zahlung="2026-04-01", steuerart="Sofort"))
     with pytest.raises(core.Fehler, match="betrag_cent ist als Eingabe gesperrt"):
         core.zahlung_aendern(conn, z["id"], {"betrag_cent": 5}, "x")
+    with pytest.raises(core.Fehler, match="kein Minus"):
+        core.zahlung_aendern(conn, z["id"], {"betrag": "-12,34"}, "x")      # Fix (Luna 8): kein stilles abs()
     with pytest.raises(core.Fehler, match="größer als 0"):
         core.zahlung_aendern(conn, z["id"], {"betrag": "0"}, "x")
     s = core.storno(conn, z["id"], "doppelt")
@@ -184,7 +186,7 @@ def test_l12_verlauf_route_kennt_werteliste_und_sollstellung(login, conn):
 # ------------------------------------------------------------------ Q-9: Ticket-Richtung (Migration 015)
 def test_q9_ticket_richtung(conn):
     from app import db, vorgaenge
-    assert db.neueste_version() == 15
+    assert db.neueste_version() == 16
     a = vorgaenge.anlegen(conn, {"titel": "Mit Richtung", "richtung": "ein"}, heute=date(2026, 9, 1))
     assert a["richtung"] == "ein"
     d = vorgaenge.detail(conn, a["id"], date(2026, 9, 1))

@@ -238,8 +238,6 @@ a.number-cell:focus-visible { outline-offset:-3px; }
   .filter-zeile > .mselect-wrap,.filter-zeile > .filter-jahr { flex:1 1 calc(50% - 4px); }
   .filter-zeile > .filter-topf { flex:1 1 100%; }
   .filter-zeile > .filter-datum { flex:1 1 calc(50% - 4px); width:auto; }
-  /* 0.13.1 (Q-12): von/bis sind Labels mit sichtbarer Beschriftung */
-  .filter-zeile > label.filter-von,.filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); }
 }
 .filter-check { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:13px; white-space:nowrap; }
 .filter-check input { width:18px; height:18px; min-height:18px; accent-color:var(--accent); }
@@ -433,4 +431,9 @@ input.frist-feld.frist-gelb { border-color: var(--accent); }
 @media (max-width: 880px) {
   table.afa-tabelle { display: block; overflow-x: auto; }
   .afa-tabelle th, .afa-tabelle td { white-space: nowrap; }
+}
+
+/* Fix (Luna 6): mobile von/bis-Regel NACH der Basisregel — sonst gewinnt flex:0 0 138px */
+@media (max-width:1180px) {
+  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); }
 }

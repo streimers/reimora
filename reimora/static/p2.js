@@ -118,13 +118,17 @@ async function viewTickets() {
     const statusSet = new Set((q.get("status") || "").split(",").map((s) => s.trim()).filter(Boolean));
     // 0.13.1 (L-50): Kontaktfilter als Dropdown alle/mit/ohne
     const kontakt = q.get("kontakt") || "";
-    const alle = q.get("alle") === "1" || [...statusSet].some((s) => !OFFENE_STATUS.includes(s));
+    // Fix (Luna 3): `alle` wird bei jedem Rendern aus dem Statusfilter NEU bestimmt und nicht
+    // mehr als alle=1 in die URL festgeschrieben (sonst bliebe „alle“ nach dem Abwählen stehen);
+    // der URL-Parameter gilt nur noch als Eingangswert, wenn der Link keinen Statusfilter trägt.
+    const alleEingang = q.get("alle") === "1" && !q.get("status");
+    const alle = alleEingang || [...statusSet].some((s) => !OFFENE_STATUS.includes(s));
     const listeUrl = (text) => `/vorgaenge?${alle ? "" : "offen=true&"}${text ? "q=" + encodeURIComponent(text) + "&" : ""}${kontakt === "ohne" ? "kontakt_id=0" : ""}`;
     const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"), api(listeUrl(suchtext))]);
     // Mehrfachfilter (U-22/A8): Kategorie und Tag als Häkchen-Liste, UND zwischen den Filtern, ODER innerhalb
     const katSet = new Set(filterWerte(q.get("kategorie"), o.kategorien));
     const tagSet = new Set(filterWerte(q.get("tag"), o.tags.map((t) => t.tag)));
-    const params = (p = {}) => { const n = new URLSearchParams({ alle: alle ? "1" : "", q: suchtext, ...p }); if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (tagSet.size) n.set("tag", [...tagSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); if (kontakt) n.set("kontakt", kontakt); for (const [k, v] of [...n]) if (!v) n.delete(k); return n; };
+    const params = (p = {}) => { const n = new URLSearchParams({ q: suchtext, ...p }); if (katSet.size) n.set("kategorie", [...katSet].join(",")); if (tagSet.size) n.set("tag", [...tagSet].join(",")); if (statusSet.size) n.set("status", [...statusSet].join(",")); if (kontakt) n.set("kontakt", kontakt); for (const [k, v] of [...n]) if (!v) n.delete(k); return n; };   // Fix (Luna 3): alle bleibt aus der URL
     const go = (p) => { location.hash = "#/tickets?" + params(p); };
     const istGefiltert = (v) => (!katSet.size || katSet.has(v.kategorie)) && (!tagSet.size || (v.tags || []).some((t) => tagSet.has(t)))
       && (!statusSet.size || statusSet.has(v.status))
@@ -453,17 +457,32 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     vw.addEventListener("input", () => { const x = vs.vorlagen[vw.value]; if (x) uebernehmen({ ...x, verwendung: vw.value }, null, true); });   // exakte Verwendung getippt → nur noch leere/unberührte Felder vorbelegen
     const aform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
+      const knopf = e.target.querySelector('button[type="submit"]');   // Fix (Luna 5): Submit sperren — keine Doppelbuchung
+      knopf.disabled = true;
       try {
         const body = { verwendung: vw.value, betrag: ab.value, datum_rechnung: dr.value, bezahlt: bez.value, datum_zahlung: dz.value, faellig: fa.value,
           kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value, notiz: an.value };
         if (wegTopf.checked && kat.value !== vorschussText) body.weg_topf = true;
         if (vg.value) body.vorgang_id = +vg.value;
         const z = await api("/ausgaben", { json: body });
-        if (beleg.files[0]) { const fd = new FormData(); fd.append("datei", beleg.files[0]); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
+        // Fix (Luna 4): alle gewählten Belege hochladen (dateiFeld sammelt seit L-07 mehrere);
+        // Fix (Luna 5): scheitert der Upload, ist die Buchung schon da — Teilbuchung melden,
+        // Buchungs-Id merken und den Knopf gesperrt lassen, bis der Upload klappt oder das Formular zurückgesetzt ist
+        let belegFehler = null;
+        for (const f of [...beleg.files]) {
+          try { const fd = new FormData(); fd.append("datei", f); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
+          catch (u) { belegFehler = (belegFehler ? belegFehler + " · " : "") + u.message; }
+        }
+        if (belegFehler) {
+          ergebnis.replaceChildren(h("div", { class: "err" }, "Buchung gespeichert, Beleg fehlgeschlagen: ", belegFehler, " ",
+            h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen"), " — Beleg dort erneut hochladen. Erneutes Buchen hier würde doppeln."));
+          return;                       // Knopf bleibt gesperrt (finally prüft die Meldung)
+        }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Ausgabe ${z.betrag} € gebucht (${z.steuerart}${z.steuerjahr ? ", Steuerjahr " + z.steuerjahr : ", offen"}). `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")),
           z.steuerjahr_hinweis ? steuerjahrWahl(z) : null);
         ab.value = ""; wegTopf.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
       } catch (err) { meldung(ergebnis, err.message); }
+      finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
       fld("Kategorie", kat), fld("Steuerart", st, "steuer"), vorschussHinweis, verbrauchHinweis, wegZeile,
       fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Notiz", an, "voll"), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
@@ -526,16 +545,30 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const evorlage = h("div", { class: "hinweis voll", hidden: true });
     const eform = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
+      const knopf = e.target.querySelector('button[type="submit"]');   // Fix (Luna 5): Submit sperren — keine Doppelbuchung
+      knopf.disabled = true;
       try {
         // 0.13.1 (Q-3/L-06): „von“ geht in empfaenger; quelle bleibt Import-Wert und wird hier nie gesetzt
         const body = { richtung: "Einnahme", verwendung: ev.value, betrag: eb.value, datum_zahlung: ed.value, bezahlt: "ja", kategorie: ekat.value, empfaenger: eemp.value, notiz: en2.value };
         if (eweg.checked) body.weg_topf = true;
         if (evg.value) body.vorgang_id = +evg.value;
         const z = await api("/zahlungen", { json: body });
-        if (ebeleg.files[0]) { const fd = new FormData(); fd.append("datei", ebeleg.files[0]); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
+        // Fix (Luna 4): alle gewählten Belege hochladen; Fix (Luna 5): Upload-Fehler nach gespeicherter
+        // Buchung als Teilbuchung melden — Knopf bleibt gesperrt, damit kein zweiter Klick doppelt bucht
+        let belegFehler = null;
+        for (const f of [...ebeleg.files]) {
+          try { const fd = new FormData(); fd.append("datei", f); await api(`/zahlungen/${z.id}/beleg`, { method: "POST", body: fd }); }
+          catch (u) { belegFehler = (belegFehler ? belegFehler + " · " : "") + u.message; }
+        }
+        if (belegFehler) {
+          ergebnis.replaceChildren(h("div", { class: "err" }, "Buchung gespeichert, Beleg fehlgeschlagen: ", belegFehler, " ",
+            h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen"), " — Beleg dort erneut hochladen. Erneutes Buchen hier würde doppeln."));
+          return;                       // Knopf bleibt gesperrt (finally prüft die Meldung)
+        }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag.replace("-", "")} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
         ev.value = ""; eb.value = ""; eemp.value = ""; en2.value = ""; eweg.checked = false; evorlagenSelect.value = ""; ebeleg.value = ""; ebeleg.dispatchEvent(new Event("change")); evorlage.hidden = true;
       } catch (err) { meldung(ergebnis, err.message); }
+      finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, fld("Vorlage: bestehende Einnahme wählen", evorlagenSelect, "voll"), evorlage,
       fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), ekatHinweis, ehinweis,
       fld("von (wer gezahlt hat)", eemp), h("label", { class: "check voll" }, eweg, " mindert WEG-Topf (z. B. Vorschuss-Rückzahlung)"),
@@ -545,8 +578,9 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
 
     const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhältnis anlegen."), einnahme: eform };
     if (letzteVorlage) uebernehmen(letzteVorlage, `Vorbelegt aus der letzten Ausgabe „${letzteVorlage.verwendung}“ (${letzteVorlage.betrag} €) — Datum und Zahlungsstatus prüfen.`);
-    // 0.13.1 (L-58): „letzte Einnahme“ (ohne Miete) belegt den Einnahme-Tab vor, wie die letzte Ausgabe den Ausgabe-Tab
-    else if (vs.letzte_einnahme) euebernehmen(vs.letzte_einnahme, `Vorbelegt aus der letzten Einnahme „${vs.letzte_einnahme.verwendung}“ (${vs.letzte_einnahme.betrag} €) — Datum prüfen.`);
+    // 0.13.1 (L-58): „letzte Einnahme“ (ohne Miete) belegt den Einnahme-Tab vor — Fix (Luna 10):
+    // unabhängig von der Ausgabe-Vorbelegung (kein else), sonst bliebe der Einnahme-Tab im Regelfall leer
+    if (vs.letzte_einnahme) euebernehmen(vs.letzte_einnahme, `Vorbelegt aus der letzten Einnahme „${vs.letzte_einnahme.verwendung}“ (${vs.letzte_einnahme.betrag} €) — Datum prüfen.`);
     const zeige = () => {
       for (const [k, f] of Object.entries(formen)) f.hidden = k !== typ.value;
       // 0.13.0-Fix 8 (Sören 25.12.): erst beim Tab-Wechsel auf „Mieteingang“ laden — beim Öffnen

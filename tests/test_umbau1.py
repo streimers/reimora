@@ -26,7 +26,7 @@ def test_migration_005_zaehlproben_und_fts_neu_aufgebaut(data_dir):
     assert c.execute("PRAGMA user_version").fetchone()[0] == 4
     vorher = zaehle(c, "dokument", "dokument_fakt", "eingang", "eintrag_anhang", "zahlung", "vorgang", "eintrag")
     assert vorher == {"dokument": 2, "dokument_fakt": 1, "eingang": 1, "eintrag_anhang": 1, "zahlung": 2, "vorgang": 1, "eintrag": 1}
-    assert db.migrate(c) == 15 and c.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert db.migrate(c) == 16 and c.execute("PRAGMA user_version").fetchone()[0] == 16
     nachher = zaehle(c, "dokument", "eintrag_anhang", "zahlung", "vorgang", "eintrag")
     assert nachher == {"dokument": 0, "eintrag_anhang": 0, "zahlung": 2, "vorgang": 1, "eintrag": 1}       # Buchungen/Tickets bleiben
     assert not c.execute("SELECT name FROM sqlite_master WHERE name IN ('dokument_fakt','eingang','idx_fakt_dokument','idx_eingang_drive')").fetchall()
@@ -40,7 +40,7 @@ def test_migration_005_zaehlproben_und_fts_neu_aufgebaut(data_dir):
     assert [x["typ"] for x in suche.suchen(c, "Handwerker")] == ["zahlung"]
     assert {x["typ"] for x in suche.suchen(c, "Wasserfleck")} == {"vorgang", "eintrag"}                  # Eintrag trägt den Ticket-Titel
     assert [x["typ"] for x in suche.suchen(c, "Foto")] == ["eintrag"]
-    assert db.migrate(c) == 15                                                                              # idempotent
+    assert db.migrate(c) == 16                                                                              # idempotent
     c.close()
 
 
@@ -55,7 +55,7 @@ def test_migration_von_v2_ueber_alle_stufen(data_dir):
     c.execute("INSERT INTO dokument(dateipfad,dateiname,sha256,groesse,mime,titel) VALUES ('a.pdf','a.pdf','s',1,'application/pdf','Alt')")
     c.execute("INSERT INTO eingang(dateiname,anzeigename,sha256,groesse,mime,herkunft) VALUES ('e.pdf','e.pdf','s2',1,'application/pdf','Upload')")
     c.execute("INSERT INTO objekt(bezeichnung) VALUES ('Bleibt')")
-    assert [n for n, _ in db._migrations()] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] and db.migrate(c) == 15 == db.neueste_version()
+    assert [n for n, _ in db._migrations()] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] and db.migrate(c) == 16 == db.neueste_version()
     assert zaehle(c, "dokument", "objekt") == {"dokument": 0, "objekt": 1}
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     c.close()
@@ -65,7 +65,7 @@ def test_frische_datenbank_hat_keine_entfernten_tabellen(conn):
     namen = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert not namen & {"dokument_fakt", "eingang"}
     assert {"dokument", "eintrag_anhang", "zahlung", "vorgang", "eintrag", "mcp_aufruf"} <= namen
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
 
 
 # ---------------------------------------------------------------- Testdaten über die API

@@ -143,8 +143,11 @@ def jahreswerte(conn, jahr: int) -> dict:
     return w
 
 
-_AUF_SCHLUESSEL = (("kueche", "Küche"), ("stellplatz", "Stellplatz"),
-                   ("nebenkosten", "Nebenkosten"), ("miete", "Miete"))
+# Fix (Luna 9): Zuordnung über werteliste.schluessel statt über Anzeigetexte —
+# umbenannte Kategorien bleiben korrekt zugeordnet; Schlüssel kueche/stellplatz
+# kommen seit Migration 016 aus dem Seed.
+_AUF_SCHLUESSEL = (("kueche", "kueche"), ("stellplatz", "stellplatz"),
+                   ("nebenkosten", "nebenkosten"), ("miete", "miete"))
 
 
 def einnahmen_alle_aufschl(conn, jahr: int) -> dict:
@@ -153,10 +156,10 @@ def einnahmen_alle_aufschl(conn, jahr: int) -> dict:
     out = {key: {"betrag_cent": 0, "anzahl_zeilen": 0} for key, _ in _AUF_SCHLUESSEL}
     out["sonstiges"] = {"betrag_cent": 0, "anzahl_zeilen": 0}
     for r in conn.execute(
-            "SELECT wk.text AS kategorie, COUNT(*) AS n, SUM(z.betrag_cent) AS s FROM zahlung z "
+            "SELECT wk.schluessel AS schluessel, COUNT(*) AS n, SUM(z.betrag_cent) AS s FROM zahlung z "
             "JOIN werteliste wk ON wk.id=z.kategorie_id "
-            "WHERE z.status='aktiv' AND z.richtung='Einnahme' AND z.jahr=? GROUP BY wk.text", (jahr,)):
-        key = next((k for k, text in _AUF_SCHLUESSEL if text == r["kategorie"]), "sonstiges")
+            "WHERE z.status='aktiv' AND z.richtung='Einnahme' AND z.jahr=? GROUP BY wk.schluessel", (jahr,)):
+        key = dict(_AUF_SCHLUESSEL).get(r["schluessel"], "sonstiges")
         out[key]["betrag_cent"] += -(r["s"] or 0)
         out[key]["anzahl_zeilen"] += r["n"]
     return out

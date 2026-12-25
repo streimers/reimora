@@ -112,7 +112,9 @@ class Browser:
         self.ab("set", "viewport", str(w), str(h))
 
     def eval(self, js: str):
-        self.ab("errors", "--clear")
+        # Fix (Luna 1): errors --clear gehört NICHT in eval — wait_bis() ruft eval in der
+        # Schleife und würde die JS-Fehler löschen, bevor seiten_pruefen() sie ausliest.
+        # Geleert wird nur gezielt über fehler_leeren() vor dem Öffnen einer Seite.
         out = self.ab("eval", js, timeout=60)
         # agent-browser druckt das Ergebnis als JSON (Strings gequotet, Objekte als JSON)
         try:
@@ -172,6 +174,17 @@ class Browser:
     def axe(self) -> dict:
         d = self.ab("a11y", "--json", json_out=True) or {}
         return (d.get("data") or {}) if isinstance(d, dict) else {}
+
+    def fehler_leeren(self) -> None:
+        """Fix (Luna 1): JS-Fehlerliste gezielt leeren — nicht in eval() (wischt wait_bis-Fehler weg);
+        hier nur EINMAL vor dem ersten Laden der App, denn Hash-Routen laden das Dokument nicht neu
+        und ein Ladefehler fällt deshalb genau einmal, beim ersten open(), an."""
+        self.ab("errors", "--clear")
+
+    def logs_leeren(self) -> None:
+        """Console/Netzwerk pro Seite leeren — ohne die JS-Fehlerliste anzutasten."""
+        self.ab("console", "--clear")
+        self.ab("network", "requests", "--clear")
 
     def clear_logs(self) -> None:
         self.ab("errors", "--clear")
@@ -318,11 +331,12 @@ def vergleich_baseline(name: str, shot: Path, br: Bericht) -> None:
 
 def seiten_pruefen(br: Browser, routen: list[tuple[str, str, str | None]], out: Path, br_obj: Bericht,
                    baseline: bool) -> None:
+    js_gemeldet: set[str] = set()      # Fix (Luna 1): SPA lädt einmal — JS-Ladefehler nur beim ersten Mal melden
     for vp_name, (w, h) in (("desktop", VP_DESKTOP), ("mobil", VP_MOBIL)):
         print(f"\n== Seiten ({vp_name} {w}x{h}) ==")
         br.viewport(w, h)
         for name, route, h1_soll in routen:
-            br.clear_logs()
+            br.logs_leeren()           # Fix (Luna 1): Console/Netz pro Seite; JS-Fehlerliste bleibt stehen
             br.open(URL + "/" + route)
             br.wait_bis('(() => { const h = document.querySelector("h1"); return !!h && (document.querySelector("main")?.innerText || "").trim().length > 40; })()')
             time.sleep(0.3)
@@ -339,9 +353,11 @@ def seiten_pruefen(br: Browser, routen: list[tuple[str, str, str | None]], out: 
                 fehler.append(f"Textfehler {info['bad']}")
             if info.get("err"):
                 fehler.append(f"Fehlertext {info['err']}")
-            errs = br.errors()
+            errs = [e for e in br.errors() if str(e.get("text", ""))[:160] not in js_gemeldet]
+            for e in errs:
+                js_gemeldet.add(str(e.get("text", ""))[:160])
             if errs:
-                fehler.append(f"JS-Fehler: {str(errs[0])[:160]}")
+                fehler.append(f"JS-Fehler: {str(errs[0].get('text', errs[0]))[:160]}")
             cons = br.console_errors()
             if cons:
                 fehler.append(f"Konsole: {cons[0][:160]}")
@@ -555,12 +571,18 @@ def live_smoke(r: Bericht, br: Browser | None = None) -> None:
         r.check(health.get("version") == ver, "Live: Version == Repo", f"{health.get('version')} vs {ver}")
     except Exception as e:
         r.fail("Live: /api/health", str(e)[:160])
-    for pfad, muss in (("/", "Reimora"), ("/sw.js", "CACHE"), ("/manifest.webmanifest", "name")):
+    # Fix (Luna 2): Marker zwingend prüfen — das „or status==200“ machte die Prüfung wirkungslos.
+    # „CACHE“ stand nie im Service-Worker (auch nicht in 0.12/0.13) — robuster Marker: Shell-Name.
+    for pfad, muss in (("/", "Reimora"), ("/sw.js", "reimora-shell"), ("/manifest.webmanifest", "name")):
         try:
             with urllib.request.urlopen(LIVE_URL + pfad, timeout=8) as resp:
                 body = resp.read().decode("utf-8", "replace")
                 ct = resp.headers.get("Content-Type", "")
-            r.check(muss in body or resp.status == 200 and len(body) > 20, f"Live: {pfad} liefert Inhalt", f"{len(body)} B, {ct}")
+
+            if muss in body:
+                r.check(True, f"Live: {pfad} liefert Inhalt", f"{len(body)} B, {ct}")
+            else:
+                r.fail(f"Live: {pfad}", f"Marker {muss!r} fehlt ({len(body)} B, {ct})")
         except Exception as e:
             r.fail(f"Live: {pfad}", str(e)[:160])
     try:
@@ -624,6 +646,7 @@ def main() -> int:
             print(proc.stdout.read()[-1500:] if proc.stdout else "")
             return 1
         r.ok("Server", f"lokale Instanz auf {URL} (Version {repo_version()})")
+        br.fehler_leeren()      # Fix (Luna 1): EINMAL vor dem ersten Laden — danach bleibt die Fehlerliste stehen
 
         br.viewport(*VP_DESKTOP)
         br.open(URL + "/")

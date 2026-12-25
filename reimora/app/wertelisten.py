@@ -34,7 +34,7 @@ _SEED = {
     "ruecklage_art": [("Anfangsbestand", None, None), ("Einzahlung", None, None),
                       ("Entnahme", None, None), ("Zins", None, None)],
     "zahlung_kategorie": [
-        ("Miete", "miete", "einnahme"), ("Stellplatz", None, "einnahme"), ("Küche", None, "beide"),
+        ("Miete", "miete", "einnahme"), ("Stellplatz", "stellplatz", "einnahme"), ("Küche", "kueche", "beide"),
         ("Nebenkosten", "nebenkosten", "einnahme"), ("Hausgeld", "hausgeld", "ausgabe"),
         ("Erhaltungsrücklage", "erhaltungsruecklage", "ausgabe"), ("Zinsen", "zinsen", "ausgabe"),
         ("Tilgung", "tilgung", "ausgabe"), ("Kaufpreis", None, "ausgabe"),

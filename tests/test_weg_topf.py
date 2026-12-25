@@ -37,7 +37,7 @@ def fuelle(conn):
 def test_migration_009_014_spalten_und_version(conn):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(zahlung)")}
     assert "weg_topf" in cols and "kostenwirksam" not in cols
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
     # 0.13.0: Tabelle und Werteliste ruecklage_art sind weg
     assert conn.execute("SELECT name FROM sqlite_master WHERE name='ruecklage_bewegung'").fetchone() is None
     assert conn.execute("SELECT COUNT(*) FROM werteliste WHERE liste='ruecklage_art'").fetchone()[0] == 0
@@ -61,7 +61,7 @@ def test_migration_von_008_behaelt_zahlungen(data_dir):
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung) VALUES (2026,'Alt',500,'Ausgabe')")
     c.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 15
+    assert db.migrate(c) == 16
     z = c.execute("SELECT betrag_cent, weg_topf FROM zahlung").fetchone()
     assert (z["betrag_cent"], z["weg_topf"]) == (500, 0)
 
