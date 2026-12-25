@@ -60,16 +60,14 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         # 0.7.0: Löschen mit Schranke für alle Datensätze
         "kontakt_loeschen", "objekt_loeschen", "mietverhaeltnis_loeschen", "mietanpassung_loeschen",
         "sollstellung_loeschen", "vorgang_loeschen", "eintrag_loeschen", "zahlung_loeschen",
-        # 0.9.0: Erhaltungsrücklage
-        "ruecklage_bewegungen", "ruecklage_bewegung_neu", "ruecklage_bewegung_aendern", "ruecklage_bewegung_loeschen",
         # 0.10.0: WEG und Monatsvorgänge (Block B)
         "wege", "weg_detail", "weg_neu", "weg_aendern", "weg_einheit_neu", "weg_einheit_aendern",
         "weg_loeschen", "weg_einheit_loeschen", "mieteingang_offen", "mieteingang_monat",
         "mieteingang_bestaetigen", "weg_monate_offen", "weg_soll_monat", "weg_zahlung_bestaetigen",
     }
-    # 0.11.0: 79 (0.10.4) − 1 (faelligkeitstag_setzen) + 4 (Wertelisten) = 82
+    # 0.13.0: 82 (0.12.0) − 4 (Rücklagen-Werkzeuge weg) = 78
     # (die Paket-Rechnung „80 − 1 + 4 = 83“ ging von 80 aus — der 0.10.4-Katalog hatte 79)
-    assert len(r.json()["result"]["tools"]) == 82
+    assert len(r.json()["result"]["tools"]) == 78
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

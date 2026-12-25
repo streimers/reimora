@@ -101,9 +101,12 @@ async function datenObjekte(box, neu) {
 }
 
 async function viewObjekt(id) {
-  const box = h("div"); rahmen("daten", box, "Objekt", "objekte", null, null, "");   // Detail: kein FAB (U-20/A2)
+  const box = h("div"); rahmen("daten", box, "Objekt", "objekte", null, "…", "");   // 0.13.0: Titel/Untertitel kommen unten
   await guard(box, async () => {
     const [o, kontakte] = await Promise.all([api("/objekte/" + id), api("/kontakte")]); const msg = h("div");
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = o.bezeichnung;
+    if (unterEl) unterEl.textContent = o.adresse || "";   // 0.13.0: Titel = Objektname, Untertitel = Adresse
     const neu = () => viewObjekt(id);
     const f = objektFelder(o);
     const grund = h("input", { placeholder: "optional: Grund der Änderung" });
@@ -133,7 +136,7 @@ async function viewObjekt(id) {
         h("div", { class: "t" }, String(r.jahr)),
         h("div", { class: "s" }, `AfA Wohnung ${euro(r.afa_wohnung_cent)} · AfA Küche ${euro(r.afa_kueche_cent)}`),
         h("div", { class: "b" }, `Restwert ${euro(r.restwert_cent)}`)))) : null);
-    box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"), h("h2", {}, o.bezeichnung),
+    box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"),
       h("details", { class: "aktion" }, h("summary", {}, "Bearbeiten"), form),
       steuerBlock,
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
@@ -190,9 +193,12 @@ async function datenKontakte(box, nurHandwerker, neu) {
 
 async function viewKontakt(id) {
   const von = hashQuery().get("von") === "handwerker" ? "handwerker" : "kontakte";
-  const box = h("div"); rahmen("daten", box, "Kontakt", von, null, null, "");   // Detail: kein FAB (U-20/A2)
+  const box = h("div"); rahmen("daten", box, "Kontakt", von, null, "…", "");   // 0.13.0: Titel/Untertitel kommen unten
   await guard(box, async () => {
     const k = await api("/kontakte/" + id); const msg = h("div");
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = k.name;
+    if (unterEl) unterEl.textContent = k.rolle || "";   // 0.13.0: Titel = Name, Untertitel = Rolle
     const f = kontaktFelder(k);
     const grund = h("input", { placeholder: "optional: Grund der Änderung" });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -200,7 +206,7 @@ async function viewKontakt(id) {
       try { await api("/kontakte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); viewKontakt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Grund (Änderungsverlauf)", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
       abbrechenPlatz(() => form, () => form.closest("details")?.removeAttribute("open"))), msg);   // W3 (0.12.0: TDZ-Fix)
-    box.replaceChildren(h("a", { href: "#/daten/" + von }, "← " + DATEN_TITEL[von]), h("h2", {}, k.name),
+    box.replaceChildren(h("a", { href: "#/daten/" + von }, "← " + DATEN_TITEL[von]),
       h("details", { class: "aktion" }, h("summary", {}, "Bearbeiten"), form),
       h("h2", {}, "Mietverhältnisse"), k.mietverhaeltnisse.length ? h("div", { class: "liste" }, k.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
         h("div", { class: "t" }, `${m.mieter} · ${m.objekt}`), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
@@ -237,9 +243,12 @@ function mvForm(kontakte, objekte, msg) {
 const cents = (c) => (c / 100).toFixed(2).replace(".", ",");
 
 async function viewMietverhaeltnis(id) {
-  const box = h("div"); rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, null, "");   // Detail: kein FAB (U-20/A2)
+  const box = h("div"); rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, "…", "");
   await guard(box, async () => {
     const [m, a, kontakte] = await Promise.all([api("/mietverhaeltnisse/" + id), api(`/mietverhaeltnisse/${id}/abgleich`), api("/kontakte")]);
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = m.mieter || "Mietverhältnis";
+    if (unterEl) unterEl.textContent = m.objekt || "";   // 0.13.0: Titel = Mietername(n), Untertitel = Objekt
     const objekt = await api("/objekte/" + m.objekt_id);          // Zähler des Objekts für die Zählerstände
     const msg = h("div");
     const neu = () => viewMietverhaeltnis(id);
@@ -280,8 +289,9 @@ async function viewMietverhaeltnis(id) {
       try { await api(`/mietverhaeltnisse/${id}/anpassungen`, { json: body }); viewMietverhaeltnis(id); } catch (err) { meldung(msg, err.message); }
     } }, fld("gilt ab Monat", ab), ...betr.map(([, l, el]) => fld(l + " (leer = unverändert)", el)), fld("Grund", ag, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Anpassung speichern")));
-    box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhältnisse"), h("h2", {}, `${m.mieter} · ${m.objekt}`),
-      kv([["Beginn", fmtD(m.beginn)], ["Ende", fmtD(m.ende) || "offen"], ["Fällig am", [m.faellig_tag + ". des Monats ", h("button", { type: "button", class: "sek", onclick: () => { vdet.open = true; ftag.scrollIntoView({ block: "center" }); ftag.focus(); } }, "ändern")]], ["Grundmiete", euro(m.grundmiete_cent)], ["Stellplatz", m.stellplatz_cent ? euro(m.stellplatz_cent) : null],
+    box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhältnisse"),
+      kv([["Beginn", fmtD(m.beginn)], ["Ende", fmtD(m.ende) || "offen"], ["Fällig am", m.faellig_tag + ". des Monats"],
+        ["Grundmiete", euro(m.grundmiete_cent)], ["Stellplatz", m.stellplatz_cent ? euro(m.stellplatz_cent) : null],
         ["Küche", m.kueche_cent ? euro(m.kueche_cent) : null], ["Nebenkosten", euro(m.nebenkosten_vz_cent)], ["Kaution", m.kaution_cent ? euro(m.kaution_cent) : null], ["Rückstand (Warnung ab 15.)", euro(a.warnung_cent)]]), msg,
       chronikBlock(m.ereignisse, m.tickets, { mv: m }, neu, "#/tickets?neu=1" + (ersterMieter ? "&kontakt_id=" + ersterMieter : "")),
       zaehlerstandBlock(m, objekt.zaehler, neu),

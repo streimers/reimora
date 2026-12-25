@@ -27,15 +27,19 @@ function monatsvorgangZeile(x) {
       h("span", { class: "booking-copy" }, h("strong", {}, x.titel), h("small", {}, x.unter),
         h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "openT") }, x.ueberfaellig ? "überfällig" : "offen"),
         h("span", { class: "tag gelb" }, "zu bestätigen"))),   // W6: hinter der Zeile steht noch eine Bestätigung aus
-    h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "Monatsvorgang")));
+    h("a", { class: "again", href: x.href }, h("span", {}, "Bestätigen")));   // 0.13.0: Shortcut mit „Bestätigen“ rechts
 }
 
 // ---------------------------------------------------------------- Mieteingang bestätigen (B2, U-29)
 async function viewMieteingangMonat(mvId, periode) {
   const box = h("div");
-  rahmen("buchungen", box, "Mieteingang", null, null, null, "");   // Detail/Bestätigung: kein FAB
+  rahmen("buchungen", box, "Mieteingang", null, null, "…", "");   // 0.13.0: Titel/Untertitel kommen unten
   await guard(box, async () => {
     const m = await api(`/mieteingang/${mvId}/${periode}`);
+    const mvEintrag = await api("/mietverhaeltnisse").then((mvs) => mvs.find((x) => x.id === +mvId) || {}).catch(() => ({}));
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = `Mieteingang ${mvEintrag.mieter || ""} ${monatsName(periode)}`.replace(/\s+/g, " ").trim();
+    if (unterEl) unterEl.textContent = mvEintrag.objekt || "";   // 0.13.0: Titel = Mieteingang {Mieter} {Monat}, Untertitel = Objekt
     const msg = h("div");
     const datum = h("input", { type: "date", required: true, value: lokalHeute() });
     const grund = h("input", { placeholder: "optional, z. B. Teilzahlung laut Konto" });
@@ -123,9 +127,13 @@ async function datenWege(box, neu) {
 
 async function viewWeg(id) {
   const box = h("div");
-  rahmen("daten", box, "WEG", "wege", null, null, "");   // Detail: kein FAB
+  rahmen("daten", box, "WEG", "wege", null, "…", "");
   await guard(box, async () => {
     const [w, kontakte] = await Promise.all([api("/wege/" + id), api("/kontakte")]);
+    // 0.13.0: Titel = WEG-Name, Untertitel = „WEG“ bzw. Anschrift
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = w.bezeichnung;
+    if (unterEl) unterEl.textContent = w.anschrift || "WEG";
     const msg = h("div");
     const neu = () => viewWeg(id);
     // Ereignis erfassen (B4): WEG-Arten, Wirkungen macht das Backend
@@ -186,7 +194,7 @@ async function viewWeg(id) {
     const einheitZeile = (e) => h("div", { class: "item" }, h("div", { class: "t" }, `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`),
       h("div", { class: "s" }, `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")));
-    box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"), h("h2", {}, w.bezeichnung),
+    box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"),
       kv([["Anschrift", w.anschrift], ["Verwaltung", w.verwaltung_kontakt_id ? h("a", { href: "#/kontakt/" + w.verwaltung_kontakt_id }, (kontakte.find((k) => k.id === w.verwaltung_kontakt_id) || {}).name) : null],
         ["IBAN", w.iban], ["BIC", w.bic], ["Kontoinhaber", w.kontoinhaber], ["Beginn", fmtD(w.beginn)], ["Ende", fmtD(w.ende)]]),
       h("h2", {}, "Offene WEG-Zahlungen"),
@@ -211,9 +219,13 @@ async function viewWeg(id) {
 // ---------------------------------------------------------------- WEG-Zahlung bestätigen (B5, U-35)
 async function viewWegZahlung(wid, periode) {
   const box = h("div");
-  rahmen("daten", box, "WEG-Zahlung", "wege", null, null, "");
+  rahmen("daten", box, "WEG-Zahlung", "wege", null, "…", "");
   await guard(box, async () => {
     const s = await api(`/wege/${wid}/soll/${periode}`);
+    // 0.13.0: Titel = Monat, Untertitel = WEG-Name
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = monatsName(periode);
+    if (unterEl) unterEl.textContent = (await api(`/wege/${wid}`).catch(() => ({}))).bezeichnung || "WEG";
     const msg = h("div");
     const datum = h("input", { type: "date", required: true, value: lokalHeute() });
     const grund = h("input", { placeholder: "optional" });
@@ -250,8 +262,8 @@ async function viewWegZahlung(wid, periode) {
       h("div", { class: "voll liste" }, einheiten.map((x) => x.zeile)),
       fld("Notiz / Grund (optional)", grund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG-Zahlung buchen")), msg);
-    box.replaceChildren(h("a", { href: "#/weg/" + wid }, "← WEG"),
-      h("p", { class: "muted" }, "Je Einheit entstehen zwei Buchungen: Hausgeld (Sofort) und davon Erhaltungsrücklage (negative Gegenzeile, mindert Sofort, nicht den WEG-Topf). Haken weg = nichts an die WEG schulden (Soll 0 mit Grund)."),
+    box.replaceChildren(h("a", { href: `#/weg/${wid}` }, "← WEG"),
+      h("p", { class: "muted" }, "Je Einheit entstehen zwei Buchungen: „Hausgeld {Einheit} {Monat}“ ohne Rücklagenanteil (Sofort) und „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart „keine“, zählt in den WEG-Topf). Haken weg = nichts an die WEG schulden (Soll 0 mit Grund)."),
       form);
   });
 }

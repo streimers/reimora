@@ -1,7 +1,8 @@
 """WEG-Eintrag wie das Mietverhältnis (B4/B5, U-35): Stammdaten mit Einheiten, monatliche
 Hausgeld-Sollstellungen (Vorschau ein Monat) und „WEG-Zahlung bestätigen“ (je Einheit zwei
-Buchungen: Hausgeld und davon Erhaltungsrücklage). Ereignisse mit Wirkung (Verwalterwechsel,
-Wirtschaftsplan) liegen in ereignisse.py und rufen hier nur die Setter."""
+Buchungen: Hausgeld ohne Rücklagenanteil und Erhaltungsrücklage positiv, 0.13.0 zweizeilig).
+Ereignisse mit Wirkung (Verwalterwechsel, Wirtschaftsplan) liegen in ereignisse.py und rufen
+hier nur die Setter."""
 from . import config, core, suche
 from .core import Fehler, _flag, _iso, _month_add, _months
 from .db import log_aenderung, tx
@@ -126,10 +127,9 @@ def neu(conn, body: dict, wer="App") -> dict:
 
 
 def aendern(conn, wid, body: dict, wer="App") -> dict:
-    """Grund Pflicht (B6/U-36). Einheiten werden einzeln über einheit_neu/einheit_aendern gepflegt."""
+    """Grund optional (0.13.0: Begründung im Bearbeiten optional); landet, wenn gegeben, im Verlauf.
+    Einheiten werden einzeln über einheit_neu/einheit_aendern gepflegt."""
     grund = (body.get("grund") or "").strip()
-    if not grund:
-        raise Fehler("WEG ändern braucht einen Grund (Änderungsverlauf)")
     alt = _holen(conn, wid)
     w = _werte(conn, body, pflicht_beginn=False)
     if "bezeichnung" in w and not (w.get("bezeichnung") or "").strip():
@@ -166,9 +166,7 @@ def einheit_aendern(conn, eid, body: dict, wer="App") -> dict:
     e = conn.execute("SELECT * FROM weg_einheit WHERE id=?", (eid,)).fetchone()
     if not e:
         raise Fehler("Einheit nicht gefunden")
-    grund = (body.get("grund") or "").strip()
-    if not grund:
-        raise Fehler("Einheit ändern braucht einen Grund (Änderungsverlauf)")
+    grund = (body.get("grund") or "").strip()   # 0.13.0: Begründung optional
     neu_ = {}
     if "bezeichnung" in body:
         v = (body["bezeichnung"] or "").strip()
@@ -315,10 +313,11 @@ def weg_monate(conn, heute=None):
 
 
 def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
-    """B5, atomar: je angehakter Einheit zwei Buchungen (Hausgeld +, davon Erhaltungsrücklage −)
-    und eine weg_zahlung-Zeile. Ohne „Differenz akzeptiert“ ist ein Rest eine Teilzahlung — der
-    Monat bleibt offen (Soll − Σ gezahlt); erst wenn Soll gedeckt ist, ist er bezahlt.
-    „Differenz akzeptiert“ setzt Soll = Summe gezahlt (manuell=1)."""
+    """B5, atomar (0.13.0 zweizeilig): je angehakter Einheit zwei Buchungen —
+    „Hausgeld {Einheit} {Monat}“ (Hausgeld ohne Rücklagenanteil, Sofort) und
+    „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart 'keine') — plus eine weg_zahlung-Zeile.
+    Ohne „Differenz akzeptiert“ ist ein Rest eine Teilzahlung — der Monat bleibt offen (Soll − Σ gezahlt);
+    erst wenn Soll gedeckt ist, ist er bezahlt. „Differenz akzeptiert“ setzt Soll = Summe gezahlt (manuell=1)."""
     heute = heute or config.heute()
     wid = int(body.get("weg_id"))
     w = _holen(conn, wid)
@@ -383,9 +382,11 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                               {"hausgeld_cent": row["hausgeld_cent"], "ruecklage_cent": row["ruecklage_cent"]})
             einheit = conn.execute("SELECT * FROM weg_einheit WHERE id=?", (row["weg_einheit_id"],)).fetchone()
             bezeichnung = einheit["bezeichnung"]
-            if hg > 0:
+            # 0.13.0 (A3): zweizeilig — Hausgeld ohne Rücklagenanteil (Sofort), Rücklage positiv/'keine'
+            if hg - rl > 0:
                 z1 = core._zahlung_einfuegen(conn, {
-                    "richtung": "Ausgabe", "kategorie_schluessel": "hausgeld", "steuerart": "Sofort", "betrag_cent": hg,
+                    "richtung": "Ausgabe", "kategorie_schluessel": "hausgeld", "steuerart": "Sofort",
+                    "betrag_cent": hg - rl,
                     "verwendung": f"Hausgeld {bezeichnung} {monat}", "bezahlt": "ja", "datum_zahlung": datum,
                     "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle, "notiz": grund,
                     "vorgangsbuchung": True,
@@ -395,9 +396,9 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                 z1 = None
             if rl > 0:
                 z2 = core._zahlung_einfuegen(conn, {
-                    "richtung": "Ausgabe", "kategorie_schluessel": "erhaltungsruecklage", "steuerart": "Sofort",
-                    "betrag_cent": -rl,        # negative Gegenzeile: mindert gesamt/sofort, nicht den WEG-Topf
-                    "verwendung": f"(davon Erhaltungsrücklage) {bezeichnung} {monat}", "bezahlt": "ja",
+                    "richtung": "Ausgabe", "kategorie_schluessel": "erhaltungsruecklage", "steuerart": "keine",
+                    "betrag_cent": rl,          # positive Zuführung in den (einen) WEG-Topf
+                    "verwendung": f"Erhaltungsrücklage {bezeichnung} {monat}", "bezahlt": "ja",
                     "datum_zahlung": datum, "empfaenger": empfaenger, "rechnungsnr": rechnungsnr, "quelle": quelle,
                     "notiz": grund, "vorgangsbuchung": True,
                 }, wer=wer, heute=heute)
@@ -405,11 +406,11 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
                                          "betrag": z2["betrag"]})
             else:
                 z2 = None
-            if z1 is None:
+            if z1 is None and z2 is None:
                 raise Fehler("Nichts zu buchen — Hausgeld 0 (Haken weg statt 0 eingeben)")
             conn.execute("INSERT INTO weg_zahlung(weg_sollstellung_id, hausgeld_zahlung_id, ruecklage_zahlung_id, "
                          "hausgeld_cent, ruecklage_cent) VALUES (?,?,?,?,?)",
-                         (row["id"], z1["id"], z2["id"] if z2 else None, hg, rl))
+                         (row["id"], z1["id"] if z1 else None, z2["id"] if z2 else None, hg, rl))
         log_aenderung(conn, "weg", wid, wer, "weg_zahlung_bestaetigt", grund,
                       {"periode": periode, "datum": datum, "buchungen": len(out["buchungen"])})
     out["offene_monate"] = soll_offen(conn, wid, heute)

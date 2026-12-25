@@ -199,7 +199,7 @@ def excel_importieren(conn, path, wer="Import") -> dict:
             from . import wertelisten
             rec["kategorie_id"] = wertelisten.id_aus_text(conn, "zahlung_kategorie", rec.pop("kategorie"))
             cols = ",".join(rec)
-            cur = conn.execute(f"INSERT INTO zahlung({cols},herkunft,kostenwirksam) VALUES ({','.join('?' * len(rec))},'Import',1)",
+            cur = conn.execute(f"INSERT INTO zahlung({cols},herkunft) VALUES ({','.join('?' * len(rec))},'Import')",
                                tuple(rec.values()))
             log_aenderung(conn, "zahlung", cur.lastrowid, wer, "importiert", rec["import_ident"])
             suche.reindex_zahlung(conn, cur.lastrowid)

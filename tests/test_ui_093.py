@@ -37,23 +37,23 @@ def test_a2_fab_kontextbezogen():
     assert "FAB_ZIELE" in app and '"#/tickets?neu=1", "Ticket erfassen"' in app
     assert 'NEU_TEXT[datenSeite] || "Eintrag erfassen"' in app          # Daten-Unterseiten: passendes Anlegen
     # Detailseiten blenden den FAB aus
-    for snippet in ('rahmen("buchungen", box, "Buchungen", null, null, null, "")',
-                    'rahmen("tickets", box, "Ticket", null, null, null, "")',
-                    'rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, null, "")',
-                    'rahmen("daten", box, "Objekt", "objekte", null, null, "")',
-                    'rahmen("daten", box, "Kontakt", von, null, null, "")'):
+    # 0.13.0: Detailseiten tragen Titel/Untertitel nach dem Laden (Platzhalter "…" statt null)
+    for snippet in ('rahmen("buchungen", box, "Buchung", null, null, "…", "")',
+                    'rahmen("tickets", box, "Ticket", null, null, "…", "")',
+                    'rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", null, "…", "")',
+                    'rahmen("daten", box, "Objekt", "objekte", null, "…", "")',
+                    'rahmen("daten", box, "Kontakt", von, null, "…", "")'):
         assert any(snippet in t for t in alles.values()), snippet
     assert 'rahmen("daten", box, "Daten", null, null, "Stammdaten der Vermietung");' in lies("p4.js")  # Übersicht: kein FAB
 
 
 def test_a3_vorlage_leeren():
     p2 = lies("p2.js")
-    block = p2.split("Vorlage leeren")[0][-400:]
-    assert "vw.value = \"\"; emp.value = \"\"; setze(kat, AKAT[0]); st.value = \"Sofort\";" in p2
+    # 0.13.0: „Vorlage leeren“ leert alles — Kategorie zurück auf „– bitte wählen –“, Steuerart bleibt „Sofort“
+    assert 'vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; en2.value = ""; kat.value = ""; st.value = "Sofort";' in p2
     assert "angefasst.clear(); vorlage.hidden = true;" in p2
     assert "> \"leeren\"" not in p2
-    # leeres Formular: erste Kategorie der Werteliste (alphabetisch), Steuerart Sofort
-    assert 'opts(AKAT, AKAT[0])' in p2 and '"keine"], "Sofort")' in p2
+    assert 'opts(AKAT, "", "– bitte wählen –")' in p2 and '"keine"], "Sofort")' in p2
 
 
 def test_a4_stok_weg():
@@ -74,7 +74,7 @@ def test_a5_wortlaut():
 def test_a6_weg_topf_infozeile():
     app = lies("app.js")
     assert "wegTopfKnopf" not in app                             # Aktionsknopf entfällt
-    assert 'z.richtung === "Ausgabe" ? (z.weg_topf ? "mindert den Topf — ja" : "mindert den Topf — nein")' in app
+    assert '["WEG-Topf", z.weg_topf ? "mindert den Topf — ja" : null]' in app   # 0.13.0: Häkchen für beide Richtungen
     assert "mindert WEG-Topf (markieren)" not in app
 
 
@@ -88,8 +88,8 @@ def test_a7_bearbeiten_und_bezahlt_markieren():
     p2 = lies("p2.js")
     assert "function eintragBearbeiten" in p2 and 'api("/eintraege/" + e.id, { method: "PUT"' in p2
     assert 'eintragBearbeiten(e, o, neuLaden)' in p2
-    # Grund Pflicht in beiden Formularen
-    assert 'const eGrund = h("input", { placeholder: "Grund der Änderung", required: true });' in app
+    # 0.13.0: Grund im Bearbeiten optional
+    assert 'const eGrund = h("input", { placeholder: "optional: Grund der Änderung" });' in app
     assert 'required: true });' in p2.split("function eintragBearbeiten")[1].split("async function viewTicket")[0]
 
 
@@ -134,7 +134,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.12.0"
-    assert 'reimora-shell-v29' in lies("sw.js")
+    assert config.VERSION == "0.13.0"
+    assert 'reimora-shell-v30' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## 0.12.0" in changelog
+    assert "## 0.13.0" in changelog

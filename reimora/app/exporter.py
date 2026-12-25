@@ -51,7 +51,7 @@ def _sheet_jahr(wb, conn, jahr):
     for i, h in enumerate(KOPF, 1):
         c = ws.cell(2, i, h)
         c.font = Font(bold=True)
-    rows = conn.execute("SELECT * FROM zahlung WHERE jahr=? AND status='aktiv' AND kostenwirksam=1 "
+    rows = conn.execute("SELECT * FROM zahlung WHERE jahr=? AND status='aktiv' AND richtung='Ausgabe' "
                         "ORDER BY COALESCE(nr,999999), id", (jahr,)).fetchall()
     nr_max = max([r["nr"] or 0 for r in rows] + [0])
     r_i = 2
@@ -89,11 +89,11 @@ def _sheet_jahr(wb, conn, jahr):
     ws.cell(a + 6, 7, f"{jahr} - 100K:"); put(a + 6, 8, _eur(w["kredit_100_jahr_cent"]))
     ws.cell(a + 7, 2, "AfA Basis (Spalte E) = Anschaffungskosten kumuliert inkl. Vorjahre und offener Raten (Leitwert); "
             f"davon bezahlt: Wohnung {w['anzeige']['afa_wohnung_davon_bezahlt']} €, Küche {w['anzeige']['afa_kueche_davon_bezahlt']} €")
-    # 0.12.0 (S6): Block „Steuer <jahr>“ — nur Text/Zahlen in Spalte C/D, keine Formeln,
+    # 0.13.0 (S6): Block „Steuer <jahr>“ — nur Text/Zahlen in Spalte C/D, keine Formeln,
     # nur wenn mindestens ein Wert ≠ 0; Excel-Spiegel (A–N, Summen, Import-Stoppzeile) bleibt unverändert
-    steuer = [("Einnahmen", w["einnahmen_cent"]), ("AfA Wohnung (berechnet)", w["afa_wohnung_cent"]),
-              ("AfA Küche (berechnet)", w["afa_kueche_cent"]), ("AfA gesamt", w["afa_gesamt_cent"]),
-              ("Einkünfte", w["einkuenfte_cent"])]
+    steuer = [("Einnahmen (steuerrelevant)", w["einnahmen_cent"]), ("Finanzierung", w["finanzierung_cent"]),
+              ("Sofort", w["sofort_cent"]), ("AfA Gebäude", w["afa_wohnung_cent"]),
+              ("AfA Küche", w["afa_kueche_cent"])]
     if any(v for _, v in steuer):
         r = a + 9
         ws.cell(r, 3, f"Steuer {jahr}:").font = Font(bold=True)
@@ -115,7 +115,7 @@ def _sheet_einnahmen(wb, conn, von=None, bis=None):
         (SELECT group_concat(s.periode||' '||s.art, ', ') FROM zuordnung u JOIN sollstellung s ON s.id=u.sollstellung_id WHERE u.zahlung_id=z.id) AS soll
         FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id
         LEFT JOIN mietverhaeltnis m ON m.id=z.mietverhaeltnis_id LEFT JOIN kontakt k ON k.id=m.mieter_kontakt_id
-        WHERE z.richtung='Einnahme' AND z.kostenwirksam=0 AND z.status='aktiv'
+        WHERE z.richtung='Einnahme' AND z.status='aktiv' AND wk.steuerrelevant=1
           AND (? IS NULL OR COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER)) >= CAST(substr(?,1,4) AS INTEGER))
           AND (? IS NULL OR COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER)) <= CAST(substr(?,1,4) AS INTEGER))
         ORDER BY z.datum_zahlung, z.id""", (von, von, bis, bis)).fetchall()
@@ -184,7 +184,7 @@ def _finanz_wb(conn, von=None, bis=None):
     for jahr in auswertung.jahre(conn):
         if (von and jahr < int(von[:4])) or (bis and jahr > int(bis[:4])):
             continue
-        n = conn.execute("SELECT COUNT(*) FROM zahlung WHERE jahr=? AND status='aktiv' AND kostenwirksam=1", (jahr,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM zahlung WHERE jahr=? AND status='aktiv' AND richtung='Ausgabe'", (jahr,)).fetchone()[0]
         if n:
             _sheet_jahr(wb, conn, jahr)
             zeilen += n
@@ -293,13 +293,13 @@ def vollexport_wb(conn, von=None, bis=None):
         ("ID", "int"), ("Jahr", "int"), ("Steuerjahr", "int"), ("Nr.", "int"), ("Richtung", "text"), ("Kategorie", "text"),
         ("Steuerart", "text"), ("Verwendung", "text"), ("Empfänger", "text"), ("Betrag", "euro"), ("Betrag fehlt", "text"),
         ("Datum Rechnung", "datum"), ("Rechnungsnr.", "text"), ("Fälligkeit", "datum"), ("bezahlt", "text"),
-        ("Datum Zahlung", "datum"), ("Quelle", "text"), ("Notiz", "text"), ("Mieter", "text"), ("kostenwirksam", "text"),
+        ("Datum Zahlung", "datum"), ("Quelle", "text"), ("Notiz", "text"), ("Mieter", "text"),
         ("Status", "text"), ("Storno zu ID", "int"), ("storniert durch ID", "int"), ("Herkunft", "text"),
         ("Vorgang-ID", "int"), ("Beleg-Anhang-ID", "int"), ("mindert WEG-Topf", "text"), ("angelegt", "zeit")],
         ([z["id"], z["jahr"], z["steuerjahr"], z["nr"], z["richtung"], z["kategorie"], z["steuerart"], z["verwendung"],
           z["empfaenger"], _eur_c(z["betrag_cent"]), "ja" if z["betrag_fehlt"] else None, _dz(z, "datum_rechnung"),
           z["rechnungsnr"], _dz(z, "faellig"), z["bezahlt"], _dz(z, "datum_zahlung"), z["quelle"], z["notiz"],
-          z["mieter"], "ja" if z["kostenwirksam"] else "nein", z["status"], z["storno_von_id"], z["storniert_durch_id"],
+          z["mieter"], z["status"], z["storno_von_id"], z["storniert_durch_id"],
           z["herkunft"], z["vorgang_id"], z["beleg_dokument_id"], "ja" if z["weg_topf"] else None, _zeit(z["erstellt"])] for z in zrows))
     zids = {z["id"] for z in zrows}
 
@@ -415,12 +415,7 @@ def vollexport_wb(conn, von=None, bis=None):
          for v in q("""SELECT v.*, wa.text AS art, o.bezeichnung AS objekt, k.name AS partner FROM vertrag v
               JOIN objekt o ON o.id=v.objekt_id LEFT JOIN werteliste wa ON wa.id=v.art_id
               LEFT JOIN kontakt k ON k.id=v.partner_kontakt_id ORDER BY v.id""")))
-    anzahl["Ruecklage"] = _blatt(wb, "Ruecklage", [
-        ("ID", "int"), ("Jahr", "int"), ("Datum", "datum"), ("Art", "text"), ("Betrag (Zugang +, Abgang −)", "euro"), ("Notiz", "text"),
-        ("angelegt", "zeit")],
-        ([b["id"], b["jahr"], _datum(b["datum"]), b["art"], _eur_c(b["betrag_cent"]), b["notiz"], _zeit(b["erstellt"])]
-         for b in q("SELECT b.*, wa.text AS art FROM ruecklage_bewegung b "
-                    "LEFT JOIN werteliste wa ON wa.id=b.art_id ORDER BY b.jahr, COALESCE(b.datum, ''), b.id")))
+    # 0.13.0: Blatt „Ruecklage“ entfällt (Tabelle ist weg)
     w, p = lim("a.zeit")
     anzahl["Änderungsverlauf"] = _blatt(wb, "Änderungsverlauf", [
         ("ID", "int"), ("Zeit", "zeit"), ("Tabelle", "text"), ("Datensatz-ID", "int"), ("wer", "text"), ("Aktion", "text"),

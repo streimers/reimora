@@ -58,9 +58,9 @@ NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in der
 
 # 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern),
 # 011 die WEG-Sollstellung (Spalten weg), 012 Wertelisten-Textspalten weg/Tabellen-Neubau,
-# 013 zahlung (CHECK steuerjahr_herkunft um 'regel'): alle brauchen PRAGMA foreign_keys=OFF
-# außerhalb der Transaktion
-OHNE_FK = {8, 10, 11, 12, 13}
+# 013 zahlung (CHECK steuerjahr_herkunft um 'regel'), 014 zahlung (Spalte kostenwirksam weg):
+# alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
+OHNE_FK = {8, 10, 11, 12, 13, 14}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -225,6 +225,10 @@ def _nach_012(conn: sqlite3.Connection) -> None:
                  " OR (art='Korrektur' AND betrag_cent>0)")
     conn.execute("UPDATE ruecklage_bewegung SET art='Entnahme' WHERE art='Korrektur' AND betrag_cent<0")
     wertelisten.seed(conn)
+    # 0.13.0: ruecklage_art ist keine Liste mehr, aber Migration 012 (frische DBs) braucht die Werte
+    # für den art_id-Backfill — Migration 014 droppt Tabelle und Werteliste danach wieder.
+    for text, _schluessel, _gilt in wertelisten._SEED["ruecklage_art"]:
+        conn.execute("INSERT OR IGNORE INTO werteliste(liste,text) VALUES ('ruecklage_art',?)", (text,))
     for liste, (tab, col) in wertelisten._ALTE_SPALTE.items():
         conn.execute(f"UPDATE {tab} SET {col}_id=(SELECT w.id FROM werteliste w WHERE w.liste=? AND w.text={tab}.{col}) "
                      f"WHERE {col} IS NOT NULL AND {col}_id IS NULL", (liste,))
@@ -259,6 +263,22 @@ def _nach_013(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[13] = _nach_013
+
+
+def _nach_014(conn: sqlite3.Connection) -> None:
+    """014: zahlung ohne kostenwirksam neu bauen (Muster wie _nach_013). Kosten = richtung='Ausgabe',
+    Einnahmen = richtung='Einnahme' — alle Abfragen richten sich nach richtung. Der Kommentar der
+    Spalte ist im gespeicherten DDL schon weg (008/013-Neubauten), die Zeile endet nach dem Komma."""
+    ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='zahlung'").fetchone()[0]
+    for variante in ("  kostenwirksam INTEGER NOT NULL DEFAULT 1,  -- 0 = nur Einnahmen-Tab, nicht in Kostensummen\n",
+                     "  kostenwirksam INTEGER NOT NULL DEFAULT 1,\n",
+                     "  kostenwirksam INTEGER NOT NULL DEFAULT 1,"):
+        if variante in ddl:
+            return _tabelle_neubau(conn, "zahlung", [(variante, "")], ohne_spalten=("kostenwirksam",))
+    raise RuntimeError("Migration 014: kostenwirksam-Zeile nicht in erwarteter Form")
+
+
+NACH_MIGRATION[14] = _nach_014
 
 
 def neueste_version() -> int:

@@ -247,8 +247,10 @@ def test_b5_weg_zahlung_bestaetigen_und_storno_loesst_verknuepfung(c):
     rl = [b for b in out["buchungen"] if b["art"] == "Erhaltungsrücklage"][0]
     zhg = c.get(f"/api/zahlungen/{hg['id']}").json()
     zrl = c.get(f"/api/zahlungen/{rl['id']}").json()
-    assert zhg["betrag_cent"] == 29900 and zhg["steuerart"] == "Sofort" and zhg["kostenwirksam"] == 1
-    assert zrl["betrag_cent"] == -3718 and not zrl["weg_topf"]           # Gegenzeile mindert Sofort, nicht den Topf
+    # 0.13.0 (A3): zweizeilig — Hausgeld ohne Rücklagenanteil (Sofort), Rücklage positiv ('keine')
+    assert zhg["betrag_cent"] == 29900 - 3718 and zhg["steuerart"] == "Sofort"
+    assert zrl["betrag_cent"] == 3718 and zrl["steuerart"] == "keine" and not zrl["weg_topf"]
+    assert "Hausgeld Wohnung Nr. 20" in zhg["verwendung"] and "Erhaltungsrücklage Wohnung Nr. 20" in zrl["verwendung"]
     assert zhg["empfaenger"] == "Verwaltung Süd" and "Wirtschaftsplan" in zhg["rechnungsnr"]
     # Monat ist zu; zweite Zahlung wird abgelehnt
     assert not [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
@@ -458,8 +460,8 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
               "VALUES (2026,'Rücklage',-3718,'Ausgabe','Erhaltungsrücklage','Sofort','ja','2026-06-30')")
     c.execute("INSERT INTO weg_sollstellung(weg_einheit_id,periode,hausgeld_cent,ruecklage_cent,faellig,"
               "bezahlt_hausgeld_id,bezahlt_ruecklage_id) VALUES (1,'2026-06',29900,3718,'2026-06-15',1,2)")
-    assert _db.migrate(c) == 13
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert _db.migrate(c) == 14
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 14
     cols = [r["name"] for r in c.execute("PRAGMA table_info(weg_sollstellung)")]
     assert "bezahlt_hausgeld_id" not in cols and "bezahlt_ruecklage_id" not in cols
     z = c.execute("SELECT * FROM weg_zahlung").fetchall()
@@ -467,7 +469,7 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
     assert z[0]["hausgeld_zahlung_id"] == 1 and z[0]["ruecklage_zahlung_id"] == 2
     assert (z[0]["hausgeld_cent"], z[0]["ruecklage_cent"]) == (29900, 3718)
     assert not c.execute("PRAGMA foreign_key_check").fetchall()
-    assert _db.migrate(c) == 13                                                       # idempotent
+    assert _db.migrate(c) == 14                                                       # idempotent
     c.close()
 
 

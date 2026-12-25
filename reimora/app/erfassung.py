@@ -92,15 +92,18 @@ def vorschlaege(conn, limit=300) -> dict:
     basis = ("FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id "
              "WHERE z.status='aktiv' AND z.storno_von_id IS NULL AND z.storniert_durch_id IS NULL")
     neueste = " ORDER BY COALESCE(z.datum_zahlung, z.datum_rechnung, '') DESC, z.id DESC"
-    zeilen = conn.execute("SELECT z.id, z.verwendung, z.empfaenger, wk.text AS kategorie, z.steuerart, "
-                          "z.richtung, z.betrag_cent " + basis + neueste).fetchall()
+    zeilen = conn.execute("SELECT z.id, z.verwendung, z.empfaenger, z.rechnungsnr, z.notiz, z.weg_topf, wk.text AS kategorie, "
+                          "z.steuerart, z.richtung, z.betrag_cent " + basis + neueste).fetchall()
     verwendungen, vorlagen, empf = [], {}, {}
     for r in zeilen:
         v = (r["verwendung"] or "").strip()
         if v and v not in vorlagen and len(verwendungen) < limit:
             verwendungen.append(v)
+            # 0.13.0: Vorlagen belegen alle Details vor (Betrag, Kategorie, Steuerart, Empfänger,
+            # Rechnungsnr., WEG-Topf, Notiz) — nicht Datum/bezahlt/Fälligkeit/Zahlungsdatum
             vorlagen[v] = {"kategorie": r["kategorie"], "steuerart": r["steuerart"], "empfaenger": r["empfaenger"],
-                           "richtung": r["richtung"]}
+                           "richtung": r["richtung"], "betrag": core.fmt_cent(r["betrag_cent"]),
+                           "rechnungsnr": r["rechnungsnr"], "notiz": r["notiz"], "weg_topf": bool(r["weg_topf"])}
         e = (r["empfaenger"] or "").strip()
         if e:
             empf[e] = empf.get(e, 0) + 1

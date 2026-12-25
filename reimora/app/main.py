@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, ruecklage, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, weg, zaehler
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, weg, zaehler
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -380,9 +380,16 @@ def mv_abgleich(mid: int, stand: str | None = None, conn=Depends(get_conn)):
 @api.get("/zahlungen")
 def zahlungen(jahr: int | None = None, kategorie: str | None = None, steuerart: str | None = None,
               richtung: str | None = None, bezahlt: str | None = None, ausgeblendet: bool = False,
-              weg_topf: bool | None = None, limit: int = 500, offset: int = 0, conn=Depends(get_conn)):
+              weg_topf: bool | None = None, topf: bool | None = None,
+              von: str | None = None, bis: str | None = None,
+              limit: int = 500, offset: int = 0, conn=Depends(get_conn)):
+    """0.13.0: `topf=1` = Topf-Menge (Kategorie Erhaltungsrücklage/Vorschuss WEG oder Häkchen),
+    `von`/`bis` filtern auf COALESCE(datum_zahlung, datum_rechnung, faellig) — Zeilen ohne Datum
+    fallen dann raus. `jahr` leer = alle Jahre."""
+    von, bis = exporter.zeitraum(von, bis)
     return core.zahlungen_liste(conn, jahr, kategorie, steuerart, richtung, bezahlt, ausgeblendet,
-                                min(limit, 2000), offset, weg_topf=1 if weg_topf else None)
+                                min(limit, 2000), offset, weg_topf=1 if weg_topf else None,
+                                topf=1 if topf else None, von=von, bis=bis)
 
 
 @api.post("/zahlungen")
@@ -454,14 +461,9 @@ def zahlung_zuordnen(zid: int, body: dict = Body(...), conn=Depends(get_conn)):
 
 # --- Auswertung / Übersicht / Suche
 @api.get("/auswertung/{jahr}")
-def auswertung_jahr(jahr: int, kategorien: str | None = None, von: str | None = None, bis: str | None = None,
-                    conn=Depends(get_conn)):
-    """Jahreswerte unverändert; `filter` (W2, „Selbst filtern“) nur wenn Filterparameter gesetzt sind."""
-    w = auswertung.jahreswerte(conn, jahr)
-    kat = [k.strip() for k in (kategorien or "").split(",") if k.strip()]
-    if kat or von or bis:
-        w["filter"] = auswertung.filter_werte(conn, jahr, kat or None, von, bis)
-    return w
+def auswertung_jahr(jahr: int, conn=Depends(get_conn)):
+    """Jahreswerte (0.13.0: „Selbst filtern“ entfällt — der Zeitraumfilter lebt in der Buchungsliste)."""
+    return auswertung.jahreswerte(conn, jahr)
 
 
 @api.get("/uebersicht")
@@ -565,27 +567,7 @@ def ereignis_loeschen(eid: int, body: dict = Body(...), conn=Depends(get_conn)):
     return ereignisse.loeschen(conn, eid, body.get("grund"))
 
 
-# --- Erhaltungsrücklage: manuelle Bewegungen (Bestand rechnet auswertung.py live)
-@api.get("/ruecklage")
-def ruecklage_liste(jahr: int | None = None, conn=Depends(get_conn)):
-    return ruecklage.liste(conn, jahr)
-
-
-@api.post("/ruecklage")
-def ruecklage_neu(body: dict = Body(...), conn=Depends(get_conn)):
-    return ruecklage.anlegen(conn, body)
-
-
-@api.put("/ruecklage/{rid}")
-def ruecklage_aendern(rid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    return ruecklage.aendern(conn, rid, body)
-
-
-@api.delete("/ruecklage/{rid}")
-def ruecklage_loeschen(rid: int, body: dict = Body(...), conn=Depends(get_conn)):
-    return ruecklage.loeschen(conn, rid, _grund(body))
-
-
+# --- Zähler, Zählerstände, Verträge (P5); Rücklagen-Pflege entfällt (0.13.0: Korrekturen über Ausgaben/Einnahmen)
 @api.post("/zaehler")
 def zaehler_neu(body: dict = Body(...), conn=Depends(get_conn)):
     return zaehler.zaehler_anlegen(conn, body)

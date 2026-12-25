@@ -1,0 +1,112 @@
+# NOTES — Bau 0.13.0 „UI- & Funktions-Challenge" (25.12.2026)
+
+Bau-Chat: Hermes (GLM 5.3), Basis `ba1870d` (0.12.0), ein Commit auf `main`, kein Push, kein Deploy.
+Maßgeblich: HANDOVER-20261225-GLM-Paket-0.13.0.md, PAKET-UI-CHALLENGE-20261225.md (Fassung 2),
+NOTES-0.13.0.md (Konzeptbestätigung + Auflagen 1–6), KONZEPT.md (0.13.0-Abschnitte).
+
+## Umgesetzt
+
+### Migration 014 (v13 → v14)
+- `kostenwirksam` aus `zahlung` entfernt (Tabellen-Neubau `_nach_014`, Fremdschlüsselprüfung nach
+  der Migration durchgeführt: `PRAGMA foreign_key_check` leer).
+- `steuerrelevant` an `werteliste` (Liste `zahlung_kategorie`): Miete/Stellplatz/Nebenkosten/
+  Betriebskosten_alt/Küche/Rücklage = 1; Darlehensrückfluss/Vorschuss WEG/Sonstiges = 0; Admin/MCP pflegbar.
+- `gilt_fuer` umgestellt: Erhaltungsrücklage → `ausgabe`, Vorschuss WEG → `beide`.
+- Tabelle `ruecklage_bewegung` (leer) und Werteliste `ruecklage_art` gestrichen.
+
+### Backend
+- **Auswertung** (`auswertung.py`): Kosten = `richtung='Ausgabe'`; `gesamt_cent` alle Ausgaben;
+  `bezahlt`/`offen` je Zahlungsstatus der Ausgaben; neu `ohne_status_cent` (n/a-Zeilen beider
+  Richtungen), `hausgeld_cent`, `einnahmen_cent` (steuerrelevant, Zuflussjahr) und
+  `einnahmen_alle_cent`/`einnahmen_alle_je_kategorie`; Einkünfte/AfA-Kacheln entfallen;
+  `ruecklage_cent` = Zuführung betragsrichtig (immer positiv).
+- **Ein WEG-Topf** (`weg_topf_werte`): Topf = |Σ Erhaltungsrücklage (Ausgaben)| + |Σ Vorschuss WEG
+  (Ausgaben)| − Σ Häkchen-Zeilen (`weg_topf=1`, betragsrichtig: Ausgaben +, Einnahmen −; Storno-Paare
+  heben sich auf). Häkchen für Ausgaben und Einnahmen. Turnus-/Vorschuss-Zuflüsse tragen kein
+  Häkchen (Auflage 1); Vorschuss-Rückzahlung = Einnahme Kategorie „Vorschuss WEG“ mit Häkchen.
+  „Erhaltungsrücklage verbraucht“ mindert nur über das Häkchen.
+- **WEG-Turnus zweizeilig** (`weg.py`): „Hausgeld {Einheit} {Monat}“ (Hausgeld ohne Rücklagenanteil,
+  Sofort) + „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart „keine“); Grund optional.
+- **Buchungsliste** (`main.py`): `/api/ruecklage*` entfernt (`app/ruecklage.py` gelöscht);
+  `/zahlungen` mit `topf=1` (Topf-Menge), `von`/`bis` (COALESCE(datum_zahlung, datum_rechnung,
+  faellig), Zeilen ohne Datum fallen heraus), Jahr leer = alle Jahre; „Selbst filtern“/`filter`-Parameter
+  aus `/auswertung/{jahr}` entfernt.
+- **MCP** (82 → 78 Werkzeuge): `ruecklage_bewegung*` gestrichen; `weg_zahlung_bestaetigen` zweizeilig;
+  `werteliste_neu`/`werteliste_umbenennen` reichen `steuerrelevant` durch.
+- **Export** (`exporter.py`): Jahresblätter nur Ausgaben; Blatt „Einnahmen“ nur steuerrelevante
+  Kategorien; Steuerblock „Einnahmen (steuerrelevant) · Finanzierung · Sofort · AfA Gebäude ·
+  AfA Küche“; Blatt „Ruecklage“ und `kostenwirksam`-Spalte weg.
+
+### UI (Querschnittsregeln)
+- Statusbegriffe Beglichen (schlichtes Grün) · Unbezahlt · Zu bestätigen (Monatsvorgänge, gelb).
+- Untertitel statt Datumszeile auf allen Seiten; Detailseiten: Titel = Eintragsname, Untertitel =
+  Kontext (Buchung: Kategorie · Jahr; Mieteingang: Mieter/Monat + Objekt; WEG: Name + Anschrift …).
+- Dashboard: Untertitel, Kacheln Beglichen/Unbezahlt/Zu bestätigen, Todo-Liste „Zu erledigen“
+  (Monatsvorgänge + unbezahlte Buchungen nach Fälligkeit, max. 5, „alle anzeigen →“).
+- Buchungen: Steuerrelevanz-Zeile im Detail („nicht steuerrelevant“), Bearbeiten mit optionaler
+  Begründung, Häkchen „mindert WEG-Topf (Ausgaben und Einnahmen gleich)“ für beide Richtungen,
+  Zeitraumfilter von/bis, Topf-Filter, „Zu bestätigen“ im Statusfilter, Suche ohne Knopf.
+- Neuanlegen: Mieteingang als Monatsmaske (Soll-Positionen mit Häkchen/„gezahlt“, bucht über
+  `/mieteingang/bestaetigen`), Ausgabe mit Pflicht-Datum Rechnung und Kategorie „– bitte wählen –“,
+  Vorlagen belegen alle Details vor (Betrag, Rechnungsnr., WEG-Topf, Notiz), „Vorlage leeren“ leert
+  alles; Einnahme ohne Darlehensrückfluss/Miete, Hinweis „nicht steuerrelevant“ bei der Kategorie.
+- Tickets: Untertitel, Kontakt-Mehrfachfilter (inkl. „ohne Kontakt“), Bearbeiten mit
+  Titel/Kategorie/Status/Kontakt/Frist/Tags/Beschreibung und Anhängen (hinzufügen und löschen) im
+  Aktionsbereich; große Kontakt-Karte und separater Frist-Tag entfallen; Live-Suche ohne Knopf.
+- Admin: Wertelisten 6 Listen (ohne Rücklagenart) mit `gilt für` + `steuerrelevant`; Auswertungs-
+  Anzeigeauswahl beschreibt neue Jahreswert-Gruppen; Export-Block nur im Admin.
+- SW-Cache v30, Version 0.13.0 (config.py, config.yaml, CHANGELOG).
+
+### Auflagen 1–6 (NOTES-0.13.0.md)
+1. Häkchen-Verbot auf Turnus-/Vorschuss-Buchungen: erzwungen (`_vorschuss_pruefen` für Ausgaben);
+   Rückzahlung mit Häkchen erlaubt und im Test fixiert.
+2. Kredit-100K zieht die Restauszahlung weiterhin über `richtung` ab (live: Kredit-Rest 0,00 ✓).
+3. `einnahmen_cent` (steuerrelevant) und „alle Einnahmen“ als getrennte Felder (`einnahmen_alle_cent`).
+4. Untertitel statt Datumszeile umgesetzt („Datumszeile“-Regel durch A6 ersetzt).
+5. Kernstück-Satz über dem Topf-Abschnitt: Kachel „WEG-Rücklagen“ zeigt den einen Topf (Bestand),
+   Zufluss/Minderung je Jahr darunter — keine getrennten Töpfe mehr.
+6. „Nebenkosten-Anteil“: Prüfung siehe BEFUNDE — im Code nicht verwendet.
+
+## Golden 2026 gegen Live-Kopie (Migration 014, finale Code-Version)
+
+| Wert | Ergebnis | Handover-SOLL | Status |
+|---|---|---|---|
+| Ausgaben gesamt | 361.035,02 | 361.035,02 | ✓ |
+| offen | 26.062,50 | — | live-Datenstand |
+| ohne Zahlungsstatus | −5.334,00 | — | ✓ (Restauszahlung Einnahme n/a) |
+| Finanzierung | 6.617,15 | 6.617,15 | ✓ |
+| Sofort | 411,87 | 411,87 | ✓ |
+| AfA kumuliert | 501.817,30 / inkl. offen 518.879,80 | 434.063,80 / 518.879,80 | s. u. |
+| Kredit 355K/100K/Rest | 355.000,00 / 100.000,00 / 0,00 | dito | ✓ |
+| WEG-Topf | 881,08 (41,08 + 840,00) | 881,08 | ✓ |
+| Eigenkapital | 11.535,02 (2026) / 82.623,50 (kumuliert) | dito | ✓ |
+| Einnahmen steuerrelevant / alle | 0,00 / 5.334,00 | dito | ✓ |
+| 2025 bezahlt | 176.588,48 | 176.588,48 | ✓ |
+| bezahlt 2026 | **334.972,52** | 267.219,02 | s. u. |
+
+- **bezahlt-Abweichung +67.753,50 €:** zwei Rate-6-Zahlungen (ids 50: 2.086,25 €, 51: 46.891,00 €,
+  beide 24.12.2026, Herkunft Import) wurden nach der Excel-Kopie vom 20.12.2026 gebucht. Live-DB ist
+  führend → 334.972,52 € ist der korrekte Stand; die Handover-Zahl basiert auf dem Excel-Stand.
+  Dieselbe Differenz steckt in AfA kumuliert (501.817,30 statt 434.063,80); inkl. offener Raten
+  stimmt der Leitwert 518.879,80 exakt.
+- Gegenprobe: Alter Code (Worktree ba1870d) liefert auf derselben Kopie exakt die „Golden vorher“-
+  Werte (bezahlt 334.132,52, Topf 1.161,00, EK 81.783,50) → Formeländerungen wirken wie spezifiziert
+  (+840 Vorschuss-Ausgabe, +5.334 Einnahme statt negative Ausgabe).
+- Migration 014 auf Kopie der Live-DB zweimal fehlerfrei durchlaufen; `PRAGMA foreign_key_check` leer.
+  Live-DB selbst nicht angetastet; alle Tests auf Kopien/Test-DBs.
+
+## Tests
+- 398 Tests grün (`sh scripts/test.sh`), `node --check` über alle JS-Dateien, CSP unverändert
+  (`main.py`-Header unangetastet, kein Inline-JS).
+- Neue Tests: test_0130.py (Querschnitt/CSP/Version), test_weg_topf.py für das neue Topf-Modell
+  umgeschrieben (Vorschuss als Ausgabe, Rückzahlung mit Häkchen, Storno-Paare, Topf-Filter, von/bis,
+  steuerrelevant, Migration 014), test_0120/test_block_b/test_export/test_import_golden an die neue
+  Realität angepasst (Golden-Fixture: Ausgaben 360.195,02 = 354.861,02 + 5.334,00).
+
+## Offene Punkte / Wartungsfenster (nicht Teil dieses Baus)
+- Deploy: Add-on-Update auf Live-DB (läuft dann auf v14) im vereinbarten Wartungsfenster — Koordination.
+- Danach MCP: id 47/49 stornieren, Turnus neu buchen (279,92 € Hausgeld Sofort + 41,08 €
+  Erhaltungsrücklage „keine“); id 57/58 bleiben Ausgabe (Vorschuss), id 54 bleibt Einnahme.
+- Diff-Review Luna Pro und `scripts/validierung.py` (Endkunden-Validierung) laut Handover.
+- `scripts/validierung.py` und `.gitignore` (out/) liegen weiter uncommittet im Working Tree
+  (nicht Teil dieses Baus).

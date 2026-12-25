@@ -51,7 +51,7 @@ def test_migration_013_auf_alter_db(data_dir, tmp_path):
                "VALUES (2026,'Alt',1000,'Ausgabe',(SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='sonstiges'),'ja',2026,'auto')")
     c0.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 13 and c.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert db.migrate(c) == 14 and c.execute("PRAGMA user_version").fetchone()[0] == 14
     cols = [r["name"] for r in c.execute("PRAGMA table_info(objekt)")]
     assert all(x in cols for x in ("bodenwert_cent", "afa_beginn", "afa_methode", "afa_wechsel_jahr"))
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0]
@@ -234,13 +234,15 @@ def test_jahreswerte_2026_golden(conn, fixture_xlsx):
     importer.excel_importieren(conn, fixture_xlsx)
     _goldendb(conn, basis=False)                     # AfA-Buchungen kommen aus dem Fixture
     w = auswertung.jahreswerte(conn, 2026)
+    # 0.13.0: einnahmen_cent = steuerrelevante Einnahmen (Restauszahlung/Darlehensrückfluss: nein)
     assert w["einnahmen_cent"] == 0 and w["einnahmen_je_kategorie"] == []
+    assert w["einnahmen_alle_cent"] == 533400        # alle Einnahmen (Restauszahlung Commerzbank)
     assert (w["afa_wohnung_cent"], w["afa_kueche_cent"], w["afa_gesamt_cent"]) == (0, 0, 0)
-    assert w["einkuenfte_cent"] == -702902                       # 0 − 6.617,15 − 411,87 − 0
-    assert w["anzeige"]["einkuenfte"] == "-7.029,02"
-    # Golden bleibt: bezahlt/AfA kumuliert/Finanzierung/Sofort/2025
+    assert "einkuenfte_cent" not in w                 # 0.13.0: Einkünfte entfallen
+    # Golden bleibt: bezahlt/AfA kumuliert/Finanzierung/Sofort/2025; Ausgaben = alle richtung='Ausgabe'
     assert (w["bezahlt_cent"], w["afa_wohnung_kumuliert_cent"], w["finanzierung_cent"], w["sofort_cent"]) \
         == (26637902, 43406380, 661715, 41187)
+    assert w["gesamt_cent"] == 35119502               # 354.861,02 + 5.334,00 − 9.000,00 (Küche aus _goldendb)
     assert auswertung.jahreswerte(conn, 2025)["bezahlt_cent"] == 17658848
 
 
@@ -252,31 +254,38 @@ def test_jahreswerte_einnahmen_2027(conn):
     w = auswertung.jahreswerte(conn, 2027)
     assert w["einnahmen_cent"] == 150000
     assert w["einnahmen_je_kategorie"] == [{"kategorie": "Miete", "anzahl_zeilen": 1, "betrag_cent": 150000}]
-    assert w["einkuenfte_cent"] == 150000 - w["afa_gesamt_cent"]
+    assert w["einnahmen_alle_cent"] == 150000
 
 
-def test_einnahmen_achtet_steuerjahr_darlehensrueckfluss_zaehlt_nicht(conn):
+def test_einnahmen_steuerrelevanz_haengt_an_kategorie(conn):
+    """0.13.0: einnahmen_cent zählt nur steuerrelevante Kategorien (Flag an der Werteliste)."""
     _goldendb(conn)
     core.zahlung_anlegen(conn, {"verwendung": "Miete", "betrag_cent": 150000, "richtung": "Einnahme",
                                 "kategorie": "Miete", "datum_zahlung": "2026-12-28", "bezahlt": "ja",
                                 "faellig": "2027-01-03"})
-    # Darlehensrückfluss wie im Excel-Import: Einnahme mit kostenwirksam=1 (Kostenminderung, keine Einnahme)
     conn.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,kategorie_id,steuerart,bezahlt,"
-                 "datum_zahlung,kostenwirksam,steuerjahr,steuerjahr_herkunft) "
-                 "SELECT 2027,'Darlehensrückfluss',-533400,'Einnahme',id,'keine','ja','2027-06-01',1,2027,'auto' "
+                 "datum_zahlung,steuerjahr,steuerjahr_herkunft) "
+                 "SELECT 2027,'Darlehensrückfluss',-533400,'Einnahme',id,'keine','ja','2027-06-01',2027,'auto' "
                  "FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='darlehensrueckfluss'")
     w = auswertung.jahreswerte(conn, 2027)
-    assert w["einnahmen_cent"] == 150000          # 10-Tage: Miete zählt 2027; Rückfluss kostet wirksam → nie Einnahme
+    assert w["einnahmen_cent"] == 150000          # 10-Tage: Miete zählt 2027; Rückfluss ist nicht steuerrelevant
+    assert w["einnahmen_alle_cent"] == 150000 + 533400
     assert auswertung.jahreswerte(conn, 2026)["einnahmen_cent"] == 0
     assert all(e["kategorie"] != "Darlehensrückfluss" for e in w["einnahmen_je_kategorie"])
+    # Flag umstellen (Admin/MCP) sortiert die Einnahme neu ein
+    from app import wertelisten
+    rid = conn.execute("SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='darlehensrueckfluss'").fetchone()["id"]
+    wertelisten.umbenennen(conn, rid, "Darlehensrückfluss", None, 1, wer="t")
+    assert auswertung.jahreswerte(conn, 2027)["einnahmen_cent"] == 150000 + 533400
 
 
 def test_anzeige_gruppe_steuer_und_weg_labels():
     gruppen = dict(auswertung.ANZEIGE_GRUPPEN)
-    assert gruppen["Steuer"] == ("einnahmen", "afa_wohnung", "afa_kueche", "afa_gesamt", "einkuenfte")
-    assert "ruecklage_verbraucht_jahr" in gruppen["WEG-Topf und Rücklage"]
-    assert auswertung.ANZEIGE_LABELS["einkuenfte"] == "Einkünfte (Einnahmen − Werbungskosten)"
-    assert auswertung.ANZEIGE_LABELS["afa_wohnung"] == "AfA Wohnung (berechnet)"
+    assert gruppen["Steuer"] == ("einnahmen", "finanzierung", "sofort", "afa_wohnung", "afa_kueche")
+    assert gruppen["Im Jahr"][:6] == ("gesamt", "hausgeld", "bezahlt", "offen", "ohne_status", "einnahmen_alle")
+    assert gruppen["WEG-Topf"] == ("weg_topf_zufluss_jahr", "weg_topf_minderung_jahr", "vorschuss_weg", "weg_topf")
+    assert auswertung.ANZEIGE_LABELS["einnahmen"] == "Einnahmen (steuerrelevant)"
+    assert auswertung.ANZEIGE_LABELS["afa_wohnung"] == "AfA Gebäude"
 
 
 # ---------------------------------------------------------------- S3: Rücklage-Verbrauch
@@ -303,18 +312,18 @@ def test_verbrauch_erzwingt_sofort_na(conn):
                                     "kategorie": "Erhaltungsrücklage verbraucht", "steuerart": "keine"})
 
 
-def test_verbrauch_mindert_bestand_sofort_mit_na(conn):
+def test_verbrauch_mindert_topf_und_sofort_mit_na(conn):
     _ruecklage_vorbeiten(conn)
     w0 = auswertung.jahreswerte(conn, 2026)
-    assert w0["ruecklage_bestand_cent"] == 10000 and w0["sofort_cent"] == -10000   # Zuführung ist negativ
+    assert w0["weg_topf_cent"] == 10000 and w0["sofort_cent"] == -10000   # Zuführung ist negativ (Alt-Split)
     core.zahlung_anlegen(conn, {"verwendung": "WEG verbraucht", "betrag_cent": 4000, "richtung": "Ausgabe",
                                 "kategorie": "Erhaltungsrücklage verbraucht", "steuerart": "Sofort",
                                 "datum_rechnung": "2026-09-01"})
     w = auswertung.jahreswerte(conn, 2026)
-    assert w["ruecklage_bestand_cent"] == 6000
-    assert w["ruecklage_verbraucht_jahr_cent"] == 4000
+    assert w["weg_topf_cent"] == 10000                             # ohne Häkchen kein Extra-Mechanismus (Sören 25.12., Frage 8b)
     assert w["sofort_cent"] == -6000                        # n/a-Verbrauch zählt in sofort_cent (Werbungskosten)
     assert w["bezahlt_cent"] == -10000 and w["offen_cent"] == 0   # n/a zählt nur in gesamt_cent
+    assert w["ohne_status_cent"] == 4000
 
 
 def test_verbrauch_weg_topf_erlaubt_storno_stellt_wieder_her(conn):
@@ -323,9 +332,9 @@ def test_verbrauch_weg_topf_erlaubt_storno_stellt_wieder_her(conn):
                                     "kategorie": "Erhaltungsrücklage verbraucht", "steuerart": "Sofort",
                                     "datum_rechnung": "2026-09-01", "weg_topf": True})
     assert z["weg_topf"] == 1
-    assert auswertung.jahreswerte(conn, 2026)["ruecklage_bestand_cent"] == 6000
+    assert auswertung.jahreswerte(conn, 2026)["weg_topf_cent"] == 6000   # mindert über das Häkchen
     core.storno(conn, z["id"], "WEG-Mitteilung korrigiert")
-    assert auswertung.jahreswerte(conn, 2026)["ruecklage_bestand_cent"] == 10000
+    assert auswertung.jahreswerte(conn, 2026)["weg_topf_cent"] == 10000
 
 
 def test_verbrauch_aendern_erzwingt_endzustand(conn):
@@ -450,20 +459,20 @@ def test_export_blatt_einnahmen_und_steuerblock(conn, tmp_path, fixture_xlsx):
     wb26 = load_workbook(p26)
     ws26e = wb26["Einnahmen"]
     assert not [r for r in ws26e.iter_rows(min_row=2, values_only=True) if r[2] == "Miete"]
-    # Steuerblock im Jahresblatt (AfA 2027 ≠ 0, 2026 alle 0)
-    for jahr, erwartet in ((2026, False), (2027, True)):
+    # Steuerblock im Jahresblatt (AfA 2027 ≠ 0, 2026: Finanzierung/Sofort ≠ 0)
+    for jahr in (2026, 2027):
         w = auswertung.jahreswerte(conn, jahr)
-        assert (w["einnahmen_cent"] or w["afa_gesamt_cent"] or w["einkuenfte_cent"]) != 0 or not erwartet
+        assert (w["einnahmen_cent"] or w["afa_gesamt_cent"] or w["finanzierung_cent"] or w["sofort_cent"]) != 0
     ws27 = wb["2027"]
     texte = [c.value for row in ws27.iter_rows(values_only=False) for c in row if c.value]
     assert any("Steuer 2027:" == t for t in texte)
-    assert "AfA Wohnung (berechnet)" in texte and "Einkünfte" in texte
+    assert "Einnahmen (steuerrelevant)" in texte and "AfA Gebäude" in texte and "Einkünfte" not in texte
     ws26 = wb26["2026"]
-    # 2026 hat Einkünfte ≠ 0 (−Finanzierung − Sofort) → Block erscheint; Einkünfte-Zeile centgenau
+    # 2026 hat Finanzierung/Sofort ≠ 0 → Block erscheint; Sofort-Zelle centgenau
     assert any("Steuer 2026:" == c.value for row in ws26.iter_rows(values_only=False) for c in row)
     w26 = auswertung.jahreswerte(conn, 2026)
-    zelle = {c.coordinate: c.value for row in ws26.iter_rows(values_only=False) for c in row}
-    ek_row = [int(coord[1:]) for coord, v in zelle.items() if v == "Einkünfte"][0]
-    assert zelle[f"D{ek_row}"] == -702902 / 100      # −7.029,02 €
+    zelle = {c.coordinate: c.value for row in ws26.iter_rows(values_only=False) for c in row if c.column == 3}
+    sof_row = [int(coord[1:]) for coord, v in zelle.items() if v == "Sofort"][0]
+    assert ws26.cell(sof_row, 4).value == 41187 / 100                   # 411,87 €
     # Excel-Spiegel unverändert: Import-Stoppzeile
     assert any(c.value == "Gesamt bezahlt:" for row in ws26.iter_rows(values_only=False) for c in row)

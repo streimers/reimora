@@ -127,7 +127,7 @@ async function adminEinstellungen(box, msg, neu) {
       return h("label", { class: "filter-check" }, cb, k.label);
     })));
   const anzeigeBlock = h("div", {},
-    h("p", { class: "muted" }, "Wählt, welche Zeilen der beiden Jahreswert-Blöcke die Auswertungsseite zeigt. Die drei Kacheln (Bezahlt / Offen / Offene Posten) und der Rücklage-Pflegeblock bleiben immer. Ohne Auswahl gilt der Standard (alles)."),
+    h("p", { class: "muted" }, "Wählt, welche Zeilen der Jahreswert-Blöcke die Auswertungsseite zeigt. Die drei Kacheln (Ausgaben · Einnahmen · WEG-Rücklagen) bleiben immer. Ohne Auswahl gilt der Standard (alles)."),
     anzeigeGruppen,
     h("div", { class: "row" },
       h("button", { class: "sek", onclick: () => { kandidaten.forEach((k) => auswahl.add(k.schluessel)); synch(); } }, "alle"),
@@ -140,9 +140,10 @@ async function adminEinstellungen(box, msg, neu) {
     h("section", { class: "admin-section" }, h("h2", {}, "Wertelisten"), wertelistenBlock(wl, msg, neu)));
 }
 
-// W1 (A-106/U-17): sieben Listen nach demselben Schema — Text, verwendet-Zähler, Umbenennen (inline,
-// auch benutzte), Löschen nur unbenutzte (mit Rückfrage); unten Hinzufügen, bei Buchungskategorie „gilt für“.
-const WERTELISTEN_FOLGE = ["kontakt_rolle", "vorgang_kategorie", "eintrag_art", "vertrag_art", "zaehler_einheit", "zahlung_kategorie", "ruecklage_art"];
+// W1 (A-106/U-17): sechs Listen nach demselben Schema — Text, verwendet-Zähler, Umbenennen (inline,
+// auch benutzte), Löschen nur unbenutzte (mit Rückfrage); unten Hinzufügen, bei Buchungskategorie „gilt für“
+// und „steuerrelevant“ (0.13.0: filtert Einnahmen in Steuer-Bereich und Export).
+const WERTELISTEN_FOLGE = ["kontakt_rolle", "vorgang_kategorie", "eintrag_art", "vertrag_art", "zaehler_einheit", "zahlung_kategorie"];
 const GILT = [["ausgabe", "Ausgabe"], ["einnahme", "Einnahme"], ["beide", "beides"]];
 
 function wertelistenBlock(wl, msg, neu) {
@@ -155,13 +156,14 @@ function wertelistenBlock(wl, msg, neu) {
     const eintraege = wl[key] || [];
     const neuText = h("input", { placeholder: "neuer Wert" });
     const neuGilt = key === "zahlung_kategorie" ? giltFeld("beide") : null;
+    const neuSt = key === "zahlung_kategorie" ? h("input", { type: "checkbox", checked: true }) : null;
     const gMsg = h("div");
     const hinweis = key === "zahlung_kategorie"
-      ? h("p", { class: "muted" }, "„gilt für“: Formular Ausgabe zeigt Ausgabe + beides, Einnahme zeigt Einnahme + beides.")
+      ? h("p", { class: "muted" }, "„gilt für“: Formular Ausgabe zeigt Ausgabe + beides, Einnahme zeigt Einnahme + beides. „steuerrelevant“ filtert Einnahmen in Steuer-Bereich und Export (Blatt „Einnahmen“).")
       : h("p", { class: "muted" }, "Alphabetisch; unbenutzte Werte lassen sich sofort löschen, benutzte nur umbenennen.");
     const zeile = (e) => {
       const el = h("div", { class: "item" }, h("div", { class: "t" }, e.text),
-        h("div", { class: "s" }, `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}`),
+        h("div", { class: "s" }, `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}${key === "zahlung_kategorie" && !e.steuerrelevant ? " · nicht steuerrelevant" : ""}`),
         h("div", { class: "b" },
           h("button", { class: "sek", onclick: () => el.replaceWith(bearbeite(e)) }, "umbenennen"), " ",
           e.verwendet ? h("span", { class: "muted" }, "in Benutzung") :
@@ -174,25 +176,31 @@ function wertelistenBlock(wl, msg, neu) {
     const bearbeite = (e) => {
       const text = h("input", { value: e.text, required: true });
       const gilt = key === "zahlung_kategorie" ? giltFeld(e.gilt_fuer) : null;
+      const st = key === "zahlung_kategorie" ? h("input", { type: "checkbox", checked: !!e.steuerrelevant }) : null;
       const bMsg = h("div");
       return h("form", { class: "grid", onsubmit: async (ev) => {
         ev.preventDefault();
         try {
-          await api("/wertelisten/" + e.id, { method: "PUT", json: { text: text.value, ...(gilt ? { gilt_fuer: gilt.querySelector("select").value } : {}) } });
+          await api("/wertelisten/" + e.id, { method: "PUT", json: { text: text.value,
+            ...(gilt ? { gilt_fuer: gilt.querySelector("select").value } : {}),
+            ...(st ? { steuerrelevant: st.checked ? 1 : 0 } : {}) } });
           neu();
         } catch (err) { meldung(bMsg, err.message); }
-      } }, fld("Text", text), gilt, h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
-        h("button", { type: "button", class: "sek", onclick: () => neu() }, "Abbrechen")), bMsg);
+      } }, fld("Text", text), gilt, st ? fld("steuerrelevant", st) : null,
+        h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+          h("button", { type: "button", class: "sek", onclick: () => neu() }, "Abbrechen")), bMsg);
     };
     return h("div", { class: "admin-gruppe" }, h("h3", {}, `${label} (${eintraege.length})`), hinweis,
       h("div", { class: "liste" }, eintraege.map(zeile)),
       h("form", { class: "grid", onsubmit: async (ev) => {
         ev.preventDefault();
         try {
-          await api("/wertelisten", { json: { liste: key, text: neuText.value, ...(neuGilt ? { gilt_fuer: neuGilt.querySelector("select").value } : {}) } });
+          await api("/wertelisten", { json: { liste: key, text: neuText.value,
+            ...(neuGilt ? { gilt_fuer: neuGilt.querySelector("select").value } : {}),
+            ...(neuSt ? { steuerrelevant: neuSt.checked ? 1 : 0 } : {}) } });
           neu();
         } catch (err) { meldung(gMsg, err.message); }
-      } }, fld("Hinzufügen", neuText), neuGilt, h("div", { class: "voll" }, h("button", { type: "submit" }, "Hinzufügen"))), gMsg);
+      } }, fld("Hinzufügen", neuText), neuGilt, neuSt ? fld("steuerrelevant", neuSt) : null, h("div", { class: "voll" }, h("button", { type: "submit" }, "Hinzufügen"))), gMsg);
   };
   return h("div", {}, WERTELISTEN_FOLGE.map(gruppe));
 }

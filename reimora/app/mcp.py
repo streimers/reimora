@@ -45,7 +45,9 @@ TOOLS = [
      "inputSchema": _schema({"q": STRING, "offset": OFFSET}, ("q",))},
     {"name": "uebersicht", "description": "Jahresübersicht und Mietstatus.",
      "inputSchema": _schema({"jahr": INTEGER})},
-    {"name": "auswertung", "description": "Jahresauswertung der Buchungen, inkl. WEG-Topf (weg_topf_cent kumuliert, Zufluss/Minderung je Jahr), Vorschuss WEG und Erhaltungsrücklage-Bestand.",
+    {"name": "auswertung", "description": "Jahresauswertung der Buchungen, inkl. WEG-Topf (weg_topf_cent = Bestand kumuliert: "
+     "Erhaltungsrücklage + Vorschuss WEG − Häkchen-Zeilen), Zufluss/Minderung je Jahr, alle Einnahmen "
+     "(einnahmen_alle_cent) und steuerrelevante Einnahmen (einnahmen_cent).",
      "inputSchema": _schema({"jahr": INTEGER}, ("jahr",))},
     {"name": "kontakte", "description": "Sichtbare Kontakte auflisten.", "inputSchema": _schema()},
     {"name": "objekte", "description": "Objekte auflisten.", "inputSchema": _schema()},
@@ -74,8 +76,9 @@ TOOLS = [
     {"name": "mieteingang_neu", "description": "Mieteingang erfassen; Zuordnung berechnet das Backend.",
      "inputSchema": _schema({"datum": STRING, "betrag": STRING, "von": STRING, "notiz": STRING,
                               "mietverhaeltnis_id": INTEGER}, ("datum", "betrag"))},
-    {"name": "ausgabe_neu", "description": "Ausgabe mit Steuerzuordnung erfassen. weg_topf=true markiert die Ausgabe als Minderung des WEG-Topfs "
-     "(Betrag = Anteil, den die WEG mitteilt; nur bewusst setzen). Kategorie 'Vorschuss WEG' braucht steuerart='keine' und ist nie kostenwirksam.",
+    {"name": "ausgabe_neu", "description": "Ausgabe mit Steuerzuordnung erfassen. weg_topf=true markiert die Buchung als Minderung "
+     "des WEG-Topfs (Betrag = Anteil, den die WEG mitteilt; nur bewusst setzen). Kategorie 'Vorschuss WEG' ist eine normale "
+     "Ausgabe mit steuerart='keine' (zählt in Ausgaben und Topf, nie in Steuer-Summen).",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "kategorie": STRING, "steuerart": STRING,
                               "datum_rechnung": STRING, "rechnungsnr": STRING, "faellig": STRING, "bezahlt": STRING,
                               "datum_zahlung": STRING, "empfaenger": STRING, "notiz": STRING, "vorgang_id": INTEGER,
@@ -149,9 +152,10 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_neu", "description": "Allgemeine Buchung anlegen (Ausgabe oder Einnahme). Pflicht: verwendung, betrag; "
      "richtung Ausgabe|Einnahme, kategorie, steuerart, datum_zahlung/datum_rechnung, bezahlt ja|nein. "
-     "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu. weg_topf=true (nur Ausgabe) mindert den WEG-Topf. "
-     "Kategorie 'Vorschuss WEG' = Zufluss an die WEG (Ausgabe, steuerart='keine'; kostenwirksam wird immer 0); "
-     "die Rückzahlung ist eine Einnahme derselben Kategorie, ohne weg_topf.",
+     "Für Miete eher mieteingang_neu, für Ausgaben ausgabe_neu. weg_topf=true mindert den WEG-Topf "
+     "(Ausgaben und Einnahmen gleich, betragsrichtig). Kategorie 'Vorschuss WEG' = Zufluss an die WEG "
+     "(Ausgabe, steuerart='keine'); die Rückzahlung ist eine Einnahme derselben Kategorie, ohne weg_topf — "
+     "steuerrelevante Einnahmen hängen am Flag der Kategorie.",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "richtung": STRING, "kategorie": STRING,
                               "steuerart": STRING, "datum_rechnung": STRING, "datum_zahlung": STRING, "faellig": STRING,
                               "bezahlt": STRING, "empfaenger": STRING, "rechnungsnr": STRING, "quelle": STRING,
@@ -159,7 +163,8 @@ TOOLS = [
                               "vorgang_id": INTEGER, "weg_topf": BOOLEAN}, ("verwendung", "betrag"))},
     {"name": "zahlung_aendern", "description": "Buchung ändern (Betrag/Richtung nicht änderbar: Storno + neue Buchung). "
      "Grund Pflicht (Änderungsverlauf). Felder: verwendung, empfaenger, kategorie, steuerart, datum_rechnung, "
-     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr, weg_topf (Minderung des WEG-Topfs, nur Ausgaben).",
+     "rechnungsnr, faellig, datum_zahlung, quelle, notiz, bezahlt, vorgang_id, steuerjahr, weg_topf "
+     "(Minderung des WEG-Topfs, Ausgaben und Einnahmen).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "verwendung": STRING, "empfaenger": STRING,
                               "kategorie": STRING, "steuerart": STRING, "datum_rechnung": STRING, "rechnungsnr": STRING,
                               "faellig": STRING, "datum_zahlung": STRING, "quelle": STRING, "notiz": STRING,
@@ -177,15 +182,16 @@ TOOLS = [
      "wartet auf Antwort, erledigt, geschlossen. Nur von Hand/auf Anweisung, nie automatisch. grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "status": STRING, "grund": STRING}, ("id", "status", "grund"))},
     {"name": "wertelisten", "description": "Alle pflegbaren Wertelisten mit je id, text, schluessel (nur Systemwerte), "
-     "gilt_fuer (nur Buchungskategorie) und verwendet-Zähler, alphabetisch: Kontakt-Rolle, Ticket-Kategorie, "
-     "Eintrag-Art, Vertragsart, Zähler-Einheit, Buchungskategorie, Rücklagenart.",
+     "gilt_fuer und steuerrelevant (nur Buchungskategorie) sowie verwendet-Zähler, alphabetisch: Kontakt-Rolle, "
+     "Ticket-Kategorie, Eintrag-Art, Vertragsart, Zähler-Einheit, Buchungskategorie.",
      "inputSchema": _schema()},
     {"name": "werteliste_neu", "description": "Wertelisten-Eintrag anlegen. Pflicht: liste, text (je Liste eindeutig, "
-     "max. 60 Zeichen); gilt_fuer (ausgabe|einnahme|beide) nur und Pflicht bei liste=zahlung_kategorie.",
-     "inputSchema": _schema({"liste": STRING, "text": STRING, "gilt_fuer": STRING}, ("liste", "text"))},
+     "max. 60 Zeichen); gilt_fuer (ausgabe|einnahme|beide) nur und Pflicht bei liste=zahlung_kategorie; "
+     "steuerrelevant (0/1, Standard ja) nur bei liste=zahlung_kategorie (filtert Steuer-Bereich und Export bei Einnahmen).",
+     "inputSchema": _schema({"liste": STRING, "text": STRING, "gilt_fuer": STRING, "steuerrelevant": INTEGER}, ("liste", "text"))},
     {"name": "werteliste_umbenennen", "description": "Wertelisten-Eintrag umbenennen — auch benutzte (die Anzeige ändert "
-     "sich überall, Speicherung ist die id). gilt_fuer (ausgabe|einnahme|beide) nur bei Buchungskategorie.",
-     "inputSchema": _schema({"id": INTEGER, "text": STRING, "gilt_fuer": STRING}, ("id", "text"))},
+     "sich überall, Speicherung ist die id). gilt_fuer und steuerrelevant nur bei Buchungskategorie.",
+     "inputSchema": _schema({"id": INTEGER, "text": STRING, "gilt_fuer": STRING, "steuerrelevant": INTEGER}, ("id", "text"))},
     {"name": "werteliste_loeschen", "description": "Unbenutzten Wertelisten-Eintrag löschen. In Benutzung → Fehler "
      "(erst Verwendung umstellen); der letzte Eintrag einer Liste bleibt.",
      "inputSchema": _schema({"id": INTEGER}, ("id",))},
@@ -266,21 +272,6 @@ TOOLS = [
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "eintrag_loeschen", "description": "Verlaufseintrag eines Tickets löschen (Grund Pflicht); Anhangsverknüpfungen werden mitgelöscht (Dateien bleiben).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
-    {"name": "ruecklage_bewegungen", "description": "Manuelle Bewegungen der Erhaltungsrücklage auflisten (optional jahr). "
-     "Der Bestand (ruecklage_bestand_cent) steht in auswertung/uebersicht.",
-     "inputSchema": _schema({"jahr": INTEGER})},
-    {"name": "ruecklage_bewegung_neu", "description": "Bewegung der Erhaltungsrücklage erfassen. Pflicht: jahr, art "
-     "(Anfangsbestand|Einzahlung|Entnahme|Zins — pflegbare Werteliste), betrag (Text, z. B. \\\"-20,00\\\"; positiv = Zugang, negativ = Abgang, nie 0); "
-     "datum (JJJJ-MM-TT) und notiz optional. Die laufenden Zuführungen aus dem Hausgeld kommen automatisch aus den Buchungen "
-     "der Kategorie Erhaltungsrücklage — hier nur Ergänzungen von Hand.",
-     "inputSchema": _schema({"jahr": INTEGER, "art": STRING, "betrag": STRING, "datum": STRING, "notiz": STRING},
-                             ("jahr", "art", "betrag"))},
-    {"name": "ruecklage_bewegung_aendern", "description": "Rücklagen-Bewegung ändern (nur angegebene Felder: jahr, art, betrag, datum, notiz). "
-     "grund (Pflicht) landet im Änderungsverlauf.",
-     "inputSchema": _schema({"id": INTEGER, "jahr": INTEGER, "art": STRING, "betrag": STRING, "datum": STRING, "notiz": STRING,
-                              "grund": STRING}, ("id", "grund"))},
-    {"name": "ruecklage_bewegung_loeschen", "description": "Rücklagen-Bewegung löschen (Grund Pflicht, Verlauf bleibt).",
-     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_loeschen", "description": "Buchung endgültig löschen (Grund Pflicht). Kaskade: Zuordnungen; eine stornierte Buchung "
      "löscht das Storno-Paar mit. Summen ändern sich entsprechend.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
@@ -332,11 +323,12 @@ TOOLS = [
     {"name": "weg_soll_monat", "description": "Monatsansicht WEG-Zahlung laden: je Einheit Hausgeld und darin enthaltene "
      "Erhaltungsrücklage.",
      "inputSchema": _schema({"weg_id": INTEGER, "periode": STRING, "stand": STRING}, ("weg_id", "periode"))},
-    {"name": "weg_zahlung_bestaetigen", "description": "Monatsvorgang WEG-Zahlung: je Einheit zwei Buchungen — Hausgeld "
-     "(Ausgabe, Sofort) und davon Erhaltungsrücklage (negative Gegenzeile, mindert Sofort, nicht den WEG-Topf) — plus "
-     "Verknüpfung auf der Soll-Zeile. Pflicht: weg_id, periode (JJJJ-MM), datum, einheiten: Liste aus {einheit_id, haken "
-     "(Standard true), hausgeld, ruecklage (Text, Standard = Soll), akzeptiert (bool: Soll = gezahlt), grund}. Haken weg "
-     "setzt die Soll-Zeile auf 0 (Grund Pflicht). Storno einer Buchung löst die Verknüpfung, der Monat gilt wieder als offen.",
+    {"name": "weg_zahlung_bestaetigen", "description": "Monatsvorgang WEG-Zahlung: je Einheit zwei Buchungen — "
+     "„Hausgeld {Einheit} {Monat}“ (Ausgabe ohne Rücklagenanteil, Sofort) und „Erhaltungsrücklage {Einheit} {Monat}“ "
+     "(positiv, steuerart 'keine', zählt in den WEG-Topf) — plus Verknüpfung auf der Soll-Zeile. Pflicht: weg_id, "
+     "periode (JJJJ-MM), datum, einheiten: Liste aus {einheit_id, haken (Standard true), hausgeld, ruecklage "
+     "(Text, Standard = Soll), akzeptiert (bool: Soll = gezahlt), grund}. Haken weg setzt die Soll-Zeile auf 0 "
+     "(Grund Pflicht). Storno einer Buchung löst die Verknüpfung, der Monat gilt wieder als offen.",
      "inputSchema": _schema({"weg_id": INTEGER, "periode": STRING, "datum": STRING, "grund": STRING, "quelle": STRING,
                               "einheiten": OBJEKTE}, ("weg_id", "periode", "datum", "einheiten"))},
 ]
@@ -412,9 +404,6 @@ def _dispatch(name, args, conn):
         return _page_result(page, offset)
     if name == "zahlung_detail":
         return main.zahlung_detail(args["id"], conn)
-    if name == "ruecklage_bewegungen":
-        from . import ruecklage
-        return {"bewegungen": ruecklage.liste(conn, args.get("jahr"))}
     if name == "vorgaenge":
         page = vorgaenge.liste(conn, status=args.get("status"), kategorie=args.get("kategorie"), q=args.get("q"),
                                limit=MAX_RECORDS, offset=offset, mit_gesamt=True)
@@ -551,9 +540,9 @@ def _schreiben(name, args, conn):
         if name == "wertelisten":
             return wl.alle(conn)
         if name == "werteliste_neu":
-            return {**wl.neu(conn, args["liste"], args["text"], args.get("gilt_fuer"), wer=w), "ok": True}
+            return {**wl.neu(conn, args["liste"], args["text"], args.get("gilt_fuer"), args.get("steuerrelevant"), wer=w), "ok": True}
         if name == "werteliste_umbenennen":
-            return {**wl.umbenennen(conn, args["id"], args["text"], args.get("gilt_fuer"), wer=w), "ok": True}
+            return {**wl.umbenennen(conn, args["id"], args["text"], args.get("gilt_fuer"), args.get("steuerrelevant"), wer=w), "ok": True}
         return wl.loeschen(conn, args["id"], wer=w)
     return _schreiben_p5(name, args, conn)
 
@@ -591,18 +580,6 @@ def _schreiben_p5(name, args, conn):
     if name == "vertrag_aendern":
         _grund(args)
         return _ok(vertraege.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
-    if name == "ruecklage_bewegung_neu":
-        from . import ruecklage
-        r = ruecklage.anlegen(conn, args, wer=w)
-        return _ok(r, betrag=r["betrag"])
-    if name == "ruecklage_bewegung_aendern":
-        from . import ruecklage
-        _grund(args)
-        r = ruecklage.aendern(conn, args["id"], _ohne(args, "id"), wer=w)
-        return _ok(r, betrag=r["betrag"])
-    if name == "ruecklage_bewegung_loeschen":
-        from . import ruecklage
-        return ruecklage.loeschen(conn, args["id"], args["grund"], wer=w)
     if name == "vertrag_loeschen":
         return vertraege.loeschen(conn, args["id"], args["grund"], wer=w)
     # --- WEG und Monatsvorgänge (0.10.0, Block B)

@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.13.0 — UI- & Funktions-Challenge: kostenwirksam entfällt, ein WEG-Topf, Steuerrelevanz an der Kategorie, Querschnitts-UI (25.12.2026)
+- **Migration 014 (`user_version` 14):** Spalte `kostenwirksam` entfernt (Tabellen-Neubau `zahlung`,
+  `db._nach_014`, Fremdschlüsselprüfung danach) — Kosten = `richtung='Ausgabe'`, Einnahmen =
+  `richtung='Einnahme'`. Tabelle `ruecklage_bewegung` (leer) und Werteliste `ruecklage_art` gestrichen;
+  Flag `steuerrelevant` an der Werteliste `zahlung_kategorie` (Miete/Stellplatz/Nebenkosten/Küche = ja,
+  Darlehensrückfluss/Vorschuss WEG/Sonstiges = nein, im Admin pflegbar); `gilt_fuer` umgestellt
+  (Erhaltungsrücklage → ausgabe, Vorschuss WEG → beide).
+- **Ein WEG-Topf:** Topf = Erhaltungsrücklage (betragsrichtig positiv, Altdaten negativ) + Vorschuss WEG
+  − Ausgaben und Einnahmen mit Häkchen „mindert WEG-Topf“ (betragsrichtig; Storno-Paare heben sich auf);
+  Hausgeld zählt nicht. Häkchen gilt für beide Richtungen; „Erhaltungsrücklage verbraucht“ mindert nur über
+  das Häkchen. Neue Werte `weg_topf_cent` (Bestand = Topf), Zufluss/Minderung je Jahr; `ruecklage_bestand_*`
+  und manuelle Bewegungen entfallen.
+- **WEG-Turnus zweizeilig (A3):** „Hausgeld {Einheit} {Monat}“ (Hausgeld ohne Rücklagenanteil, Sofort) und
+  „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart `keine`); Turnus- und Vorschuss-Buchungen tragen
+  kein Häkchen (Auflage 1); Vorschuss-Rückzahlung = Einnahme mit Häkchen.
+- **Steuerrelevanz über das Kategorie-Flag:** `einnahmen_cent` zählt nur steuerrelevante Einnahmen
+  (Zuflussjahr), neu `einnahmen_alle_cent`/`einnahmen_alle_je_kategorie` für Kachel und Aufschlüsselung;
+  Dashboard/Kachel „Einnahmen“ zeigt alle. Einkünfte und berechnete AfA-Kacheln entfallen; AfA nur Tabelle
+  am Objekt plus AfA Gebäude/AfA Küche im Steuer-Abschnitt. Kredit-100K zieht die Restauszahlung weiter
+  über die alte D34-Logik ab (Auflage 2).
+- **Jahreswerte neu:** `gesamt_cent` = alle Ausgaben, `bezahlt_cent`/`offen_cent` je Zahlungsstatus der
+  Ausgaben, neue Zeile `ohne_status_cent` (n/a), `hausgeld_cent`, `einnahmen_alle_cent`; Anzeige-Gruppen
+  „Im Jahr <Jahr>“ / „Kumuliert bis <Jahr>“ / „Steuer“ / „WEG-Topf“.
+- **Buchungsliste:** Zeitraumfilter von/bis (wirkt auf COALESCE(datum_zahlung, datum_rechnung, faellig),
+  Zeilen ohne Datum fallen raus), `topf=1` = Topf-Menge (Kategorie Erhaltungsrücklage/Vorschuss WEG oder
+  Häkchen), Jahr „alle“; „Selbst filtern“/`filter_werte` und der `filter`-Parameter entfallen.
+- **„Rücklagen pflegen“ entfernt:** UI, `/api/ruecklage*`, `app/ruecklage.py`, MCP-Werkzeuge
+  `ruecklage_bewegung*` (MCP 82 → 78), Werteliste, Export-Blatt „Ruecklage“, Lösch-Kaskade.
+- **Querschnitts-UI:** Statusbegriffe Beglichen/Unbezahlt/Zu bestätigen (`--paid` auf schlichtes Grün),
+  inhaltliche Untertitel statt Datumszeile auf allen Seiten, Detailseiten mit Titel = Eintragsname und
+  Untertitel = Kontext, Suche ohne Knopf (Live-Suche beim Tippen), einheitliche Dropdown-Filterleiste
+  (Buchungen: Richtung, Jahr mit „alle“, Status inkl. „Zu bestätigen“, WEG-Topf als ein Dropdown, von/bis),
+  Tickets mit Kontakt-Mehrfachfilter inkl. „ohne Kontakt“, Kacheln zählen Monatsvorgänge in „Zu bestätigen“,
+  Dashboard-Todo-Liste (Monatsvorgänge und unbezahlte Buchungen nach Fälligkeit, max. 5), Monatsvorgänge als
+  Shortcut mit „Bestätigen“ rechts, „neu aus Buchung“ statt „aus dieser Buchung neu anlegen“,
+  „von“ statt „Quelle“ in Formularen, Hinweis „nicht steuerrelevant“ in Zeile/Detail/Einnahme-Formular,
+  Bearbeiten mit optionaler Begründung, Ticket-Bearbeiten mit Titel/Kategorie/Beschreibung und
+  Anhängen (hinzufügen und löschen), Mieteingang als Monatsmaske über „Mieteingang bestätigen“,
+  Vorlagen belegen alle Details vor (Betrag, Rechnungsnr., WEG-Topf, Notiz), Mietverhältnis-Detail ohne
+  laufenden „ändern“-Knopf. Export-Block nur im Admin; „Erhaltungsrücklage pflegen“ weg.
+- **Exporte:** Jahresblätter = Ausgaben; Blatt „Einnahmen“ nur steuerrelevante Kategorien; Steuer-Block
+  „Einnahmen (steuerrelevant) · Finanzierung · Sofort · AfA Gebäude · AfA Küche“; Vollexport ohne
+  kostenwirksam-Spalte und ohne Blatt „Ruecklage“.
+- **Golden 2026 (App ist führend):** Ausgaben 361.035,02 (alle Ausgaben; +840 Vorschuss, +5.334
+  Restauszahlung), bezahlt 267.219,02, Finanzierung 6.617,15, Sofort 411,87, AfA 434.063,80/518.879,80,
+  Kredit-Rest 0,00, WEG-Topf 881,08, Eigenkapital 11.535,02/82.623,50, 2025 bezahlt 176.588,48.
+  SW-Cache v30, MCP 78 Werkzeuge.
+
 ## 0.12.0 — Steuer: Objekt-Steuerangaben, AfA, Einnahmen/Einkünfte, Rücklage-Verbrauch, Regel-Fixes (24.12.2026)
 - **S1 Objekt-Steuerangaben (Migration 013, `user_version` 13):** optionale Felder `bodenwert_cent`
   (auch `bodenwert` als Euro-Text), `afa_beginn` (JJJJ-MM), `afa_methode` (linear|degressiv),

@@ -16,7 +16,7 @@ TABELLEN = {
     "mietverhaeltnis_person": "Person", "mietanpassung": "Mietanpassung", "sollstellung": "Sollstellung",
     "vorgang": "Ticket", "eintrag": "Eintrag", "zahlung": "Buchung", "zuordnung": "Zuordnung",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstand", "vertrag": "Vertrag", "ereignis": "Ereignis",
-    "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung", "ruecklage_bewegung": "Rücklagen-Bewegung",
+    "vorgang_tag": "Ticket-Tag", "eintrag_anhang": "Anhangsverknüpfung",
     "weg": "WEG", "weg_einheit": "WEG-Einheit", "weg_sollstellung": "WEG-Sollstellung",
 }
 _MEHRZAHL = {
@@ -24,14 +24,14 @@ _MEHRZAHL = {
     "mietverhaeltnis_person": "Personen", "mietanpassung": "Mietanpassungen", "sollstellung": "Sollstellungen",
     "vorgang": "Tickets", "eintrag": "Einträge", "zahlung": "Buchungen", "zuordnung": "Zuordnungen",
     "zaehler": "Zähler", "zaehlerstand": "Zählerstände", "vertrag": "Verträge", "ereignis": "Ereignisse",
-    "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen", "ruecklage_bewegung": "Rücklagen-Bewegungen",
+    "vorgang_tag": "Ticket-Tags", "eintrag_anhang": "Anhangsverknüpfungen",
     "weg": "WEGs", "weg_einheit": "WEG-Einheiten", "weg_sollstellung": "WEG-Sollstellungen",
 }
 LOESBAR = ("kontakt", "objekt", "mietverhaeltnis", "mietanpassung", "sollstellung", "vorgang", "eintrag",
-           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis", "ruecklage_bewegung", "weg", "weg_einheit")
+           "zahlung", "zaehler", "zaehlerstand", "vertrag", "ereignis", "weg", "weg_einheit")
 # Reihenfolge der DELETE-Anweisungen: Kind vor Elter (Foreign Keys in SQLite sind sofort gültig)
 _REIHENFOLGE = ("zuordnung", "eintrag_anhang", "vorgang_tag", "eintrag", "zaehlerstand", "mietverhaeltnis_person",
-                "sollstellung", "mietanpassung", "zahlung", "ereignis", "ruecklage_bewegung", "vertrag", "zaehler", "vorgang",
+                "sollstellung", "mietanpassung", "zahlung", "ereignis", "vertrag", "zaehler", "vorgang",
                 "weg_sollstellung", "weg_einheit", "mietverhaeltnis", "kontakt", "objekt", "weg")
 
 

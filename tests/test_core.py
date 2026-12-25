@@ -102,7 +102,7 @@ def test_einnahmen_zaehlen_nicht_in_kostensummen_und_sind_negativ(conn):
     mv = _mv(conn)
     core.sollstellungen_erzeugen(conn, mv, heute=HEUTE)
     z = _einnahme(conn, mv, "1505,00", "2026-11-03")
-    assert z["betrag_cent"] == -150500 and z["kostenwirksam"] == 0
+    assert z["betrag_cent"] == -150500
     assert auswertung.jahreswerte(conn, 2026)["gesamt_cent"] == 0
 
 
@@ -150,10 +150,10 @@ def test_ausblenden_wiederherstellen_summen_und_suche(conn):
     assert [v["aktion"] for v in core.verlauf(conn, "zahlung", z["id"])] == ["angelegt", "ausgeblendet", "wiederhergestellt"]
 
 
-def test_aendern_braucht_grund_und_schreibt_verlauf(conn):
+def test_aendern_grund_optional_und_schreibt_verlauf(conn):
+    """0.13.0: Begründung im Bearbeiten optional — MCP verlangt weiterhin einen Grund."""
     z = core.zahlung_anlegen(conn, dict(verwendung="X", betrag="1,00", datum_zahlung="2026-01-01"))
-    with pytest.raises(core.Fehler):
-        core.zahlung_aendern(conn, z["id"], {"notiz": "a"}, "")
+    core.zahlung_aendern(conn, z["id"], {"notiz": "a"}, "")             # ohne Grund erlaubt
     with pytest.raises(core.Fehler):
         core.zahlung_aendern(conn, z["id"], {"betrag_cent": 5}, "Korrektur")   # Betrag nur per Storno
     core.zahlung_aendern(conn, z["id"], {"notiz": "neu"}, "Notiz ergänzt")

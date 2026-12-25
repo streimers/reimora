@@ -135,7 +135,7 @@ def test_mieteingang_nur_datum_und_betrag(c):
     z = r.json()
     assert z["richtung"] == "Einnahme" and z["kategorie"] == "Miete" and z["betrag_cent"] == -148000
     assert z["verwendung"] == "Mieteingang Max Dezember 2026" and z["bezahlt"] == "ja" and z["steuerjahr"] == 2026
-    assert z["mietverhaeltnis_id"] == mv["id"] and z["kostenwirksam"] == 0
+    assert z["mietverhaeltnis_id"] == mv["id"]
     assert z["zuordnung"]["zugeordnet"] is True                                 # Summe aller offenen Zeilen des Monats
     a = c.get(f"/api/mietverhaeltnisse/{mv['id']}/abgleich?stand=2026-12-10").json()
     assert a["rueckstand_cent"] == 0 and a["ist_cent"] == 148000

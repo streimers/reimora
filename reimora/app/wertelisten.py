@@ -9,10 +9,10 @@ from .core import Fehler
 from .db import log_aenderung, tx
 
 LISTEN = ("kontakt_rolle", "vorgang_kategorie", "eintrag_art", "vertrag_art",
-          "zaehler_einheit", "zahlung_kategorie", "ruecklage_art")
+          "zaehler_einheit", "zahlung_kategorie")
 LABELS = {"kontakt_rolle": "Kontakt-Rolle", "vorgang_kategorie": "Ticket-Kategorie",
           "eintrag_art": "Eintrag-Art", "vertrag_art": "Vertragsart", "zaehler_einheit": "Zähler-Einheit",
-          "zahlung_kategorie": "Buchungskategorie", "ruecklage_art": "Rücklagenart"}
+          "zahlung_kategorie": "Buchungskategorie"}
 _GILT = ("ausgabe", "einnahme", "beide")
 
 # Seed je Liste: (text, schluessel, gilt_fuer) — schluessel/gilt_fuer nur, wo der Code sie braucht.
@@ -29,16 +29,18 @@ _SEED = {
     "vertrag_art": [("Versicherung", None, None), ("Finanzierung", None, None), ("Energie", None, None),
                     ("Hausverwaltung", None, None), ("Sonstiges", None, None)],
     "zaehler_einheit": [("kWh", None, None), ("m³", None, None), ("MWh", None, None)],
+    # 0.13.0: ruecklage_art entfällt (Tabelle/Werteliste weg) — dieser Seed-Eintrag bleibt nur für
+    # db._nach_012 (frische DBs: Migration 012 befüllt art_id, Migration 014 droppt die Tabelle).
     "ruecklage_art": [("Anfangsbestand", None, None), ("Einzahlung", None, None),
                       ("Entnahme", None, None), ("Zins", None, None)],
     "zahlung_kategorie": [
         ("Miete", "miete", "einnahme"), ("Stellplatz", None, "einnahme"), ("Küche", None, "beide"),
         ("Nebenkosten", "nebenkosten", "einnahme"), ("Hausgeld", "hausgeld", "ausgabe"),
-        ("Erhaltungsrücklage", "erhaltungsruecklage", "beide"), ("Zinsen", "zinsen", "ausgabe"),
+        ("Erhaltungsrücklage", "erhaltungsruecklage", "ausgabe"), ("Zinsen", "zinsen", "ausgabe"),
         ("Tilgung", "tilgung", "ausgabe"), ("Kaufpreis", None, "ausgabe"),
         ("Erwerbsnebenkosten", None, "ausgabe"), ("Vermietungskosten", None, "ausgabe"),
         ("Darlehensrückfluss", "darlehensrueckfluss", "einnahme"), ("Reparatur", "reparatur", "ausgabe"),
-        ("Versicherung", "versicherung", "ausgabe"), ("Vorschuss WEG", "vorschuss_weg", "ausgabe"),
+        ("Versicherung", "versicherung", "ausgabe"), ("Vorschuss WEG", "vorschuss_weg", "beide"),
         ("Sonstiges", "sonstiges", "beide"),
         ("Erhaltungsrücklage verbraucht", "ruecklage_verbraucht", "ausgabe")],
 }
@@ -46,9 +48,8 @@ _SEED = {
 # Tabelle/Spalte, die eine Liste verwendet (verwendet-Zähler, Löschsperre, Backfill)
 _VERWENDUNG = {"kontakt_rolle": ("kontakt", "rolle_id"), "vorgang_kategorie": ("vorgang", "kategorie_id"),
                "eintrag_art": ("eintrag", "art_id"), "vertrag_art": ("vertrag", "art_id"),
-               "zaehler_einheit": ("zaehler", "einheit_id"), "zahlung_kategorie": ("zahlung", "kategorie_id"),
-               "ruecklage_art": ("ruecklage_bewegung", "art_id")}
-# Alte Textspalte je Liste (Backfill in der Migration, danach weg)
+               "zaehler_einheit": ("zaehler", "einheit_id"), "zahlung_kategorie": ("zahlung", "kategorie_id")}
+# Alte Textspalte je Liste (Backfill in der Migration, danach weg) — ruecklage_art bleibt für db._nach_012
 _ALTE_SPALTE = {"kontakt_rolle": ("kontakt", "rolle"), "vorgang_kategorie": ("vorgang", "kategorie"),
                 "eintrag_art": ("eintrag", "art"), "vertrag_art": ("vertrag", "art"),
                 "zaehler_einheit": ("zaehler", "einheit"), "zahlung_kategorie": ("zahlung", "kategorie"),
@@ -95,49 +96,68 @@ def _gilt_pruefen(liste, gilt_fuer) -> str | None:
 
 
 def alle(conn) -> dict:
-    """{liste: [{id, text, schluessel, gilt_fuer, verwendet}]}, alphabetisch nach Text."""
+    """{liste: [{id, text, schluessel, gilt_fuer, steuerrelevant, verwendet}]}, alphabetisch nach Text."""
     out = {}
     for liste in LISTEN:
         tab, col = _VERWENDUNG[liste]
         rows = conn.execute(
-            f"""SELECT w.id, w.text, w.schluessel, w.gilt_fuer,
+            f"""SELECT w.id, w.text, w.schluessel, w.gilt_fuer, w.steuerrelevant,
                        (SELECT COUNT(*) FROM {tab} t WHERE t.{col}=w.id) AS verwendet
                 FROM werteliste w WHERE w.liste=? ORDER BY w.text""", (liste,)).fetchall()
         out[liste] = [dict(r) for r in rows]
     return out
 
 
-def neu(conn, liste, text, gilt_fuer=None, wer="App") -> dict:
+def _steuer_pruefen(liste, steuerrelevant):
+    """0.13.0: Flag nur an der Buchungskategorie (wirkt auf Einnahmen)."""
+    if liste != "zahlung_kategorie" or steuerrelevant in (None, ""):
+        return None
+    if steuerrelevant in (0, "0", False, "nein", "nein "):
+        return 0
+    if steuerrelevant in (1, "1", True, "ja"):
+        return 1
+    raise Fehler("steuerrelevant: 0/1 (ja/nein) erwartet")
+
+
+def neu(conn, liste, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> dict:
     if liste not in LISTEN:
         raise Fehler(f"liste: {', '.join(LABELS[l] for l in LISTEN)}")
     text = _text_pruefen(text)
     gilt = _gilt_pruefen(liste, gilt_fuer)
+    st = _steuer_pruefen(liste, steuerrelevant)
+    if liste == "zahlung_kategorie" and st is None:
+        st = 1               # neue Buchungskategorien sind steuerrelevant, bis jemand das Flag ändert
     with tx(conn):
         try:
-            cur = conn.execute("INSERT INTO werteliste(liste,text,gilt_fuer) VALUES (?,?,?)", (liste, text, gilt))
+            cur = conn.execute("INSERT INTO werteliste(liste,text,gilt_fuer,steuerrelevant) VALUES (?,?,?,?)",
+                               (liste, text, gilt, st))
         except sqlite3.IntegrityError:
             raise Fehler(f"„{text}“ gibt es in {LABELS[liste]} schon")
         log_aenderung(conn, "werteliste", cur.lastrowid, wer, "angelegt")
     return dict(_holen(conn, cur.lastrowid))
 
 
-def umbenennen(conn, wid, text, gilt_fuer=None, wer="App") -> dict:
+def umbenennen(conn, wid, text, gilt_fuer=None, steuerrelevant=None, wer="App") -> dict:
     """Auch benutzte Werte; die Anzeige ändert sich überall (alles joint über die id)."""
     r = _holen(conn, wid)
     text = _text_pruefen(text)
     gilt = r["gilt_fuer"]
+    st = r["steuerrelevant"] if "steuerrelevant" in r.keys() else None
     if r["liste"] == "zahlung_kategorie":
         if gilt_fuer not in (None, ""):
             if gilt_fuer not in _GILT:
                 raise Fehler("gilt_fuer: ausgabe|einnahme|beide")
             gilt = gilt_fuer
+        if steuerrelevant not in (None, ""):
+            st = _steuer_pruefen("zahlung_kategorie", steuerrelevant)
     with tx(conn):
         try:
-            conn.execute("UPDATE werteliste SET text=?, gilt_fuer=? WHERE id=?", (text, gilt, wid))
+            conn.execute("UPDATE werteliste SET text=?, gilt_fuer=?, steuerrelevant=? WHERE id=?",
+                         (text, gilt, st, wid))
         except sqlite3.IntegrityError:
             raise Fehler(f"„{text}“ gibt es in {LABELS[r['liste']]} schon")
         log_aenderung(conn, "werteliste", wid, wer, "geändert", None,
-                      {"text": r["text"], "gilt_fuer": r["gilt_fuer"]})
+                      {"text": r["text"], "gilt_fuer": r["gilt_fuer"], "steuerrelevant": st})
     return dict(_holen(conn, wid))
 
 
@@ -205,3 +225,9 @@ def schluessel_text(conn, liste, schluessel):
     """Text eines Schlüsselwerts (z. B. miete für die UI) oder None, wenn er fehlt."""
     r = conn.execute("SELECT text FROM werteliste WHERE liste=? AND schluessel=?", (liste, schluessel)).fetchone()
     return r["text"] if r else None
+
+
+def steuerrelevant_ids(conn) -> set[int]:
+    """ids der steuerrelevanten Buchungskategorien (0.13.0: filtert Steuer-Bereich/Export/Blatt Einnahmen)."""
+    return {r["id"] for r in conn.execute(
+        "SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND steuerrelevant=1")}
