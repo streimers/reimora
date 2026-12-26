@@ -20,6 +20,15 @@ def _holen(conn, did):
     return r
 
 
+def _periode_pruefen(p, feld):
+    """JJJJ-MM mit gültigem Monat (01–12) — `2025-13` würde sonst erst in der Monatslogik
+    unkontrolliert scheitern (Luna-Review Runde 1, Befund 4)."""
+    p = str(p or "")[:7]
+    if not re.fullmatch(r"\d{4}-\d{2}", p) or not 1 <= int(p[5:7]) <= 12:
+        raise Fehler(f"{feld}: JJJJ-MM erwartet")
+    return p
+
+
 def _bankname(conn, d):
     if d["bank_kontakt_id"]:
         k = conn.execute("SELECT name FROM kontakt WHERE id=?", (d["bank_kontakt_id"],)).fetchone()
@@ -53,10 +62,7 @@ def _werte(conn, body, pflicht=True):
     if "beginn" in body:
         w["beginn"] = _iso(body.get("beginn"), "beginn")
     if "erste_rate" in body or pflicht:
-        er = str(body.get("erste_rate") or "")[:7]
-        if not re.fullmatch(r"\d{4}-\d{2}", er):
-            raise Fehler("erste_rate: JJJJ-MM erwartet")
-        w["erste_rate"] = er
+        w["erste_rate"] = _periode_pruefen(body.get("erste_rate"), "erste_rate")
     if "faellig_tag" in body or pflicht:
         t = int(body.get("faellig_tag") if body.get("faellig_tag") not in (None, "") else 28)
         if not 1 <= t <= 31:
@@ -91,6 +97,7 @@ def fuer_objekt(conn, oid):
 def liste(conn):
     out = []
     for r in conn.execute("SELECT * FROM darlehen ORDER BY id").fetchall():
+        soll_erzeugen(conn, r["id"])   # Roll-forward beim Laden (Luna-Review Runde 1, Befund 2)
         d = dict(r)
         d["rate"] = fmt_cent(r["rate_cent"])
         d["bank"] = _bankname(conn, r)
@@ -178,7 +185,8 @@ def soll_erzeugen(conn, did, heute=None, wer="App"):
                 res["neu"] += 1
             elif row["manuell"]:
                 continue
-            elif row["rate_cent"] != d["rate_cent"] or row["ausgeblendet"]:
+            elif row["rate_cent"] != d["rate_cent"] or row["ausgeblendet"] \
+                    or row["faellig"] != core._faellig(per, tag):   # geänderter faellig_tag zieht Fälligkeiten nach (Luna-Review Runde 1, Befund 1)
                 if not conn.execute("SELECT 1 FROM darlehen_zahlung WHERE darlehen_sollstellung_id=?",
                                     (row["id"],)).fetchone():
                     conn.execute("UPDATE darlehen_sollstellung SET rate_cent=?, ausgeblendet=0, faellig=? WHERE id=?",
@@ -192,7 +200,9 @@ def soll_erzeugen(conn, did, heute=None, wer="App"):
                 (did, horizon)).fetchall():
             conn.execute("UPDATE darlehen_sollstellung SET ausgeblendet=1 WHERE id=?", (r["id"],))
             res["ausgeblendet"] += 1
-        log_aenderung(conn, "darlehen", did, wer, "darlehen_sollstellungen_erzeugt", vorher=res)
+        # kein Verlaufsspam (Luna-Review Runde 1): nur melden, wenn sich etwas geändert hat
+        if res["neu"] or res["angepasst"] or res["ausgeblendet"]:
+            log_aenderung(conn, "darlehen", did, wer, "darlehen_sollstellungen_erzeugt", vorher=res)
     return res
 
 
@@ -245,6 +255,7 @@ def darlehen_monate(conn, heute=None):
     heute = heute or config.heute()
     out = []
     for d in conn.execute("SELECT * FROM darlehen ORDER BY id").fetchall():
+        soll_erzeugen(conn, d["id"], heute=heute)   # Roll-forward beim Laden (Luna-Review Runde 1, Befund 2)
         for z in _soll_zeilen(conn, d["id"], heute):
             if z["offen"]:
                 out.append({"darlehen_id": d["id"], "objekt_id": d["objekt_id"], "bezeichnung": d["bezeichnung"],
@@ -256,6 +267,7 @@ def darlehen_monate(conn, heute=None):
 def soll_monat(conn, did, periode, heute=None):
     """Monatsansicht für „Kreditrate bestätigen“ (auch bezahlte, zur Anzeige)."""
     heute = heute or config.heute()
+    periode = _periode_pruefen(periode, "periode")
     z = next((z for z in _soll_zeilen(conn, did, heute) if z["periode"] == periode), None)
     if z is None:
         raise Fehler(f"Keine Darlehen-Soll-Zeilen für {periode}")
@@ -274,9 +286,7 @@ def rate_bestaetigen(conn, body: dict, wer="App", heute=None):
     heute = heute or config.heute()
     did = int(body.get("darlehen_id"))
     d = _holen(conn, did)
-    periode = str(body.get("periode") or "")[:7]
-    if not re.fullmatch(r"\d{4}-\d{2}", periode):
-        raise Fehler("periode: YYYY-MM")
+    periode = _periode_pruefen(body.get("periode"), "periode")   # gültiger Monat, nicht nur Format (Luna-Review Runde 1)
     datum = _iso(body.get("datum"), "datum", pflicht=True)
     notiz = (body.get("notiz") or "").strip() or None
     akzeptiert = bool(_flag(body.get("akzeptiert"), "akzeptiert"))

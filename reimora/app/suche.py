@@ -138,6 +138,10 @@ def reindex_umfeld_kontakt(conn, kid):
         reindex_vorgang(conn, r["id"])
     for r in conn.execute("SELECT id FROM vertrag WHERE partner_kontakt_id=?", (kid,)).fetchall():
         reindex_vertrag(conn, r["id"])
+    # 0.14.0 (Luna-Review Runde 1): Darlehen mit diesem Bankkontakt mit-indexieren
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='darlehen'").fetchone():
+        for r in conn.execute("SELECT id FROM darlehen WHERE bank_kontakt_id=?", (kid,)).fetchall():
+            reindex_darlehen(conn, r["id"])
 
 
 def reindex_umfeld_objekt(conn, oid):

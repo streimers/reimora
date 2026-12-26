@@ -686,12 +686,14 @@ def _schreiben_p5(name, args, conn):
         from . import darlehen as _dar
         r = _dar.rate_bestaetigen(conn, args, wer=w)
         return _ok(r, periode=r["periode"], buchungen=r["buchungen"], offene_monate=r["offene_monate"])
+    if name == "darlehen_loeschen":   # über darlehen.loeschen, damit der FTS-Treffer verschwindet (Luna-Review Runde 1, Befund 3)
+        from . import darlehen as _dar
+        return _dar.loeschen(conn, args["id"], args["grund"], wer=w)
     loesch_tools = {"kontakt_loeschen": "kontakt", "objekt_loeschen": "objekt",
                     "mietverhaeltnis_loeschen": "mietverhaeltnis", "mietanpassung_loeschen": "mietanpassung",
                     "sollstellung_loeschen": "sollstellung", "vorgang_loeschen": "vorgang",
                     "eintrag_loeschen": "eintrag", "zahlung_loeschen": "zahlung",
-                    "weg_loeschen": "weg", "weg_einheit_loeschen": "weg_einheit",
-                    "darlehen_loeschen": "darlehen"}
+                    "weg_loeschen": "weg", "weg_einheit_loeschen": "weg_einheit"}
     if name in loesch_tools:
         from . import loeschen
         return loeschen.loeschen(conn, loesch_tools[name], args["id"], args["grund"], wer=w)

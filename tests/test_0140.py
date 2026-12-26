@@ -351,6 +351,81 @@ def test_0140_mcp_werkzeuge(mcp_client):
     assert loesch["geloescht"]["darlehen"] == 1
 
 
+# ---------------------------------------------------------------- 2a. Fixes aus Review Runde 1
+def test_0140_r2_faellig_tag_zieht_faelligkeiten_nach(c, conn):
+    x = _zwei_kredite(c)
+    did = x["d1"]["id"]
+    assert all(r["faellig"].endswith("-28") for r in _sollstellen(conn, did))
+    c.put(f"/api/darlehen/{did}", json={"faellig_tag": 10, "grund": "Fälligkeit geändert"})
+    rows = _sollstellen(conn, did)
+    assert rows and all(r["faellig"].endswith("-10") for r in rows)   # unbezahlte, nicht manuelle Zeilen
+    # idempotent: zweiter Lauf ändert nichts mehr
+    from app import darlehen
+    res = darlehen.soll_erzeugen(conn, did)
+    assert res["angepasst"] == 0
+
+
+def test_0140_r2_rollforward_beim_laden_ohne_detail(c):
+    """Neue Monate erscheinen in /darlehen/offen, ohne dass vorher detail()/sollstellungen lief
+    (Luna-Review Runde 1, Befund 2)."""
+    x = _zwei_kredite(c)
+    did = x["d1"]["id"]
+    # Stichtag zwei Monate über dem heutigen Erzeugungshorizont: Februar muss erst erzeugt werden
+    offen = [e for e in c.get("/api/darlehen/offen?stand=2027-02-28").json() if e["darlehen_id"] == did]
+    assert {e["periode"] for e in offen} == {"2026-12", "2027-01", "2027-02"}   # 2027-02 neu ohne detail()
+    assert all(e["ueberfaellig"] is True for e in offen if e["periode"] == "2027-01")
+
+
+def test_0140_r2_kein_verlaufsspam(c, conn):
+    from app import darlehen
+    x = _zwei_kredite(c)
+    did = x["d1"]["id"]
+    n0 = conn.execute("SELECT COUNT(*) FROM aenderung WHERE tabelle='darlehen' AND datensatz_id=? "
+                      "AND aktion='darlehen_sollstellungen_erzeugt'", (did,)).fetchone()[0]
+    assert n0 == 1                                    # beim Anlegen gab es neue Zeilen
+    res = darlehen.soll_erzeugen(conn, did)
+    assert res == {"neu": 0, "angepasst": 0, "abweichung": [], "ausgeblendet": 0}
+    n1 = conn.execute("SELECT COUNT(*) FROM aenderung WHERE tabelle='darlehen' AND datensatz_id=? "
+                      "AND aktion='darlehen_sollstellungen_erzeugt'", (did,)).fetchone()[0]
+    assert n1 == n0                                   # ohne Änderung kein neuer Verlaufseintrag
+
+
+def test_0140_r2_mcp_loeschen_entfernt_suchtreffer(mcp_client, conn):
+    assert mcp_client.post("/api/login", json={"passwort": PW}).status_code == 200
+    x = _zwei_kredite(mcp_client)
+    did = x["d2"]["id"]
+    assert conn.execute("SELECT COUNT(*) FROM suche WHERE typ='darlehen' AND ref=?", (str(did),)).fetchone()[0] == 1
+    mcp_client.post("/mcp", headers={"X-Api-Key": "mcp-test-token"}, json={
+        "jsonrpc": "2.0", "id": 42, "method": "tools/call",
+        "params": {"name": "darlehen_loeschen", "arguments": {"id": did, "grund": "MCP FTS-Test"}}})
+    assert conn.execute("SELECT COUNT(*) FROM suche WHERE typ='darlehen' AND ref=?", (str(did),)).fetchone()[0] == 0
+
+
+def test_0140_r2_ungueltiger_monat(c):
+    x = _zwei_kredite(c)
+    did = x["d1"]["id"]
+    r = c.post("/api/darlehen", json={"objekt_id": x["objekt"]["id"], "bezeichnung": "X", "rate": "100,00",
+                                      "erste_rate": "2025-13"})
+    assert r.status_code == 422
+    assert _bestaetigen(c, did, periode="2026-13").status_code == 422
+    assert c.get(f"/api/darlehen/{did}/soll/2026-13").status_code == 422
+    # gültiger Monat weiter ok
+    assert c.get(f"/api/darlehen/{did}/soll/2026-12").status_code == 200
+
+
+def test_0140_r2_bankkontakt_umbenennen_reindexiert_darlehen(c, conn):
+    """reindex_umfeld_kontakt indexiert Darlehen mit diesem Bankkontakt mit (Luna-Review Runde 1, Teil 2)."""
+    x = _zwei_kredite(c)
+    kid = x["bank"]["id"]
+    assert not [t for t in c.get("/api/suche", params={"q": "Postbank"}).json() if t["typ"] == "darlehen"]
+    assert c.put(f"/api/kontakte/{kid}", json={"name": "Postbank", "grund": "Umbenennung"}).status_code == 200
+    treffer = [t for t in c.get("/api/suche", params={"q": "Postbank"}).json() if t["typ"] == "darlehen"]
+    assert {t["titel"] for t in treffer} == {"355K Kredit", "100K Kredit"}
+    alt = conn.execute("SELECT COUNT(*) FROM suche WHERE typ='darlehen' AND "
+                       "text LIKE '%Commerzbank%'").fetchone()[0]
+    assert alt == 0                                   # alter Bankname ist aus dem Index gewischt
+
+
 # ---------------------------------------------------------------- 15. Export
 def test_0140_vollexport_blaetter(c, conn, data_dir):
     from app import exporter
