@@ -19,11 +19,11 @@ def test_einfachfeld_und_klapp_look_fuer_alle_filter_dropdowns():
     app = lies("app.js")
     assert "function einfachFeld(" in app
     buchungen = app.split("async function viewBuchungen(")[1]
-    # Jahr, Richtung und WEG-Topf sind einfachFelder statt <select>
-    # 0.13.1 (L-35/L-87): kurze Labels — Jahr „alle“, Richtung „Einnahmen/Ausgaben“, WEG-Topf ohne Zusatz
-    assert 'const jahrFeld = einfachFeld("alle",' in buchungen
-    assert 'const richtungFeld = einfachFeld("Einnahmen/Ausgaben",' in buchungen
-    assert 'const topfFeld = einfachFeld("WEG-Topf",' in buchungen
+    # Sören 26.12.2026: Jahr, Richtung und WEG sind wie Kategorie/Steuerart/Status Mehrfachfelder
+    # (gleiches Bedienmuster, Leerzustand „alle …“)
+    assert 'const jahrFeld = mehrfachFeld("alle Jahre",' in buchungen
+    assert 'const richtungFeld = mehrfachFeld("alle Richtungen",' in buchungen
+    assert 'const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);' in buchungen
     # kein natives select mehr in der Filterleiste
     kopf = buchungen.split("const filterControls = h(\"div\", { class: \"booking-filters\" },")[1].split(");")[0]
     assert "h(\"select\"" not in kopf
@@ -54,9 +54,11 @@ def test_weg_topf_breit_und_datum_rechts():
     assert 'h("div", { class: "filter-zeile" }, jahrFeld, richtungFeld,' in app
     assert 'h("div", { class: "filter-zeile" }, topfFeld, vonFeld, bisFeld)' in app
     css = lies("style.css")
-    assert ".filter-zeile > .filter-topf { flex:1 1 auto; }" in css
+    assert ".filter-zeile > .filter-topf { flex:0 1 220px; max-width:220px; }" in css      # Sören 26.12.: nicht so breit
+    assert ".filter-zeile > label.filter-von { margin-left: auto; }" in css                 # Datum rechts außen
+    assert "flex-direction: row; align-items: center; gap: 5px" in css                        # von/bis einzeilig (44 px)
     assert ".filter-zeile > .filter-datum { flex:0 0 138px; width:138px; font-size:15px; }" in css
-    assert ".filter-zeile > .filter-jahr { flex:0 0 96px; }" in css
+    assert ".filter-zeile > .filter-jahr { flex:0 0 120px; }" in css                       # „alle Jahre“ passt hinein
     # schmal: zweispaltig umgebrochen, WEG-Topf volle Breite
     assert "@media(max-width:1180px)" in css
     assert ".filter-zeile > .filter-topf { flex:1 1 100%; }" in css

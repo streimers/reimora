@@ -127,7 +127,7 @@ async function adminEinstellungen(box, msg, neu) {
       return h("label", { class: "filter-check" }, cb, k.label);
     })));
   const anzeigeBlock = h("div", {},
-    h("p", { class: "muted" }, "Wählt, welche Zeilen der Jahreswert-Blöcke die Auswertungsseite zeigt. Die drei Kacheln (Ausgaben · Einnahmen · WEG-Rücklagen) bleiben immer. Ohne Auswahl gilt der Standard (alles)."),
+    h("p", { class: "muted" }, "Wählt, welche Zeilen der Jahreswert-Blöcke die Auswertungsseite zeigt. Die drei Kacheln (Ausgaben · Einnahmen · WEG-Topf) bleiben immer. Ohne Auswahl gilt der Standard (alles)."),
     anzeigeGruppen,
     h("div", { class: "row" },
       h("button", { class: "sek", onclick: () => { kandidaten.forEach((k) => auswahl.add(k.schluessel)); synch(); } }, "alle"),

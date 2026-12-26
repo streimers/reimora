@@ -12,11 +12,11 @@ async function offeneMonatsvorgaenge() {
   for (const m of miete)
     zeilen.push({ art: "mieteingang", href: `#/mieteingang/${m.mietverhaeltnis_id}/${m.periode}`,
       titel: `Mieteingang ${m.mieter || ""}`.trim(), unter: `${monatsName(m.periode)} · offen ${euro(m.offen_cent)}`,
-      betrag: euro(m.offen_cent), ueberfaellig: m.ueberfaellig });
+      betrag: euro(m.offen_cent), ueberfaellig: m.ueberfaellig, periode: m.periode });
   for (const w of weg)
     zeilen.push({ art: "weg", href: `#/wegzahlung/${w.weg_id}/${w.periode}`,
       titel: `WEG-Zahlung ${w.bezeichnung}`, unter: `${monatsName(w.periode)} · offen ${euro(w.offen_cent)}`,
-      betrag: euro(w.offen_cent), ueberfaellig: w.periode < lokalHeute().slice(0, 7) });
+      betrag: euro(w.offen_cent), ueberfaellig: w.periode < lokalHeute().slice(0, 7), periode: w.periode });
   return zeilen;
 }
 

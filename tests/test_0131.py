@@ -252,12 +252,12 @@ def test_frontend_buchungsliste_filter_und_kacheln():
     app = lies("app.js")
     # L-31: Anzeige-Aliasse „unbezahlt“/„beglichen“ werden auf die kanonischen Werte abgebildet
     assert 'const STATUS_ALIAS = { unbezahlt: "offen", beglichen: "bezahlt" };' in app
-    # Q-12/L-88: Zeitraum verdrängt den Jahr-Filter
-    assert 'const jahr = zeitraum ? "alle" : (q.get("jahr") || String(state.jahr || u.jahr));' in app
-    assert 'go({ jahr: v || "alle", von: "", bis: "" });' in app
+    # Q-12/L-88: Zeitraum verdrängt den Jahr-Filter; Sören 26.12.2026: Jahr als Mehrfachauswahl
+    assert 'const jahrSet = new Set(zeitraum ? [] : (jahrRoh === null ? [String(state.jahr || u.jahr)] : jahrTeile));' in app
+    assert 'go({ jahr: j.length ? j.join(",") : "alle", von: "", bis: "" });' in app
     # L-30: Kacheln rechnen clientseitig aus der gefilterten Liste
     assert 'const kBezahlt = zGefiltert.filter((x) => x.richtung === "Ausgabe" && x.bezahlt === "ja" && keinStorno(x));' in app
-    assert 'const kachelLink = (status) => "#/buchungen?" + filterUrl(new URLSearchParams(jahr === "alle" ? {} : { jahr }), { status });' in app
+    assert 'const kachelLink = (status) => "#/buchungen?" + filterUrl(new URLSearchParams(), { status });' in app
     # L-29: Monatsvorgänge bleiben außer beim Status-Filter sichtbar
     assert 'if (!statusSet.size || statusSet.has("offen") || statusSet.has("zu_bestaetigen")) {' in app
 

@@ -402,8 +402,12 @@ async function viewDashboard() {
     const monate = await offeneMonatsvorgaenge().catch(() => []);       // B2/B5: offene Monatsvorgänge mitzählen
     // 0.13.0: Todo-Liste aus den Kacheln — Monatsvorgänge und unbezahlte Buchungen nach Fälligkeit, max. 5
     // 0.13.1 (L-25): Fälligkeit sortierbar — Monatsvorgang über die Periode (x.faellig), Buchung über ihr ISO-Datum
-    const todos = [...monate.map((x) => ({ was: x.titel.replace(/^(Mieteingang|WEG-Zahlung) /, ""), unter: x.unter, href: x.href, faellig: x.faellig || x.periode || "" })),
-      ...offen.filter((x) => x.faellig).map((x) => ({ was: x.verwendung, unter: `${buchungStatus(x)} · ${x.betrag} €`, href: "#/buchung/" + x.id, faellig: x.faellig }))]
+    // U-41 (Sören 26.12.2026): dieselben Zeilen wie in der Buchungsliste — Monatsvorgang mit Tag
+    // „Zu bestätigen“ und Knopf „Bestätigen“ (monatsvorgangZeile), offene Buchung mit Tag und
+    // Betragsspalte plus Knopf „Als bezahlt“ (buchungZeile, derselbe Ablauf wie im Detail)
+    const todosMsg = h("div");
+    const todos = [...monate.map((x) => ({ zeile: () => monatsvorgangZeile(x), href: x.href, faellig: x.faellig || x.periode || "" })),
+      ...offen.filter((x) => x.faellig).map((x) => ({ zeile: () => buchungZeile(x, "bezahlen", todosMsg, () => viewDashboard()), href: "#/buchung/" + x.id, faellig: x.faellig }))]
       .sort((a, b) => String(a.faellig).localeCompare(String(b.faellig))).slice(0, 5);
     const hatOffeneBuchungen = todos.some((t) => String(t.href).startsWith("#/buchung/"));
     box.replaceChildren(
@@ -412,7 +416,7 @@ async function viewDashboard() {
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen"),
         zahlenZelle("Zu bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
-        h("div", { class: "liste" }, todos.map((t) => h("a", { class: "item", href: t.href }, h("div", { class: "t" }, t.was), h("div", { class: "s" }, t.unter)))),
+        todosMsg, h("div", { class: "liste" }, todos.map((t) => t.zeile())),
         // 0.13.1 (L-26): „alle anzeigen →“ folgt dem Inhalt der Liste (unbezahlte Buchungen oder Zu bestätigen)
         h("p", {}, h("a", { href: hatOffeneBuchungen ? "#/buchungen?status=offen" : "#/buchungen?status=zu_bestaetigen" }, "alle anzeigen →"))) : null,
       h("p", {}, h("a", { href: "#/auswertungen" }, "alle Auswertungen →")),
@@ -449,12 +453,12 @@ async function viewAuswertungen() {
     // 0.13.0: Jahr-Regler unter den Kacheln, kompakt, ohne eigenes Label, kein „Alle Jahre“
     const sel = h("select", { "aria-label": "Steuerjahr", onchange: (e) => { state.jahr = +e.target.value; location.hash = "#/auswertungen?jahr=" + e.target.value; } },
       (u.jahre.length ? u.jahre : [jahr]).map((j) => h("option", { value: j, selected: j === jahr }, j)));
-    // 0.13.0: drei verlinkte Kacheln — Ausgaben, Einnahmen, WEG-Rücklagen (Werte folgen dem Jahr-Filter)
+    // 0.13.0: drei verlinkte Kacheln — Ausgaben, Einnahmen, WEG-Topf (Werte folgen dem Jahr-Filter)
     // 0.13.1 (L-03/L-32): Zähler mit Singular; Unterzeile der WEG-Kachel ohne „Bestand bis Ende …“
     const kacheln = zahlenReihe(
       zahlenZelle("Ausgaben", w.anzeige.gesamt + " €", zaehlText(w.ausgaben_zeilen, "Buchung", "Buchungen") + ` im Jahr ${jahr}`, "open", false, `#/buchungen?jahr=${jahr}&richtung=Ausgabe`),
       zahlenZelle("Einnahmen", w.anzeige.einnahmen_alle + " €", zaehlText(w.einnahmen_zeilen, "Buchung", "Buchungen") + ` im Jahr ${jahr}`, "bezahlt", false, `#/buchungen?jahr=${jahr}&richtung=Einnahme`),
-      zahlenZelle("WEG-Rücklagen", w.anzeige.weg_topf + " €", zaehlText(w.topf_zeilen, "Buchung", "Buchungen") + ` im Jahr ${jahr}`, w.weg_topf_cent >= 0 ? "bezahlt" : "open", w.weg_topf_cent < 0, `#/buchungen?jahr=${jahr}&topf=1`));
+      zahlenZelle("WEG-Topf", w.anzeige.weg_topf + " €", zaehlText(w.topf_zeilen, "Buchung", "Buchungen") + ` im Jahr ${jahr}`, w.weg_topf_cent >= 0 ? "bezahlt" : "open", w.weg_topf_cent < 0, `#/buchungen?jahr=${jahr}&topf=1`));
     // Anzeige-Auswahl (A-102): Abschnitte „Im Jahr <Jahr>“, „Kumuliert bis <Jahr>“, „Steuer“, „WEG-Topf“
     const auswahl = konfig.auswahl || [];
     const gruppen = konfig.gruppen || [];
@@ -534,10 +538,11 @@ async function viewBuchungen(oeffnen = false) {
     // Jahr-Filter wird ignoriert (Jahr = „alle“, das Dropdown zeigt „alle“)
     const fVon = q.get("von") || "", fBis = q.get("bis") || "";
     const zeitraum = !!(fVon || fBis);
-    const jahr = zeitraum ? "alle" : (q.get("jahr") || String(state.jahr || u.jahr));
-    // 0.13.0: einheitliche Dropdowns — Richtung, Jahr mit „alle“, Status inkl. „Zu bestätigen“,
-    // WEG-Topf als ein Dropdown (alle / mindert Topf / Topf-Menge), Zeitraum von/bis (statt „Selbst filtern“)
-    const wegTopf = q.get("weg_topf") === "1", topf = q.get("topf") === "1";
+    // Sören 26.12.2026: alle sechs Filter sind Mehrfachauswahl wie Kategorie/Steuerart/Status (leer = alle).
+    // Jahr: jahr=2026,2027 — ohne Parameter gilt das Standardjahr, jahr=alle zeigt alle Jahre.
+    const jahrRoh = q.get("jahr");
+    const jahrTeile = (jahrRoh || "").split(",").map((s) => s.trim()).filter((v) => /^\d{4}$/.test(v));
+    const jahrSet = new Set(zeitraum ? [] : (jahrRoh === null ? [String(state.jahr || u.jahr)] : jahrTeile));
     const katSet = new Set(filterWerte(q.get("kategorie"), KAT));
     const stSet = new Set(filterWerte(q.get("steuerart"), STEUER.slice(1)));
     // 0.13.1 (L-31): kanonisch bleiben status=offen|bezahlt|zu_bestaetigen|storno; die
@@ -545,7 +550,18 @@ async function viewBuchungen(oeffnen = false) {
     const STATUS_ALIAS = { unbezahlt: "offen", beglichen: "bezahlt" };
     const statusSet = new Set((q.get("status") || "").split(",").map((s) => s.trim()).filter(Boolean)
       .map((v) => STATUS_ALIAS[v] || v).filter((v) => STATUS_OPTIONEN.some(([w]) => w === v)));
-    const richtung = q.get("richtung") || "";
+    const richtungSet = new Set(filterWerte(q.get("richtung"), ["Einnahme", "Ausgabe"]));
+    // WEG-Bezug als Mehrfachauswahl: erhöht Topf (Erhaltungsrücklage/Vorschuss WEG) · mindert Topf
+    // (Häkchen) · kein WEG-Bezug; alte Links topf=1/weg_topf=1 werden abgebildet
+    const WEG_WERTE = [["erhoeht", "erhöht Topf"], ["mindert", "mindert Topf"], ["ohne", "kein WEG-Bezug"]];
+    const wegRoh = q.get("weg");
+    const wegSet = new Set(filterWerte(wegRoh, WEG_WERTE.map(([w]) => w)));
+    if (wegRoh === null) {
+      // beide Alt-Parameter zusammen hießen früher UND → nur „mindert“ (Luna-Befund 26.12.)
+      const altTopf = q.get("topf") === "1", altMindert = q.get("weg_topf") === "1";
+      if (altTopf && !altMindert) { wegSet.add("erhoeht"); wegSet.add("mindert"); }
+      if (altMindert) wegSet.add("mindert");
+    }
     const nurZuBestaetigen = statusSet.has("zu_bestaetigen") && statusSet.size === 1;
     // 0.13.0-Fix 2: von/bis aus den übergebenen Parametern nehmen — sonst überschreibt die Closure
     // (fVon/fBis aus der alten URL) neue Werte und ein einmal gesetztes Datum lässt sich nicht leeren
@@ -553,28 +569,33 @@ async function viewBuchungen(oeffnen = false) {
       if (stSet.size) n.set("steuerart", [...stSet].join(","));
       const st = "status" in p ? p.status : (statusSet.size ? [...statusSet].join(",") : "");
       if (st) n.set("status", st);
-      // Fix-Runde 3: auch WEG-Topf-Parameter aus p nehmen (Closure-Werte ließen sich nicht zurücksetzen)
-      const wt = "weg_topf" in p ? p.weg_topf : (wegTopf ? "1" : ""), tp = "topf" in p ? p.topf : (topf ? "1" : "");
-      if (wt) n.set("weg_topf", "1"); if (tp) n.set("topf", "1");
+      const r = "richtung" in p ? p.richtung : (richtungSet.size ? [...richtungSet].join(",") : "");
+      if (r) n.set("richtung", r);
+      const w = "weg" in p ? p.weg : (wegSet.size ? [...wegSet].join(",") : "");
+      if (w) n.set("weg", w);
+      const jp = "jahr" in p ? p.jahr : (jahrSet.size ? [...jahrSet].join(",") : "alle");
+      if (jp) n.set("jahr", jp);
       const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;
       if (v) n.set("von", v); if (b) n.set("bis", b);
-      const r = "richtung" in p ? p.richtung : richtung; if (r) n.set("richtung", r);
       for (const [k, val] of [...n]) if (!val) n.delete(k);      // leere Parameter (von=, bis= …) raus
       return n; };
-    const go = (p = {}) => { const n = new URLSearchParams({ jahr, ...p }); location.hash = "#/buchungen?" + filterUrl(n, p); };
+    const go = (p = {}) => { location.hash = "#/buchungen?" + filterUrl(new URLSearchParams(), p); };
     // 0.13.0-Fix 1: „alle Jahre“ ohne jahr-Parameter laden (die API kennt kein jahr=alle);
     // 0.13.1 (L-30): die Kacheln rechnen aus der gefilterten Liste — keine Jahresauswertung nötig
     const zq = new URLSearchParams();
-    if (jahr !== "alle") zq.set("jahr", jahr);
+    if (jahrSet.size === 1) zq.set("jahr", [...jahrSet][0]);   // mehrere Jahre: ohne jahr laden, oben filtern
     if (fVon) zq.set("von", fVon);                      // 0.13.0-Fix 2: Zeitraum an die API
     if (fBis) zq.set("bis", fBis);
     zq.set("limit", "2000");                            // 0.13.1 (L-30): alles auf einer Seite, Kacheln aus der Liste
     const z = await api("/zahlungen?" + zq);
     const datum = (x) => x.datum_zahlung || x.datum_rechnung || "";
     z.sort((a, b) => datum(b).localeCompare(datum(a)) || b.id - a.id);
-    const zGefiltert = z.filter((x) => (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
-      && (!wegTopf || x.weg_topf) && (!topf || x.weg_topf || x.kategorie_schluessel === "erhaltungsruecklage" || x.kategorie_schluessel === "vorschuss_weg")
-      && (!richtung || x.richtung === richtung));
+    const topfZufluss = (x) => x.kategorie_schluessel === "erhaltungsruecklage" || x.kategorie_schluessel === "vorschuss_weg";
+    // WEG-Art disjunkt: Häkchen = mindert; Erhaltungsrücklage/Vorschuss WEG ohne Häkchen = erhöht; sonst ohne Bezug
+    const wegArt = (x) => x.weg_topf ? "mindert" : topfZufluss(x) ? "erhoeht" : "ohne";
+    const zGefiltert = z.filter((x) => (!jahrSet.size || jahrSet.has(String(x.jahr)))
+      && (!katSet.size || katSet.has(x.kategorie)) && (!stSet.size || stSet.has(x.steuerart))
+      && (!richtungSet.size || richtungSet.has(x.richtung)) && (!wegSet.size || wegSet.has(wegArt(x))));
     const zStatus = zGefiltert.filter((x) => !statusSet.size || [...statusSet].filter((v) => v !== "zu_bestaetigen").some((v) => STATUS_FILTER[v](x)));
     // 0.13.1 (L-29): Filter filtern nur — Monatsvorgänge verschwinden nicht bei Kategorie-/Steuerart-/
     // Richtungs-/WEG-Topf-Filtern (sie haben keine natürlichen Filtereigenschaften); nur der Status-Filter
@@ -589,14 +610,14 @@ async function viewBuchungen(oeffnen = false) {
       "Keine Buchungen.", undefined, "Suche");
     // 0.13.0-Fix 4 (Sören 25.12.): alle sechs Filter-Dropdowns im selben Klapp-Look (einfachFeld/
     // mehrfachFeld) — Werte, unten „alle …“; 0.13.1 (L-35/L-87): Jahr „alle“, kurze Labels
-    const jahrFeld = einfachFeld("alle", (u.jahre.length ? u.jahre : [+jahr]).map((j) => [String(j), String(j)]),
-      jahr === "alle" ? "" : jahr, (v) => { state.jahr = v === "" ? null : +v; go({ jahr: v || "alle", von: "", bis: "" }); });
+    const jahre = (u.jahre && u.jahre.length ? u.jahre : [...jahrSet]).map(String);
+    const jahrFeld = mehrfachFeld("alle Jahre", jahre.map((j) => [j, j]), jahrSet,
+      () => { const j = [...jahrSet]; state.jahr = j.length === 1 ? +j[0] : null; go({ jahr: j.length ? j.join(",") : "alle", von: "", bis: "" }); });
     jahrFeld.classList.add("filter-jahr");
-    const richtungFeld = einfachFeld("Einnahmen/Ausgaben",
-      [["Einnahme", "Einnahmen"], ["Ausgabe", "Ausgaben"]], richtung, (v) => go({ richtung: v }));
+    const richtungFeld = mehrfachFeld("alle Richtungen",
+      [["Einnahme", "Einnahmen"], ["Ausgabe", "Ausgaben"]], richtungSet, go);
     richtungFeld.classList.add("filter-richtung");
-    const topfFeld = einfachFeld("WEG-Topf", [["minderung", "mindert Topf"], ["menge", "Topf-Menge"]],
-      topf ? "menge" : wegTopf ? "minderung" : "", (v) => go({ richtung, weg_topf: v === "minderung" ? "1" : "", topf: v === "menge" ? "1" : "" }));
+    const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);
     topfFeld.classList.add("filter-topf");
     // 0.13.1 (Q-12): von/bis rechts mit sichtbarer Beschriftung „von“/„bis“
     const vonFeld = fld("von", h("input", { type: "date", class: "filter-datum", value: fVon, onchange: (e) => go({ von: e.target.value, bis: fBis, jahr: "alle" }) }), "filter-von");
@@ -614,14 +635,14 @@ async function viewBuchungen(oeffnen = false) {
     const kBezahlt = zGefiltert.filter((x) => x.richtung === "Ausgabe" && x.bezahlt === "ja" && keinStorno(x));
     const kOffen = zGefiltert.filter((x) => x.richtung === "Ausgabe" && x.bezahlt === "nein" && keinStorno(x));
     const sum = (arr) => arr.reduce((s, x) => s + (x.betrag_cent || 0), 0);
-    const kachelLink = (status) => "#/buchungen?" + filterUrl(new URLSearchParams(jahr === "alle" ? {} : { jahr }), { status });
+    const kachelLink = (status) => "#/buchungen?" + filterUrl(new URLSearchParams(), { status });
     const zahlen = zahlenReihe(
       zahlenZelle("Beglichen", euro(sum(kBezahlt)), zaehlText(kBezahlt.length, "Buchung", "Buchungen") + " beglichen", "bezahlt", false, kachelLink("bezahlt")),
       zahlenZelle("Unbezahlt", euro(sum(kOffen)), zaehlText(kOffen.length, "offener Posten", "offene Posten"), "open", sum(kOffen) > 0, kachelLink("offen")),
       zahlenZelle("Zu bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, kachelLink("zu_bestaetigen")));
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
-    const rueckweg = filterUrl(new URLSearchParams({ jahr }));
+    const rueckweg = filterUrl(new URLSearchParams());
     for (const [key, value] of [...rueckweg]) if (!value) rueckweg.delete(key);
     let panelInitial = null;      // W3: Schnappschuss der Formulare nach dem Aufbau (nicht erst beim Klick)
     const schliessen = async () => {
@@ -644,7 +665,19 @@ async function viewBuchungen(oeffnen = false) {
   if (fokusCta) requestAnimationFrame(() => document.querySelector(".title-action")?.focus());
 }
 
-function buchungZeile(z) {
+// U-41 (Sören 26.12.2026): derselbe Ablauf wie im Buchungsdetail (Dialog „Als bezahlt markieren?“ mit
+// Zahlungsdatum, PUT bezahlt=ja) — als Funktion, damit Dashboard und Detail dieselbe Logik nutzen
+async function alsBezahltMarkieren(z, msg, danach) {
+  const b = await bestaetigen("Als bezahlt markieren?", { text: "Setzt die Buchung auf bezahlt; das Steuerjahr folgt dem gewählten Zahlungsdatum.",
+    eingabe: { label: "Zahlungsdatum", type: "date", value: lokalHeute() }, grund: true, ok: "Als bezahlt markieren" });
+  if (!b) return false;
+  try { await api("/zahlungen/" + z.id, { method: "PUT", json: { bezahlt: "ja", datum_zahlung: b.wert, grund: b.grund } }); }
+  catch (e) { if (msg) meldung(msg, e.message); return false; }
+  if (danach) await danach();      // getrennt vom PUT: ein fehlgeschlagener Refresh ist kein Buchungsfehler (Luna 26.12.)
+  return true;
+}
+
+function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
   const status = buchungStatus(z);
   const statusClass = z.bezahlt === "ja" && !z.storno_von_id && !z.storniert_durch_id ? "paid" : "openT";
   const inaktiv = z.status !== "aktiv" || !!z.storniert_durch_id || !!z.storno_von_id;
@@ -657,7 +690,9 @@ function buchungZeile(z) {
         z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
         z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
       h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
-    h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Neu aus Buchung „${z.verwendung}“`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "neu aus Buchung")));
+    aktion === "bezahlen"
+      ? h("button", { class: "again", type: "button", "aria-label": `Buchung „${z.verwendung}“ als bezahlt markieren`, onclick: () => alsBezahltMarkieren(z, msg, danach) }, icon("check"), h("span", {}, "Als bezahlt"))
+      : h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Neu aus Buchung „${z.verwendung}“`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "neu aus Buchung")));
 }
 
 async function viewBuchung(id) {
@@ -736,13 +771,8 @@ async function viewBuchung(id) {
         ? "Vorgangsbuchung (Mieteingang/WEG-Zahlung): bezahlt, Zahlungsdatum und Kategorie werden hier gesperrt — über den Monatsvorgang oder Storno korrigieren. Betrag und Richtung gehen nur über Storno."
         : "Richtung nur über Storno; den Betrag änderst du im Feld „Betrag (€)“ — das Vorzeichen folgt der Richtung.")), msg);
     // „als bezahlt markieren“ (U-24/A7): offene Buchung, Datum mit Vorbelegung heute; 0.13.1 (Q-4): Begründung optional
-    const bezahltKnopf = istOffen(z) ? h("button", { class: "sek", type: "button", onclick: async () => {
-      const b = await bestaetigen("Als bezahlt markieren?", { text: "Setzt die Buchung auf bezahlt; das Steuerjahr folgt dem gewählten Zahlungsdatum.",
-        eingabe: { label: "Zahlungsdatum", type: "date", value: lokalHeute() }, grund: true, ok: "Als bezahlt markieren" });
-      if (!b) return;
-      try { await api("/zahlungen/" + id, { method: "PUT", json: { bezahlt: "ja", datum_zahlung: b.wert, grund: b.grund } }); viewBuchung(id); }
-      catch (e) { meldung(msg, e.message); }
-    } }, "als bezahlt markieren") : null;
+    const bezahltKnopf = istOffen(z) ? h("button", { class: "sek", type: "button",
+      onclick: () => alsBezahltMarkieren(z, msg, () => viewBuchung(id)) }, "als bezahlt markieren") : null;
     const vorschl = h("div");
     if (z.richtung === "Einnahme" && z.mietverhaeltnis_id && !z.storno_von_id && z.status === "aktiv") {
       // U-27/B3: alle offenen Soll-Zeilen des Zahlungsmonats — auch nach Teilzuordnungen sichtbar

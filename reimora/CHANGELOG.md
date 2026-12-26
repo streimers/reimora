@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.2 — UI-Abnahme 26.12.2026 (Sören)
+
+- **Buchungsliste, Filterleiste (U-40):** Alle sechs Filter sind Mehrfachauswahl wie Kategorie/Steuerart/
+  Status („alle Jahre“, „alle Richtungen“, „alle WEG“, „alle …“ unten im Panel); URL-Parameter
+  `jahr=2026,2027` (ohne Parameter = Standardjahr, `jahr=alle` = alle Jahre; bei mehreren Jahren wird ohne
+  `jahr` geladen und oben gefiltert), `richtung=Einnahme,Ausgabe`, neu `weg=erhoeht,mindert,ohne` mit den
+  disjunkten Bezügen „erhöht Topf“ (Erhaltungsrücklage/Vorschuss WEG ohne Häkchen), „mindert Topf“
+  (Häkchen) und „kein WEG-Bezug“; alte Links `topf=1` bzw. `weg_topf=1` werden abgebildet (beide zusammen
+  → nur „mindert“). Optik: von/bis einzeilig neben dem Feld, Zeile 2 so hoch wie Zeile 1; WEG-Feld max.
+  220 px statt volle Breite; Jahr 120 px.
+- **Auswertungen:** Kachel und Admin-Hinweis heißen „WEG-Topf“ statt „WEG-Rücklagen“.
+- **Dashboard „Zu erledigen“ (U-41):** dieselben Zeilen wie in der Buchungsliste — Monatsvorgänge mit Tag
+  „Zu bestätigen“, Betrag und Knopf „Bestätigen“ (`monatsvorgangZeile`), offene Buchungen mit Betragsspalte
+  und Knopf „Als bezahlt“ (`buchungZeile(…, "bezahlen")`). Der Ablauf „Als bezahlt markieren“ (Dialog mit
+  Zahlungsdatum, `PUT bezahlt=ja`) ist als `alsBezahltMarkieren` aus dem Buchungsdetail herausgezogen und
+  wird von Detail und Dashboard gemeinsam genutzt; `offeneMonatsvorgaenge` liefert `periode` für die
+  Sortierung. Max. 5 Einträge und Sortierung nach Fälligkeit bleiben.
+- **SW-Cache** `reimora-shell-v33`.
+
 ## 0.13.1 — Korrekturrunde: Lücken aus dem 0.13.0-Audit (25.12.2026)
 
 - **Backend:** Verläufe neueste zuerst (L-08); Begründung überall optional — Storno, als bezahlt markieren,

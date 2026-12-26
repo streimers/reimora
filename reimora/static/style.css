@@ -229,9 +229,9 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .filter-zeile { display:flex; gap:8px; align-items:center; min-width:0; }
 .filter-zeile > * { min-width:0; }
 .filter-zeile > .mselect-wrap { flex:1 1 0; }
-.filter-zeile > .filter-jahr { flex:0 0 96px; }
+.filter-zeile > .filter-jahr { flex:0 0 120px; }
 .filter-zeile > .filter-richtung { flex:1.45 1 0; }
-.filter-zeile > .filter-topf { flex:1 1 auto; }
+.filter-zeile > .filter-topf { flex:0 1 220px; max-width:220px; }
 .filter-zeile > .filter-datum { flex:0 0 138px; width:138px; font-size:15px; }
 @media(max-width:1180px) {
   .filter-zeile { flex-wrap:wrap; }
@@ -264,6 +264,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .again svg { width:17px; height:17px; flex:0 0 17px; }
 .again:hover { background:var(--accent-soft); }
 .again.is-muted { opacity:.42; pointer-events:none; }
+button.again { background:transparent; color:var(--accent-ink); border:0; border-left:1px solid var(--line-2); border-radius:0; }   /* U-41: „Als bezahlt“ als Knopf in derselben Spalte */
 .neu-panel .booking-form-body { padding:4px 2px 0; }
 .booking-form-body { padding:0; }
 .booking-form-body>form.grid { margin-top:10px; }
@@ -424,8 +425,10 @@ button.link { background: none; border: 0; padding: 0; margin: 0; color: var(--a
 .frist.gelb { color: var(--accent-ink); font-weight: 700; }
 input.frist-feld.frist-rot { border-color: var(--open); }
 input.frist-feld.frist-gelb { border-color: var(--accent); }
-.filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex: 0 0 138px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--mut); }   /* Q-12: sichtbare Beschriftung von/bis */
-.filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { width: 100%; font-size: 15px; }
+/* Sören 26.12.2026: „von“/„bis“ einzeilig neben dem Feld (Zeile bleibt 44 px hoch), Datum rechts außen */
+.filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; gap: 5px; font-size: 12px; color: var(--mut); white-space: nowrap; }
+.filter-zeile > label.filter-von { margin-left: auto; }
+.filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { width: 138px; font-size: 15px; }
 .year-values dd.negativ { color: var(--open); }                                           /* Q-2: negativer Saldo rot */
 /* 0.13.1 (L-66/Q-8): AfA-Tabelle bleibt mobil im viewport — breite Tabelle scrollt in sich */
 @media (max-width: 880px) {
@@ -435,5 +438,6 @@ input.frist-feld.frist-gelb { border-color: var(--accent); }
 
 /* Fix (Luna 6): mobile von/bis-Regel NACH der Basisregel — sonst gewinnt flex:0 0 138px */
 @media (max-width:1180px) {
-  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); }
+  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); margin-left:0; }
+  .filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { flex:1 1 auto; width:auto; min-width:0; }
 }

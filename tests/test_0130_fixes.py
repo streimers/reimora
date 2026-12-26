@@ -26,7 +26,8 @@ def test_fix1_alle_jahre_ohne_jahr_parameter():
     assert "jahr=${jahr}`" not in buchungen and '"/auswertung/" + jahr)' not in buchungen
     # statt dessen: ohne jahr-Parameter laden; 0.13.1 (L-30): keine Auswertungs-Anfrage mehr —
     # die Kacheln rechnen aus der geladenen Liste (clientseitig, folgen allen Filtern)
-    assert 'if (jahr !== "alle") zq.set("jahr", jahr);' in buchungen
+    # Sören 26.12.2026: Mehrfachjahre — nur bei genau einem Jahr geht `jahr` an die API, sonst laden + filtern
+    assert 'if (jahrSet.size === 1) zq.set("jahr", [...jahrSet][0]);' in buchungen
     assert 'api("/auswertung/"' not in buchungen
     assert 'const keinStorno = (x) => !x.storno_von_id && !x.storniert_durch_id;' in buchungen
 
@@ -45,14 +46,19 @@ def test_fix2_zeitraumfilter_wirklich_in_der_url_und_anfrage():
 
 # ---------------------------------------------------------------- Fix-Runde 3
 def test_runde3_weg_topf_filter_laesst_sich_zuruecksetzen():
-    """FilterUrl muss weg_topf/topf aus den Parametern nehmen (Closure-Werte ließen sich nicht
-    zurückstellen und verUNDeten sich), und der topfSelect-Handler gibt beide immer mit."""
+    """Sören 26.12.2026: WEG-Filter ist ein Mehrfachfeld (erhöht Topf / mindert Topf / kein WEG-Bezug);
+    filterUrl nimmt die Auswahl aus dem Set, alte Links mit topf=1/weg_topf=1 werden abgebildet."""
     app = lies("app.js")
     assert 'if (wegTopf) n.set("weg_topf", "1"); if (topf) n.set("topf", "1");' not in app
-    assert 'const wt = "weg_topf" in p ? p.weg_topf : (wegTopf ? "1" : ""), tp = "topf" in p ? p.topf : (topf ? "1" : "");' in app
-    assert 'if (wt) n.set("weg_topf", "1"); if (tp) n.set("topf", "1");' in app
-    # Fix 4 (Sören 25.12.): WEG-Topf ist jetzt ein einfachFeld mit demselben Handler (beide Parameter immer mitgeben)
-    assert 'topf ? "menge" : wegTopf ? "minderung" : "", (v) => go({ richtung, weg_topf: v === "minderung" ? "1" : "", topf: v === "menge" ? "1" : "" }));' in app
+    assert 'const w = "weg" in p ? p.weg : (wegSet.size ? [...wegSet].join(",") : "");' in app
+    assert 'if (w) n.set("weg", w);' in app
+    assert '[["erhoeht", "erhöht Topf"], ["mindert", "mindert Topf"], ["ohne", "kein WEG-Bezug"]]' in app
+    assert 'const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);' in app
+    # alte Links: topf=1 → erhöht + mindert; weg_topf=1 → mindert
+    assert 'if (altTopf && !altMindert) { wegSet.add("erhoeht"); wegSet.add("mindert"); }' in app
+    assert 'if (altMindert) wegSet.add("mindert");' in app
+    # disjunkte Einordnung: Häkchen = mindert, Erhaltungsrücklage/Vorschuss WEG = erhöht, sonst ohne Bezug
+    assert 'const wegArt = (x) => x.weg_topf ? "mindert" : topfZufluss(x) ? "erhoeht" : "ohne";' in app
 
 
 def test_runde3_lademonat_fehler_leert_positionsbox():
