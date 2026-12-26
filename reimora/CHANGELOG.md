@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.3 — Datumsfilter vorbelegt mit dem Jahresbereich
+
+- **Buchungsfilter von/bis:** ohne gesetzten Datumsfilter zeigen die Felder jetzt 1.1.–31.12. des
+  gefilterten Jahres (bei mehreren Jahren den ganzen Bereich, bei „alle Jahre“ leer); Sören
+  26.12.2026. Die Vorbelegung ist nur Anzeige — die Liste lädt weiterhin nach Jahr-Filter, erst
+  eine geänderte Datumseingabe setzt den Zeitraumfilter (von/bis) und stellt das Jahr auf „alle“.
+- **Theme-Umschalter im Menü (Darstellung):** Sonne/Mond im Pill waren gestaucht (Kreise 18×22 px
+  statt rund). Ursache: `.themeSwitch>span { gap:14px }` (höhere Spezifität) überschrieb
+  `gap:2px` der Pill, und die Kreise (`flex-shrink:1`) schrumpften; jetzt `:not(.themePill)`
+  und feste Größen `flex:0 0 58px/22px/15px` — im Browser gemessen 22×22 rund, SVG 15×15
+  (Sören 26.12., dritter Hinweis).
+- Shell-Cache v37 → v38.
+
 ## 0.14.2 — Zahlungsstatus nur bezahlt oder unbezahlt
 
 - **`n/a` entfällt:** `zahlung.bezahlt` kennt nur noch `ja` (Beglichen) und `nein` (Unbezahlt) —

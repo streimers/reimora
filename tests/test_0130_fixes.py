@@ -36,9 +36,9 @@ def test_fix1_alle_jahre_ohne_jahr_parameter():
 def test_fix2_zeitraumfilter_wirklich_in_der_url_und_anfrage():
     app = lies("app.js")
     # filterUrl nimmt von/bis aus den Parametern — sonst überschreibt die Closure jede Änderung
-    assert 'const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;' in app
-    # von/bis gehen an die API (die seit 0.13.0 filtert), nicht nur in die URL
-    assert 'if (fVon) zq.set("von", fVon);' in app and 'if (fBis) zq.set("bis", fBis);' in app
+    assert 'const v = "von" in p ? p.von : fVonRoh, b = "bis" in p ? p.bis : fBisRoh;' in app
+    # von/bis gehen an die API (die seit 0.13.0 filtert), nicht nur in die URL — 0.14.3: nur echte Parameter, nicht die Jahres-Vorbelegung
+    assert 'if (fVonRoh) zq.set("von", fVonRoh);' in app and 'if (fBisRoh) zq.set("bis", fBisRoh);' in app
     # Leeren des Datums landet als leerer Wert in p; filterUrl entfernt leere Parameter aus der URL
     assert 'go({ von: e.target.value, bis: fBis, jahr: "alle" })' in app and 'go({ von: fVon, bis: e.target.value, jahr: "alle" })' in app   # 0.13.1 (Q-12)
     assert 'for (const [k, val] of [...n]) if (!val) n.delete(k);' in app   # kein `von=`, `bis=`, `weg_topf=` mehr

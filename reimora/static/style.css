@@ -178,11 +178,12 @@ input.breit,textarea { width:100%; }
 .admin-gruppe h3 { margin:12px 0 8px; font-size:16px; }
 .admin-gruppe .liste { margin-bottom:10px; }
 .themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
-.themeSwitch>span { display:flex; align-items:center; gap:14px; }
+.themeSwitch>span:not(.themePill) { display:flex; align-items:center; gap:14px; }   /* 0.14.3: Pill nicht mit 14px-Gap (überschrieb gap:2px und stauchte die Icons) */
 .themeSwitch>span>svg { width:24px; height:24px; flex:0 0 24px; opacity:.9; }
-.themePill { width:58px; height:30px; border-radius:99px; background:var(--sidebar-2); border:1px solid var(--sidebar-line); display:flex; align-items:center; padding:3px; gap:2px; }
-.themePill i { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:var(--sidebar-muted); font-style:normal; }
-.themePill i svg { width:15px; height:15px; }
+/* 0.14.3 (Sören 26.12., dritter Hinweis): Pill und Kreise nicht schrumpfen lassen — feste Größe + flex:none */
+.themePill { width:58px; height:30px; flex:0 0 58px; border-radius:99px; background:var(--sidebar-2); border:1px solid var(--sidebar-line); display:flex; align-items:center; padding:3px; gap:2px; }
+.themePill i { width:22px; height:22px; flex:0 0 22px; border-radius:50%; display:grid; place-items:center; color:var(--sidebar-muted); font-style:normal; }
+.themePill i svg { width:15px; height:15px; flex:0 0 15px; }
 html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .themePill i:last-child { background:var(--accent); color:#241709; }
 .user { display:flex; align-items:center; gap:10px; padding:14px 14px 2px; }
 .avatar { width:36px; height:36px; border-radius:50%; background:var(--accent); color:#241709; display:grid; place-items:center; font-weight:800; font-size:13px; flex:0 0 36px; }

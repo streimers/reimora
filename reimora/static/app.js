@@ -535,15 +535,22 @@ async function viewBuchungen(oeffnen = false) {
     await ladeWertelisten();
     const KAT = kategorienTexte();
     const u = await api("/uebersicht"); state.jahre = u.jahre;
-    // 0.13.1 (Q-12/L-88): von/bis starten leer; sobald einer gesetzt ist, gilt der Zeitraum und der
+    // 0.13.1 (Q-12/L-88): sobald ein Datumsparameter gesetzt ist, gilt der Zeitraum und der
     // Jahr-Filter wird ignoriert (Jahr = „alle“, das Dropdown zeigt „alle“)
-    const fVon = q.get("von") || "", fBis = q.get("bis") || "";
-    const zeitraum = !!(fVon || fBis);
+    // 0.14.3 (Sören 26.12.): ohne Datumsparameter sind von/bis mit 1.1.–31.12. des gewählten
+    // Jahres vorbelegt — nur Anzeige, Filter bleibt der Jahr-Filter, bis ein Datum geändert wird
+    const fVonRoh = q.get("von") || "", fBisRoh = q.get("bis") || "";
+    const zeitraum = !!(fVonRoh || fBisRoh);
     // Sören 26.12.2026: alle sechs Filter sind Mehrfachauswahl wie Kategorie/Steuerart/Status (leer = alle).
     // Jahr: jahr=2026,2027 — ohne Parameter gilt das Standardjahr, jahr=alle zeigt alle Jahre.
     const jahrRoh = q.get("jahr");
     const jahrTeile = (jahrRoh || "").split(",").map((s) => s.trim()).filter((v) => /^\d{4}$/.test(v));
     const jahrSet = new Set(zeitraum ? [] : (jahrRoh === null ? [String(state.jahr || u.jahr)] : jahrTeile));
+    // 0.14.3 (Sören 26.12.): Vorbelegung der Datumsfelder = 1.1. bis 31.12. des gefilterten Jahres
+    // (bei mehreren Jahren der ganze Bereich); „alle Jahre“ bleibt leer
+    const jahreSort = [...jahrSet].sort();
+    const fVon = fVonRoh || (jahreSort.length ? `${jahreSort[0]}-01-01` : "");
+    const fBis = fBisRoh || (jahreSort.length ? `${jahreSort[jahreSort.length - 1]}-12-31` : "");
     const katSet = new Set(filterWerte(q.get("kategorie"), KAT));
     const stSet = new Set(filterWerte(q.get("steuerart"), STEUER.slice(1)));
     // 0.13.1 (L-31): kanonisch bleiben status=offen|bezahlt|zu_bestaetigen|storno; die
@@ -576,7 +583,7 @@ async function viewBuchungen(oeffnen = false) {
       if (w) n.set("weg", w);
       const jp = "jahr" in p ? p.jahr : (jahrSet.size ? [...jahrSet].join(",") : "alle");
       if (jp) n.set("jahr", jp);
-      const v = "von" in p ? p.von : fVon, b = "bis" in p ? p.bis : fBis;
+      const v = "von" in p ? p.von : fVonRoh, b = "bis" in p ? p.bis : fBisRoh;
       if (v) n.set("von", v); if (b) n.set("bis", b);
       for (const [k, val] of [...n]) if (!val) n.delete(k);      // leere Parameter (von=, bis= …) raus
       return n; };
@@ -585,8 +592,8 @@ async function viewBuchungen(oeffnen = false) {
     // 0.13.1 (L-30): die Kacheln rechnen aus der gefilterten Liste — keine Jahresauswertung nötig
     const zq = new URLSearchParams();
     if (jahrSet.size === 1) zq.set("jahr", [...jahrSet][0]);   // mehrere Jahre: ohne jahr laden, oben filtern
-    if (fVon) zq.set("von", fVon);                      // 0.13.0-Fix 2: Zeitraum an die API
-    if (fBis) zq.set("bis", fBis);
+    if (fVonRoh) zq.set("von", fVonRoh);                // 0.13.0-Fix 2: Zeitraum an die API (nur echte Parameter, nicht die Vorbelegung)
+    if (fBisRoh) zq.set("bis", fBisRoh);
     zq.set("limit", "2000");                            // 0.13.1 (L-30): alles auf einer Seite, Kacheln aus der Liste
     const z = await api("/zahlungen?" + zq);
     const datum = (x) => x.datum_zahlung || x.datum_rechnung || "";
