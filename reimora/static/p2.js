@@ -79,6 +79,7 @@ function ticketForm(o, kontakte, vorKontakt) {
   const kon = h("select", { name: "kontakt_id" }, opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), vorKontakt || "", "– ohne Kontakt –"));
   const titel = h("input", { required: true, placeholder: "z. B. Heizung im Bad kalt" });
   const kat = h("select", {}, opts(o.kategorien, "", "– Kategorie –"));
+  const status = h("select", { name: "status" }, opts(o.status, "neu"));      // 0.14.4 (Sören 26.12.): Status beim Anlegen, vorbelegt „neu“
   const richtung = h("select", {}, opts([["", "– keine –"], ["ein", "ein"], ["aus", "aus"]], ""));   // 0.13.1 (Q-9/L-47)
   const frist = h("input", { type: "date" });
   const tags = h("input", { placeholder: "kommagetrennt, z. B. heizung, akut", list: "taglist" });
@@ -91,16 +92,16 @@ function ticketForm(o, kontakte, vorKontakt) {
   return h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
     const fd = new FormData();
-    fd.append("titel", titel.value); fd.append("kategorie", kat.value); fd.append("richtung", richtung.value); fd.append("frist", frist.value); fd.append("tags", tags.value); fd.append("beschreibung", besch.value);
+    fd.append("titel", titel.value); fd.append("kategorie", kat.value); fd.append("status", status.value); fd.append("richtung", richtung.value); fd.append("frist", frist.value); fd.append("tags", tags.value); fd.append("beschreibung", besch.value);
     if (kon.value) fd.append("kontakt_id", kon.value);
     for (const f of [...kamera.files, ...dateien.files]) fd.append("datei", f);
     knopf.disabled = true;
     try { const v = await api("/vorgaenge", { method: "POST", body: fd }); location.hash = "#/ticket/" + v.id; }
     catch (err) { meldung(msg, err.message); } finally { knopf.disabled = false; }
-  } }, fld("Kontakt (Ansprechpartner)", kon, "voll kontakt"), fld("Titel", titel, "voll"), fld("Kategorie", kat),
+  } }, fld("Kontakt (Ansprechpartner)", kon, "voll kontakt"), fld("Titel", titel, "voll"), fld("Kategorie", kat), fld("Status", status),
     fld("Richtung", richtung), fld("Frist (manuell)", frist),     // 0.13.1 (Q-9): Richtung ein|aus|– keine –
     fld("Tags", tags, "voll"), dl, fld("Beschreibung", besch, "voll"),
-    dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos wählen", dateien),
+    dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos hinzufügen", dateien, "voll"),
     h("div", { class: "voll" }, knopf), msg);
 }
 
@@ -183,6 +184,12 @@ function eintragBearbeiten(e, o, neuladen) {
   const grund = h("input", { placeholder: "optional: Begründung" });      // 0.13.1 (Q-4)
   const dateien = h("input", { type: "file", multiple: true, accept: "image/*,.pdf,.xlsx" });    // 0.13.1 (L-53)
   const kamera = h("input", { type: "file", accept: "image/*", capture: "environment" });
+  // 0.14.4 (Sören 26.12.): Anhänge des Eintrags auch hier anzeigen und löschen (wie alles andere am Eintrag);
+  // Liste wird nach dem Löschen lokal neu aufgebaut, damit offene Eingaben im Formular stehen bleiben.
+  const anhangListe = h("div", { class: "anhaenge" });
+  const zeigeAnhaenge = () => anhangListe.replaceChildren(...(e.anhaenge || []).map((a) =>
+    anhangEl(a, () => { e.anhaenge = (e.anhaenge || []).filter((x) => x.id !== a.id); zeigeAnhaenge(); })));
+  zeigeAnhaenge();
   const form = h("form", { class: "grid", onsubmit: async (ev) => {
     ev.preventDefault();
     try {
@@ -193,6 +200,7 @@ function eintragBearbeiten(e, o, neuladen) {
     fld("Text", text, "voll"),
     dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }),
     dateiFeld("Dateien/Fotos hinzufügen", dateien, "voll"),
+    anhangListe,
     fld("Begründung", grund, "voll"),
     h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
       abbrechenPlatz(() => form, neuladen)), msg);
@@ -234,7 +242,7 @@ async function viewTicket(id) {
         viewTicket(id);
       } catch (err) { meldung(emsg, err.message); }
     } }, fld("Art", art), fld("Richtung", richt), fld("Datum", datum), fld("Text", text, "voll"),
-      dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos wählen", dateien),
+      dateiFeld("Foto aufnehmen (Kamera, nur Handy)", kamera, "nur-touch", { knopf: "Foto aufnehmen", leer: "kein Foto aufgenommen" }), dateiFeld("Dateien/Fotos hinzufügen", dateien, "voll"),
       erledigtHinweis,
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Eintrag speichern")), emsg);
     const imEintrag = new Set(v.eintraege.flatMap((e) => e.anhaenge.map((a) => a.id)));
@@ -255,13 +263,12 @@ async function viewTicket(id) {
     const bhoch = h("input", { type: "file", multiple: true, accept: "image/*,.pdf,.xlsx" });
     const bgrund = h("input", { placeholder: "optional: Begründung" });
     const anhangListe = h("div", { class: "anhaenge" });
+    // 0.14.4 (Sören 26.12.): hier nur die ticket-eigenen (losen) Anhänge — Eintrags-Anhänge werden am Eintrag
+    // unter „ändern“ gelöscht; Löschen über anhangEl (gleicher Dialog, Begründung Pflicht).
     const zeigeAnhaenge = () => {
-      anhangListe.replaceChildren(...[...v.eintraege.flatMap((e) => e.anhaenge), ...lose].map((a) =>
-        h("div", { class: "anhang" }, anhangEl(a), h("button", { type: "button", class: "sek", onclick: async () => {
-          const b = await bestaetigen(`„${a.dateiname}“ löschen?`, { text: "Datei, Zeile und Verlauf werden endgültig entfernt.", ok: "Löschen", gefahr: true });
-          if (!b) return;
-          try { await api("/anhaenge/" + a.id, { method: "DELETE", json: { grund: b.grund || "Anhang im Bearbeiten entfernt" } }); viewTicket(id); } catch (e) { meldung(msg, e.message); }
-        } }, icon("trash"), "löschen"))));
+      anhangListe.replaceChildren(...lose.map((a) => anhangEl(a, () => {
+        const i = lose.findIndex((x) => x.id === a.id); if (i >= 0) lose.splice(i, 1); zeigeAnhaenge();
+      })));
     };
     zeigeAnhaenge();
     const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
@@ -274,7 +281,7 @@ async function viewTicket(id) {
       } catch (err) { meldung(msg, err.message); }
     } }, fld("Titel", bt, "voll"), fld("Kategorie", bk), fld("Status (nur von Hand)", bs), fld("Kontakt", bkon),
       fld("Frist", bf), fld("Richtung", bricht), fld("Tags", btags, "voll"), fld("Beschreibung", bbesch, "voll"),
-      dateiFeld("Anhang hinzufügen", bhoch, "voll", { knopf: "Datei wählen", leer: "keine neue Datei gewählt" }),
+      dateiFeld("Dateien/Fotos hinzufügen", bhoch, "voll"),
       anhangListe, fld("Begründung", bgrund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
         abbrechenPlatz(() => bearbForm, () => viewTicket(id))), msg);     // L-54: Abbrechen verwirft die Eingaben

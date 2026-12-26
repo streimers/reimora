@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.4 — Status beim Ticket-Anlegen, Anhänge im Eintrag ändern
+
+- **Neues Ticket:** Status ist im Formular wählbar und mit „neu“ vorbelegt (Sören 26.12.2026);
+  die Auswahl geht beim Anlegen mit (`status` im multipart-Formular, Backend konnte das schon).
+- **Eintrag ändern:** die vorhandenen Anhänge des Eintrags stehen im Formular mit „Endgültig
+  löschen“ (gleicher Dialog wie im Ticket, Begründung Pflicht); die Liste wird nach dem Löschen
+  lokal neu aufgebaut, offene Eingaben im Formular bleiben stehen.
+- **Ticket bearbeiten:** zeigt nur noch die ticket-eigenen (losen) Anhänge — Eintrags-Anhänge
+  werden am Eintrag gelöscht. Löschen läuft über `anhangEl` (Pflicht-Begründung, einheitlicher
+  Dialog).
+- **Dateifelder:** überall einheitlich „Dateien/Fotos hinzufügen“ (vorher „Dateien/Fotos wählen“
+  bzw. „Anhang hinzufügen“).
+- Shell-Cache v38 → v39.
+
 ## 0.14.3 — Datumsfilter vorbelegt mit dem Jahresbereich
 
 - **Buchungsfilter von/bis:** ohne gesetzten Datumsfilter zeigen die Felder jetzt 1.1.–31.12. des
