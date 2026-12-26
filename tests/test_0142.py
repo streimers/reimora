@@ -65,11 +65,13 @@ def test_migration_018_na_wird_nein_summen_bleiben(tmp_path):
     assert db.migrate(c) == 18 and c.execute("PRAGMA user_version").fetchone()[0] == 18
     assert db.migrate(c) == 18                                                     # idempotent
     assert c.execute("SELECT COUNT(*) FROM zahlung WHERE bezahlt='n/a'").fetchone()[0] == 0
-    assert [r["bezahlt"] for r in c.execute("SELECT bezahlt FROM zahlung ORDER BY id")] == ["nein", "nein"]
+    # 0.14.2 (Luna-Befund): „Erhaltungsrücklage verbraucht“ ist bezahlt (ja), alles andere unbezahlt
+    assert [r["bezahlt"] for r in c.execute("SELECT bezahlt FROM zahlung ORDER BY id")] == ["ja", "nein"]
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0]
     assert "CHECK (bezahlt IN ('ja','nein'))" in ddl and "AUTOINCREMENT" in ddl   # Neubau: neuer CHECK, IDs bleiben
     nach26, nach27 = auswertung.jahreswerte(c, 2026), auswertung.jahreswerte(c, 2027)
-    assert vor26["sofort_cent"] == nach26["sofort_cent"] == 0     # Sofort zählt nur Beglichen — vor wie nach nicht
+    assert vor26["sofort_cent"] == 0                              # mit den neuen Regeln war die n/a-Zeile draußen
+    assert nach26["sofort_cent"] == nach26["bezahlt_cent"] == 4000   # jetzt beglichen: Sofort-Abzug zählt
     assert vor26["kredit_rest_cent"] == nach26["kredit_rest_cent"]
     assert vor27["kredit_rest_cent"] == nach27["kredit_rest_cent"]   # Rückfluss mindert den Kredit egal ob bezahlt
     assert vor27["einnahmen_alle_cent"] == nach27["einnahmen_alle_cent"] == 533400
