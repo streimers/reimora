@@ -50,15 +50,33 @@ def test_weg_topf_breit_und_datum_rechts():
     # 0.13.1 (Q-12): von/bis mit sichtbarer Beschriftung als Label-Felder
     assert 'fld("von", h("input", { type: "date", class: "filter-datum", value: fVon' in app
     assert 'fld("bis", h("input", { type: "date", class: "filter-datum", value: fBis' in app
-    # zwei Flex-Zeilen statt eines umbrechenden Rasters: Zeile 1 fünf Filter, Zeile 2 WEG-Topf + von/bis
-    assert 'h("div", { class: "filter-zeile" }, jahrFeld, richtungFeld,' in app
-    assert 'h("div", { class: "filter-zeile" }, topfFeld, vonFeld, bisFeld)' in app
+    # 0.14.8 (A-203 g, Sören 26.12.2026): Zeile 1 = Jahr (120 px) + von/bis rechts daneben,
+    # Zeile 2 = fünf Dropdowns (Richtung, Kategorien, Steuerarten, Status, WEG-Relevanz)
+    assert 'h("div", { class: "filter-zeile" }, jahrFeld, vonFeld, bisFeld)' in app
+    assert 'h("div", { class: "filter-zeile" }, richtungFeld, katFeld, steuerFeld, statusFeld, topfFeld)' in app
+    assert 'katFeld.classList.add("filter-kat");' in app
+    assert 'steuerFeld.classList.add("filter-steuer");' in app
+    assert 'statusFeld.classList.add("filter-status");' in app
     css = lies("style.css")
-    assert ".filter-zeile > .filter-topf { flex:0 1 220px; max-width:220px; }" in css      # Sören 26.12.: nicht so breit
+    assert ".filter-zeile > .filter-topf { flex:0 1 220px; max-width:220px; }" not in css     # Sonderbreite weg
     assert ".filter-zeile > label.filter-von { margin-left: auto; }" in css                 # Datum rechts außen
     assert "flex-direction: row; align-items: center; gap: 5px" in css                        # von/bis einzeilig (44 px)
     assert ".filter-zeile > .filter-datum { flex:0 0 138px; width:138px; font-size:15px; }" in css
-    assert ".filter-zeile > .filter-jahr { flex:0 0 120px; }" in css                       # „alle Jahre“ passt hinein
-    # schmal: zweispaltig umgebrochen, WEG-Topf volle Breite
+    assert ".filter-zeile > .filter-jahr { flex:0 0 120px; }" in css                       # „alle Jahre“ bleibt 120 px
+    # schmal: vier Paare — Jahr|Richtung · Kategorien|Steuerarten · Status|WEG-Relevanz · von|bis
     assert "@media(max-width:1180px)" in css
-    assert ".filter-zeile > .filter-topf { flex:1 1 100%; }" in css
+    assert ".booking-filters { flex-direction:row; flex-wrap:wrap; }" in css
+    assert ".filter-zeile { display:contents; }" in css
+    assert ".filter-zeile > .filter-jahr { order:1; }" in css
+    assert ".filter-zeile > .filter-richtung { order:2; }" in css
+    assert ".filter-zeile > .filter-kat { order:3; }" in css
+    assert ".filter-zeile > .filter-steuer { order:4; }" in css
+    assert ".filter-zeile > .filter-status { order:5; }" in css
+    assert ".filter-zeile > .filter-topf { order:6; }" in css
+    assert ".filter-zeile > label.filter-von { order:7; }" in css
+    assert ".filter-zeile > label.filter-bis { order:8; }" in css
+    assert ".filter-zeile > .filter-topf { flex:1 1 100%; }" not in css
+    # Jahr-Regler auf Auswertungen gleich breit
+    assert ".year-picker select { width:120px; }" in css
+    # 0.14.8 (A-203 h): 13-px-Sonderregel mobil entfällt
+    assert ".booking-filters select,.booking-filters .mselect,.booking-filters .filter-datum { font-size:13px; }" not in css

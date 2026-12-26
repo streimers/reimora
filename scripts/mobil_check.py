@@ -60,6 +60,7 @@ MOBIL_EVAL = r"""
   const scrollX = [...document.querySelectorAll("body *")].filter((el) => {
     const cs = getComputedStyle(el);
     if (!((cs.overflowX === "auto" || cs.overflowX === "scroll") && sichtbar(el))) return false;
+    if (el.matches && el.matches("table.afa-tabelle")) return false;   // A-203 b: gewollter Scroll-Container (5 Spalten, tabindex=0), keine Warnung
     return el.scrollWidth > el.clientWidth + 1;
   }).slice(0, 3).map((el) => el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : ""));
   const labels = [...document.querySelectorAll(".number-label")].filter(sichtbar).map((el) => {

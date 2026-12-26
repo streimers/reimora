@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.8 — Kleinkram mobil (A-203 a–h)
+
+- **Touch-Höhe `summary`:** `details>summary { … min-height:40px }` — „Historie (N)“-Zeilen
+  (26 px) und „Erster Zählerstand (optional)“ (38 px) sind jetzt ≥ 40 px hoch.
+- **Kachel „Bestätigen“:** bei 0 nur die große „0“, der Kleintext entfällt (Dashboard und
+  Buchungen).
+- **AfA-Tabelle:** `tabindex="0"` + `aria-label` (Tastaturzugang zum Scrollbereich); der
+  QuickCheck meldet `table.afa-tabelle` nicht mehr als Scroll-Container-Warnung.
+- **Kontrast hell:** `--mut:#687672` → `#64716d` (4,80:1 auf `--paper`; axe `color-contrast`).
+- **FAB in `<nav aria-label="Schnellaktion">`** (Landmark; Desktop blendet `.fab-nav` mit aus) —
+  axe `region` sauber.
+- **Buchungsfilter:** Desktop Zeile 1 = Jahr (fest 120 px) + von/bis rechts daneben, Zeile 2 =
+  Richtung · Kategorien · Steuerarten · Status · WEG-Relevanz; mobil vier Paare (Jahr|Richtung ·
+  Kategorien|Steuerarten · Status|WEG-Relevanz · von|bis) über `display:contents` + `order`.
+  Jahr-Regler auf Auswertungen ebenfalls 120 px (`.year-picker select`).
+- **Dropdown-Schrift mobil:** 13-px-Sonderregel im Buchungsfilter entfällt — überall 15 px wie
+  auf Tickets.
+- Tests: `test_0148.py` neu, `test_0130_filter_ui.py` auf die neuen Filterzeilen umgestellt.
+
 ## 0.14.7 — Safari-Farben (color-scheme), PWA-Kopf unter der Statusleiste
 
 - **`color-scheme` deklariert:** `<meta name="color-scheme" content="light dark">` in

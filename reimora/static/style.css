@@ -1,7 +1,7 @@
 :root {
   color-scheme:light;
   --paper:#faf8f3; --card:#fff; --card-2:#fffdf8; --dark:#1d2423; --dark-2:#252f2d;
-  --ink:#1d2423; --mut:#687672; --line:#e7dfd0; --line-2:#efe9db;
+  --ink:#1d2423; --mut:#64716d; --line:#e7dfd0; --line-2:#efe9db;   /* 0.14.8: --mut dunkler (4,80:1 auf --paper, axe color-contrast) */
   --accent:#cf8c33; --accent-dark:#aa7024; --accent-soft:#fcf1da; --accent-ink:#8a5700;
   --paid:#2e7d46; --paid-bg:#e7f2e7; --open:#9a3b1f; --open-bg:#fdeee6;
   --einnahme:#1e6b3a; --ausgabe:#a3261a;
@@ -123,7 +123,7 @@ button.datei-leeren[hidden] { display:none; }
 .card.eing details { padding:6px 0; border-top:1px solid var(--line); }
 .warnbox { background:var(--accent-soft); border:1px solid var(--accent); color:var(--accent-ink); padding:10px 12px; border-radius:10px; margin:8px 0; }
 details>summary { cursor:pointer; padding:8px 0; color:var(--accent-ink); font-weight:600; }
-details>summary { display:flex; align-items:center; gap:8px; list-style:none; }
+details>summary { display:flex; align-items:center; gap:8px; list-style:none; min-height:40px; }   /* 0.14.8 (A-203 a+f): Touch-Höhe ≥ 40 px für Historie (26 px) und „Erster Zählerstand“ (38 px) */
 details>summary::-webkit-details-marker { display:none; }
 details>summary svg { width:18px; height:18px; flex:0 0 18px; }
 details[open]>summary { margin-bottom:8px; }
@@ -195,7 +195,7 @@ html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .theme
 .user small { font-size:12px; color:var(--sidebar-muted); }
 .mHead { display:none; }
 .tabbar { display:none; }
-.fab { display:none; }
+.fab, .fab-nav { display:none; }   /* 0.14.8 (A-203 e): FAB liegt in <nav aria-label="Schnellaktion"> — Desktop kein leeres Landmark */
 .datei-feld { flex-direction:column; align-items:stretch; }
 .datei-liste { display:flex; flex-direction:column; gap:4px; }
 .datei-chip { display:flex; gap:8px; align-items:center; justify-content:space-between; background:var(--card-2); border:1px solid var(--line); border-radius:10px; padding:4px 6px 4px 10px; font-size:13px; color:var(--ink); overflow-wrap:anywhere; }
@@ -228,21 +228,38 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .number-cell>small { display:block; color:var(--mut); font-size:12px; }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--paid); }
 .dot.open { background:var(--open); }
-/* Buchungsfilter (0.13.0-Fix 4, Sören 25.12.): Zeile 1 = Jahr, Richtung, Kategorie, Steuerart, Status;
-   Zeile 2 = WEG-Topf über die ganze linke Breite, die zwei Datumfenster rechts außen */
+/* Buchungsfilter (0.14.8, A-203 g — Sören 26.12.: „Aufbau harmonisch“):
+   Desktop Zeile 1 = Jahr (fest 120 px) + von/bis rechts daneben; Zeile 2 = Richtung, Kategorien,
+   Steuerarten, Status, WEG-Relevanz; mobil vier Paare in dieser Reihenfolge:
+   Jahr|Richtung · Kategorien|Steuerarten · Status|WEG-Relevanz · von|bis */
 .booking-filters { display:flex; flex-direction:column; gap:8px; margin:16px 0 10px; }
 .filter-zeile { display:flex; gap:8px; align-items:center; min-width:0; }
 .filter-zeile > * { min-width:0; }
 .filter-zeile > .mselect-wrap { flex:1 1 0; }
-.filter-zeile > .filter-jahr { flex:0 0 120px; }
-.filter-zeile > .filter-richtung { flex:1.45 1 0; }
-.filter-zeile > .filter-topf { flex:0 1 220px; max-width:220px; }
+.filter-zeile > .filter-jahr { flex:0 0 120px; }                  /* bleibt: gleiche Breite wie der Jahr-Regler auf Auswertungen (.year-picker select) */
+.filter-zeile > .filter-richtung { flex:1.2 1 0; }
+.filter-zeile > .filter-kat { flex:1.2 1 0; }
+.filter-zeile > .filter-steuer { flex:1.25 1 0; }
+.filter-zeile > .filter-status { flex:0.95 1 0; }
+.filter-zeile > .filter-topf { flex:1.4 1 0; }                    /* „alle WEG-Relevanz“ ist der längste Text — Gewichte so, dass Zeile 2 bei 15 px nichts kürzt */
+.booking-filters .mselect { padding:0 6px; gap:4px; }             /* 0.14.8: schmalere Innenabstände, damit die Labels in Zeile 2 nicht abgeschnitten werden */
 .filter-zeile > .filter-datum { flex:0 0 138px; width:138px; font-size:15px; }
 @media(max-width:1180px) {
-  .filter-zeile { flex-wrap:wrap; }
-  .filter-zeile > .mselect-wrap,.filter-zeile > .filter-jahr { flex:1 1 calc(50% - 4px); }
-  .filter-zeile > .filter-topf { flex:1 1 100%; }
+  .booking-filters { flex-direction:row; flex-wrap:wrap; }
+  .filter-zeile { display:contents; }                              /* alle acht Felder werden Flex-Items von .booking-filters */
+  .filter-zeile > .filter-jahr, .filter-zeile > .filter-richtung, .filter-zeile > .filter-topf,
+  .filter-zeile > .filter-kat, .filter-zeile > .filter-steuer, .filter-zeile > .filter-status,
+  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); max-width:none; margin-left:0; }
   .filter-zeile > .filter-datum { flex:1 1 calc(50% - 4px); width:auto; }
+  .filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { flex:1 1 auto; width:auto; min-width:0; }
+  .filter-zeile > .filter-jahr { order:1; }
+  .filter-zeile > .filter-richtung { order:2; }
+  .filter-zeile > .filter-kat { order:3; }
+  .filter-zeile > .filter-steuer { order:4; }
+  .filter-zeile > .filter-status { order:5; }
+  .filter-zeile > .filter-topf { order:6; }
+  .filter-zeile > label.filter-von { order:7; }
+  .filter-zeile > label.filter-bis { order:8; }
 }
 .filter-check { display:flex; align-items:center; gap:7px; color:var(--mut); font-size:13px; white-space:nowrap; }
 .filter-check input { width:18px; height:18px; min-height:18px; accent-color:var(--accent); }
@@ -321,6 +338,7 @@ button.again { background:transparent; color:var(--accent-ink); border:0; border
 .search-form input { width:100%; }
 .search-form button { min-width:112px; }
 .year-picker { display:flex; align-items:center; gap:10px; margin:0 0 12px; }
+.year-picker select { width:120px; }   /* 0.14.8 (A-203 g): Jahr-Regler so breit wie „alle Jahre“ im Buchungsfilter (.filter-jahr, 120 px) */
 .year-values-section { margin:20px 0 22px; }
 .year-values { display:grid; grid-template-columns:minmax(0,1fr) auto; margin:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--card); }
 .year-values dt,.year-values dd { margin:0; padding:11px 16px; border-top:1px solid var(--line-2); }
@@ -333,7 +351,7 @@ button.again { background:transparent; color:var(--accent-ink); border:0; border
 .admin-section .warnbox { margin-top:12px; }
 .admin-section .liste { box-shadow:none; }
 body.dialog-open { overflow:hidden; }
-body.panel-offen .fab { display:none; }
+body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: Wrapper mit ausblenden, kein leeres nav-Landmark */
 @media(max-width:880px) {
   .titleRow { align-items:stretch; flex-direction:column; gap:12px; }
   /* W8: die schwarzen „… erfassen“-Knöpfe entfallen mobil — der FAB macht dasselbe (Desktop unverändert) */
@@ -344,7 +362,7 @@ body.panel-offen .fab { display:none; }
   .number-cell>strong { margin:7px 0 2px; font-size:17px; }
   .number-cell>small { font-size:12px; }
   .booking-filters { gap:7px; margin:12px 0 8px; }
-  .booking-filters select,.booking-filters .mselect,.booking-filters .filter-datum { font-size:13px; }
+  /* 0.14.8 (A-203 h): 13-px-Sonderregel entfällt — Dropdowns mobil 15 px wie auf Tickets */
   .filter-check { min-height:40px; }
   .booking-row-main { grid-template-columns:38px minmax(0,1fr) auto; gap:8px; padding:10px 8px; }
   .booking-row .ic { width:36px; height:36px; border-radius:11px; }
@@ -392,6 +410,7 @@ body.panel-offen .fab { display:none; }
   .tabbar a.active { color:var(--ink); }
   .tabbar a.active svg { color:var(--accent); }
   .tabbar a.active:before { content:""; width:18px; height:3px; border-radius:99px; background:var(--accent); margin-bottom:1px; }
+  .fab-nav { display:block; }   /* 0.14.8: Wrapper mobil sichtbar, Basisregel blendet .fab-nav auf Desktop aus */
   .fab { display:grid; position:fixed; right:18px; bottom:calc(84px + env(safe-area-inset-bottom)); width:60px; height:60px; border-radius:50%; background:var(--accent); color:#241709; place-items:center; box-shadow:0 14px 28px rgba(207,140,51,.35); z-index:30; text-decoration:none; }
   .fab svg { width:26px; height:26px; stroke-width:2.2; }
   .item { min-height:64px; }
@@ -446,8 +465,12 @@ input.frist-feld.frist-gelb { border-color: var(--accent); }
   .afa-tabelle th, .afa-tabelle td { white-space: nowrap; }
 }
 
-/* Fix (Luna 6): mobile von/bis-Regel NACH der Basisregel — sonst gewinnt flex:0 0 138px */
+/* Fix (Luna 6): mobile von/bis-Regel NACH der Basisregel — sonst gewinnt flex:0 0 138px
+   0.14.8 (A-203 g): hier zusätzlich order 7/8 für die vier mobilen Paare (Jahr|Richtung ·
+   Kategorien|Steuerarten · Status|WEG-Relevanz · von|bis). */
 @media (max-width:1180px) {
-  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); margin-left:0; }
+  .filter-zeile > label.filter-von, .filter-zeile > label.filter-bis { flex:1 1 calc(50% - 4px); max-width:none; margin-left:0; }
   .filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { flex:1 1 auto; width:auto; min-width:0; }
+  .filter-zeile > label.filter-von { order:7; }
+  .filter-zeile > label.filter-bis { order:8; }
 }

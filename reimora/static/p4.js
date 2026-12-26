@@ -136,7 +136,7 @@ async function viewObjekt(id) {
         ? h("p", { class: "muted" }, "Küche: AfA beginnt mit der Zahlung.") : null,
       // 0.13.1 (L-66/Q-8): AfA-Reihe als Tabelle mit Spalten Jahr · AfA Wohnung · AfA Küche · Restwert · Hinweis
       // (ersetzt die Liste ohne Kopf und die separate Hinweis-Liste)
-      s.reihe.length ? h("table", { class: "afa-tabelle" },
+      s.reihe.length ? h("table", { class: "afa-tabelle", tabindex: "0", "aria-label": "AfA-Tabelle, seitlich scrollbar" },
         h("thead", {}, h("tr", {}, h("th", {}, "Jahr"), h("th", {}, "AfA Wohnung"), h("th", {}, "AfA Küche"), h("th", {}, "Restwert"), h("th", {}, "Hinweis"))),
         h("tbody", {}, s.reihe.map((r) => h("tr", {},
           h("td", {}, String(r.jahr)), h("td", {}, euro(r.afa_wohnung_cent)), h("td", {}, euro(r.afa_kueche_cent)),

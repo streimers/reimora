@@ -284,7 +284,9 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, 
   const fabEl = fabZiel ? h("a", { class: "fab", href: fabZiel[0], "aria-label": fabZiel[1] }, icon("plus")) : null;
   $app.querySelectorAll("[inert]").forEach((el) => el.removeAttribute("inert"));
   document.body.classList.remove("menu-offen", "dialog-open", "panel-offen");
-  $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar, fabEl);
+  // 0.14.8 (A-203 e): FAB in ein Landmark (axe region) — auf Desktop blendet CSS .fab-nav aus wie .fab
+  $app.replaceChildren(h("div", { class: "app-shell" }, sidebar, main), tabbar,
+    fabEl ? h("nav", { class: "fab-nav", "aria-label": "Schnellaktion" }, fabEl) : null);
   aktualisiereThemeKnopf();
   window.scrollTo(0, 0);
   if (typeof betriebBanner === "function") betriebBanner();
@@ -426,7 +428,7 @@ async function viewDashboard() {
       zahlenReihe(
         zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt&jahr=alle"),
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
-        zahlenZelle("Bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),
+        zahlenZelle("Bestätigen", String(monate.length), monate.length ? zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge") : "", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.8 (A-203 d): bei 0 kein zweites „0“
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
@@ -639,13 +641,18 @@ async function viewBuchungen(oeffnen = false) {
     // 0.13.1 (Q-12): von/bis rechts mit sichtbarer Beschriftung „von“/„bis“
     const vonFeld = fld("von", h("input", { type: "date", class: "filter-datum", value: fVon, onchange: (e) => go({ von: e.target.value, bis: fBis, jahr: "alle" }) }), "filter-von");
     const bisFeld = fld("bis", h("input", { type: "date", class: "filter-datum", value: fBis, onchange: (e) => go({ von: fVon, bis: e.target.value, jahr: "alle" }) }), "filter-bis");
-    // Zeile 1: Jahr, Richtung, Kategorie, Steuerart, Status — Zeile 2: WEG-Topf breit, von/bis rechts
+    const katFeld = mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go);
+    katFeld.classList.add("filter-kat");
+    const steuerFeld = mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go);
+    steuerFeld.classList.add("filter-steuer");
+    const statusFeld = mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go);
+    statusFeld.classList.add("filter-status");
+    // 0.14.8 (A-203 g, Sören 26.12.: „Aufbau harmonisch“): Zeile 1 = Jahr (fest 120 px) + von/bis rechts
+    // daneben; Zeile 2 = Richtung, Kategorien, Steuerarten, Status, WEG-Relevanz. Mobil ordnet CSS die
+    // vier Paare: Jahr|Richtung · Kategorien|Steuerarten · Status|WEG-Relevanz · von|bis
     const filterControls = h("div", { class: "booking-filters" },
-      h("div", { class: "filter-zeile" }, jahrFeld, richtungFeld,
-        mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go),
-        mehrfachFeld("alle Steuerarten", STEUER.slice(1).map((s) => [s, s]), stSet, go),
-        mehrfachFeld("alle Status", STATUS_OPTIONEN, statusSet, go)),
-      h("div", { class: "filter-zeile" }, topfFeld, vonFeld, bisFeld));
+      h("div", { class: "filter-zeile" }, jahrFeld, vonFeld, bisFeld),
+      h("div", { class: "filter-zeile" }, richtungFeld, katFeld, steuerFeld, statusFeld, topfFeld));
     // 0.13.1 (L-30): Kacheln folgen Jahr/Kategorie/Steuerart/Richtung/WEG-Topf/von-bis — der Status
     // ist die Kachelachse, nicht der Filter; Storno-Paare zählen über die Einzelsicht nicht mit
     const keinStorno = (x) => !x.storno_von_id && !x.storniert_durch_id;
@@ -656,7 +663,7 @@ async function viewBuchungen(oeffnen = false) {
     const zahlen = zahlenReihe(
       zahlenZelle("Beglichen", euro(sum(kBezahlt)), zaehlText(kBezahlt.length, "Buchung", "Buchungen") + " beglichen", "bezahlt", false, kachelLink("bezahlt")),
       zahlenZelle("Unbezahlt", euro(sum(kOffen)), zaehlText(kOffen.length, "offener Posten", "offene Posten"), "open", sum(kOffen) > 0, kachelLink("offen")),
-      zahlenZelle("Bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, kachelLink("zu_bestaetigen")));
+      zahlenZelle("Bestätigen", String(monate.length), monate.length ? zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge") : "", "warn", monate.length > 0, kachelLink("zu_bestaetigen")));   // 0.14.8 (A-203 d)
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams());
