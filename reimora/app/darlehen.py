@@ -23,8 +23,8 @@ def _holen(conn, did):
 def _periode_pruefen(p, feld):
     """JJJJ-MM mit gültigem Monat (01–12) — `2025-13` würde sonst erst in der Monatslogik
     unkontrolliert scheitern (Luna-Review Runde 1, Befund 4)."""
-    p = str(p or "")[:7]
-    if not re.fullmatch(r"\d{4}-\d{2}", p) or not 1 <= int(p[5:7]) <= 12:
+    p = str(p or "")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", p):
         raise Fehler(f"{feld}: JJJJ-MM erwartet")
     return p
 

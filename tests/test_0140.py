@@ -413,6 +413,17 @@ def test_0140_r2_ungueltiger_monat(c):
     assert c.get(f"/api/darlehen/{did}/soll/2026-12").status_code == 200
 
 
+def test_0140_r2_monat_mit_anhang_abgelehnt(c):
+    """Kein stilles Kürzen auf 7 Zeichen: angehängter Text ist ungültig (Luna-Review Runde 2)."""
+    x = _zwei_kredite(c)
+    did = x["d1"]["id"]
+    r = c.post("/api/darlehen", json={"objekt_id": x["objekt"]["id"], "bezeichnung": "X", "rate": "100,00",
+                                      "erste_rate": "2025-01xyz"})
+    assert r.status_code == 422
+    assert _bestaetigen(c, did, periode="2026-12xyz").status_code == 422
+    assert c.get(f"/api/darlehen/{did}/soll/2026-12xyz").status_code == 422
+
+
 def test_0140_r2_bankkontakt_umbenennen_reindexiert_darlehen(c, conn):
     """reindex_umfeld_kontakt indexiert Darlehen mit diesem Bankkontakt mit (Luna-Review Runde 1, Teil 2)."""
     x = _zwei_kredite(c)
