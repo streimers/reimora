@@ -1,4 +1,5 @@
 :root {
+  color-scheme:light;
   --paper:#faf8f3; --card:#fff; --card-2:#fffdf8; --dark:#1d2423; --dark-2:#252f2d;
   --ink:#1d2423; --mut:#687672; --line:#e7dfd0; --line-2:#efe9db;
   --accent:#cf8c33; --accent-dark:#aa7024; --accent-soft:#fcf1da; --accent-ink:#8a5700;
@@ -11,6 +12,7 @@
   --muted:var(--mut); --rot:var(--open); --gruen:var(--paid);
 }
 html[data-theme="dark"] {
+  color-scheme:dark;
   --paper:#141a19; --card:#1b2321; --card-2:#1e2825; --dark:#0f1413; --dark-2:#161e1c;
   --ink:#eef2f0; --mut:#93a29d; --line:#2b3834; --line-2:#24302c;
   --accent:#de9e45; --accent-dark:#de9e45; --accent-soft:#2c2a1f; --accent-ink:#de9e45;
@@ -367,7 +369,8 @@ body.panel-offen .fab { display:none; }
 @media(max-width:880px) {
   .side { display:none; }
   main { width:100%; max-width:none; padding:18px 16px 112px; }
-  .mHead { display:flex; align-items:center; gap:11px; background:var(--dark); color:var(--sidebar-text); margin:-18px -16px 20px; padding:14px 16px; min-height:58px; }
+  /* 0.14.7: im PWA (black-translucent + viewport-fit=cover) liegt die Statusleiste über seite 0 — der Kopf muss sie mit abdecken */
+  .mHead { display:flex; align-items:center; gap:11px; background:var(--dark); color:var(--sidebar-text); margin:-18px -16px 20px; padding:calc(14px + env(safe-area-inset-top)) 16px 14px; min-height:58px; }
   .mHead .logoMark { width:28px; height:30px; flex-basis:28px; }
   .mHead>b { font-size:18px; line-height:1; letter-spacing:-.03em; }
   .mHead>b span { color:var(--accent); }

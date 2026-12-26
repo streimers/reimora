@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.7 — Safari-Farben (color-scheme), PWA-Kopf unter der Statusleiste
+
+- **`color-scheme` deklariert:** `<meta name="color-scheme" content="light dark">` in
+  `index.html`, `color-scheme:light` in `:root` und `color-scheme:dark` in
+  `html[data-theme="dark"]` (`style.css`). Safari (Adaptive Dark Mode) dunkelt die helle
+  Variante im Tab nicht mehr ab, weil die Seite ihr eigenes dunkles Theme nennt.
+- **PWA-Kopf:** `.mHead` hat oben `padding:calc(14px + env(safe-area-inset-top))` — im
+  Standalone-PWA (`black-translucent` + `viewport-fit=cover`) liegt die Statusleiste nicht
+  mehr über Logo und Kopfknöpfen; die Kopfzeile deckt sie mit ab. Im Tab-Browser (Wert 0)
+  unverändert.
+- Tests: `test_0147.py` prüft Meta/CSS-Farben und das Kopf-Padding.
+
 ## 0.14.6 — Kachel „Bestätigen“, Aufklapper gestylt (Desktop + mobil)
 
 - **Kachel-Label „Bestätigen“** statt „Zu bestätigen“ (Dashboard und Buchungs-Jahresansicht) —
