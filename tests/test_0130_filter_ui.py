@@ -23,7 +23,7 @@ def test_einfachfeld_und_klapp_look_fuer_alle_filter_dropdowns():
     # (gleiches Bedienmuster, Leerzustand „alle …“)
     assert 'const jahrFeld = mehrfachFeld("alle Jahre",' in buchungen
     assert 'const richtungFeld = mehrfachFeld("alle Richtungen",' in buchungen
-    assert 'const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);' in buchungen
+    assert 'const topfFeld = mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go, "WEG keine Relevanz");' in buchungen
     # kein natives select mehr in der Filterleiste
     kopf = buchungen.split("const filterControls = h(\"div\", { class: \"booking-filters\" },")[1].split(");")[0]
     assert "h(\"select\"" not in kopf

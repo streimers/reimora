@@ -7,8 +7,10 @@ Was passiert:
   2. Browser (agent-browser/Chromium) läuft alle Seiten in Desktop (1280x900) und Mobil
      (390x844) ab: JS-Fehler, Konsole, HTTP >= 400, horizontaler Überlauf, Doppelte-€/
      undefined/NaN, aria-current, Überschrift, Screenshot je Seite.
-  3. Funktionsflüsse: Login, Buchung erfassen, Ticket erfassen + löschen, Suche, Filter
-     „offen“, Dashboard-Zahl == API, Mobil-Navigation (Tabbar, Daten-Übersicht, FAB).
+  3. Funktionsflüsse: Login, Buchung erfassen, Ticket erfassen + löschen, Suche, Dashboard-Zahl
+     == API, Mobil-Navigation (Tabbar, Daten-Übersicht, FAB).
+  3b. Filter-Matrix (0.13.3): Tickets (leer = alle, je Status/Kategorie/Tag/Kontakt, ODER, Zurücksetzen,
+     API ?kategorie=) und Buchungen (leer, Status, Kombination, Kategorie, alle Jahre, WEG-Relevanz).
   4. Live-Smoke gegen die laufende Add-on-Instanz (nur lesend, ohne Login):
      /api/health-Version == Repo-Version, Statische Dateien + SW-Version vorhanden.
   5. Bericht: out/validierung/<stamp>/bericht.md + bericht.json, Exit-Code 1 bei FAIL.
@@ -558,6 +560,194 @@ def flows(br: Browser, pw: str, out: Path, r: Bericht) -> None:
     br.viewport(*VP_DESKTOP)
 
 
+# ----------------------------------------------------------------- Filter-Matrix
+
+
+def _ticket_stand(br: Browser) -> dict:
+    return br.eval(r"""JSON.stringify((() => {
+      const rows = [...document.querySelectorAll(".ticket-section a.ticket-row")];
+      const hs = [...document.querySelectorAll(".ticket-section .listHead h2")].map((x) => x.innerText.trim());
+      return { n: rows.length, texte: rows.map((x) => x.innerText),
+               kopf: hs[hs.length - 1] || "",
+               status: document.querySelector(".ticket-filters .mselect .mselect-text")?.innerText.trim() || "" };
+    })())""")
+
+
+def _buchung_stand(br: Browser) -> dict:
+    return br.eval(r"""JSON.stringify((() => {
+      const rows = [...document.querySelectorAll("main .booking-row")];
+      return { n: rows.length, texte: rows.map((x) => x.innerText),
+               weg: document.querySelector(".filter-topf .mselect-text")?.innerText.trim() || "",
+               felder: [...document.querySelectorAll(".booking-filters .mselect-text")].map((x) => x.innerText.trim()) };
+    })())""")
+
+
+def filter_matrix(br: Browser, r: Bericht, out: Path) -> None:
+    """0.13.3 (Sören 26.12.): Filter-Matrix — leer = alle, jede Option = erwartete Teilmenge laut API,
+    Mehrfachauswahl = Vereinigung, Zurücksetzen = alle; Ticket-Kategorie auch gegen /api/vorgaenge?kategorie=."""
+    print("\n== Filter-Matrix ==")
+    br.viewport(*VP_DESKTOP)
+    t_bereit = '!!document.querySelector(".ticket-section .liste") && !document.querySelector("[aria-busy=true]")'
+    b_bereit = '!!document.querySelector(".booking-filters") && (!!document.querySelector("main .booking-row") || document.querySelector("main")?.innerText.includes("Keine Buchungen"))'
+
+    alle = br.eval('(async () => JSON.stringify(await (await fetch("/api/vorgaenge")).json()))()')
+    opt = br.eval('(async () => JSON.stringify(await (await fetch("/api/vorgaenge/optionen")).json()))()')
+    if not isinstance(alle, list) or not isinstance(opt, dict):
+        r.warn("Filter Tickets", f"API /vorgaenge nicht lesbar: {str(alle)[:120]}")
+    else:
+        br.open(URL + "/#/tickets")
+        br.wait_bis(t_bereit); time.sleep(0.4)
+        st = _ticket_stand(br)
+        r.check(isinstance(st, dict) and st.get("n") == len(alle), "Filter Tickets: leer = alle (== API)",
+                f"{st.get('n') if isinstance(st, dict) else '?'} / {len(alle)}")
+        if isinstance(st, dict):
+            r.check(st.get("kopf") == "Alle Tickets", "Filter Tickets: Kopf „Alle Tickets“", str(st.get("kopf")))
+            r.check(st.get("status") == "alle Status", "Filter Tickets: Feld „alle Status“", str(st.get("status")))
+        zu = [x for x in alle if x.get("status") in ("erledigt", "geschlossen")]
+        if zu and isinstance(st, dict):
+            nummern = [z.get("nummer") or "" for z in zu]
+            r.check(any(n and n in t for n in nummern for t in st.get("texte", [])),
+                    "Filter Tickets: erledigt/geschlossen ohne Filter sichtbar", ", ".join(nummern[:3]))
+
+        for s in opt.get("status", []):
+            soll = sum(1 for x in alle if x.get("status") == s)
+            br.open(URL + "/#/tickets?status=" + urllib.parse.quote(s))
+            br.wait_bis(t_bereit); time.sleep(0.35)
+            st = _ticket_stand(br)
+            ok = isinstance(st, dict) and st.get("n") == soll and all(s in t for t in st.get("texte", []))
+            r.check(ok, f"Filter Tickets: Status „{s}“", f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+        kats = [k for k in opt.get("kategorien", []) if any(x.get("kategorie") == k for x in alle)]
+        for k in kats[:5]:
+            soll = sum(1 for x in alle if x.get("kategorie") == k)
+            br.open(URL + "/#/tickets?kategorie=" + urllib.parse.quote(k))
+            br.wait_bis(t_bereit); time.sleep(0.35)
+            st = _ticket_stand(br)
+            ok = isinstance(st, dict) and st.get("n") == soll and all(k in t for t in st.get("texte", []))
+            r.check(ok, f"Filter Tickets: Kategorie „{k}“", f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+            api = br.eval('(async () => JSON.stringify((await (await fetch("/api/vorgaenge?kategorie=" + encodeURIComponent(' + json.dumps(k) + '))).json()).length))()')
+            r.check(api == soll, f"API /vorgaenge?kategorie={k}", f"{api} / erwartet {soll}")
+
+        tags = [t["tag"] for t in opt.get("tags", []) if any(t["tag"] in (x.get("tags") or []) for x in alle)]
+        for t in tags[:5]:
+            soll = sum(1 for x in alle if t in (x.get("tags") or []))
+            br.open(URL + "/#/tickets?tag=" + urllib.parse.quote(t))
+            br.wait_bis(t_bereit); time.sleep(0.35)
+            st = _ticket_stand(br)
+            ok = isinstance(st, dict) and st.get("n") == soll and all(("#" + t) in x for x in st.get("texte", []))
+            r.check(ok, f"Filter Tickets: Tag „#{t}“", f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+        soll = sum(1 for x in alle if not x.get("kontakt_id"))
+        br.open(URL + "/#/tickets?kontakt=ohne")
+        br.wait_bis(t_bereit); time.sleep(0.35)
+        st = _ticket_stand(br)
+        r.check(isinstance(st, dict) and st.get("n") == soll, "Filter Tickets: Kontakt „ohne Kontakt“",
+                f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+        zwei = [s for s in opt.get("status", []) if any(x.get("status") == s for x in alle)][:2]
+        if len(zwei) == 2:
+            soll = sum(1 for x in alle if x.get("status") in zwei)
+            br.open(URL + "/#/tickets?status=" + urllib.parse.quote(",".join(zwei)))
+            br.wait_bis(t_bereit); time.sleep(0.35)
+            st = _ticket_stand(br)
+            r.check(isinstance(st, dict) and st.get("n") == soll, f"Filter Tickets: Status „{'+'.join(zwei)}“ (ODER)",
+                    f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+        ziel = zu[0]["status"] if zu else (zwei[0] if zwei else opt.get("status", ["neu"])[0])
+        br.open(URL + "/#/tickets?status=" + urllib.parse.quote(ziel))
+        br.wait_bis(t_bereit); time.sleep(0.35)
+        br.eval('(() => { document.querySelector(".ticket-filters .mselect")?.click(); return 1; })()')
+        time.sleep(0.25)
+        klick = br.eval('(() => { const b = document.querySelector(".ticket-filters .mselect-panel .mselect-alles"); if (!b) return "fehlt"; b.click(); return "ok"; })()')
+        zurueck = br.wait_bis('!location.hash.includes("status=")')
+        time.sleep(0.5)
+        st = _ticket_stand(br)
+        r.check(klick == "ok" and bool(zurueck) and isinstance(st, dict) and st.get("n") == len(alle),
+                "Filter Tickets: „alle Status“ (Zurücksetzen) zeigt wieder alle",
+                f"{st.get('n') if isinstance(st, dict) else '?'} / {len(alle)}")
+        br.screenshot(out / "desktop" / "filter-tickets.png")
+
+    # --- Buchungen
+    u = br.eval('(async () => JSON.stringify(await (await fetch("/api/uebersicht")).json()))()')
+    z = br.eval('(async () => JSON.stringify(await (await fetch("/api/zahlungen?limit=2000")).json()))()')
+    if not isinstance(u, dict) or not isinstance(z, list):
+        r.warn("Filter Buchungen", f"API nicht lesbar: {str(z)[:120]}")
+        return
+    standard = u.get("jahr")
+    bezahlt = [x for x in z if x.get("status") == "aktiv" and x.get("bezahlt") == "ja"
+               and not x.get("storno_von_id") and not x.get("storniert_durch_id")]
+    br.open(URL + "/#/buchungen")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    st = _buchung_stand(br)
+    basis = st.get("n") if isinstance(st, dict) else 0
+    r.check(basis > 0, "Filter Buchungen: Liste ohne Filter gefüllt", str(basis))
+    if isinstance(st, dict):
+        r.check(st.get("weg") == "alle WEG-Relevanz", "Filter Buchungen: WEG-Feld heißt „alle WEG-Relevanz“", str(st.get("weg")))
+        r.check(not any(f == "alle WEG" for f in st.get("felder", [])), "Filter Buchungen: kein „alle WEG“ mehr", str(st.get("felder")))
+
+    soll = sum(1 for x in bezahlt if x.get("jahr") == standard)
+    br.open(URL + "/#/buchungen?status=bezahlt")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    st = _buchung_stand(br)
+    ok = isinstance(st, dict) and st.get("n") == soll and all("Beglichen" in t for t in st.get("texte", []))
+    r.check(ok, "Filter Buchungen: Status „Beglichen“", f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+    br.open(URL + "/#/buchungen?status=offen")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    st = _buchung_stand(br)
+    if isinstance(st, dict) and st.get("n", 0) > 0:
+        mit = sum(1 for t in st["texte"] if re.search(r"unbezahlt|zu bestätigen", t, re.I))
+        r.check(mit == st["n"], "Filter Buchungen: Status „Unbezahlt“ – alle Zeilen offen", f"{mit}/{st['n']}")
+    else:
+        r.warn("Filter Buchungen: Status „Unbezahlt“", "keine Zeilen gefunden")
+
+    soll = sum(1 for x in bezahlt if x.get("jahr") == standard and x.get("richtung") == "Ausgabe")
+    br.open(URL + "/#/buchungen?status=bezahlt&richtung=Ausgabe")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    st = _buchung_stand(br)
+    r.check(isinstance(st, dict) and st.get("n") == soll, "Filter Buchungen: Beglichen + Ausgaben",
+            f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+    kats_b = sorted({x.get("kategorie") for x in bezahlt if x.get("kategorie") and x.get("jahr") == standard})
+    if kats_b:
+        k = kats_b[0]
+        soll = sum(1 for x in bezahlt if x.get("jahr") == standard and x.get("kategorie") == k)
+        br.open(URL + "/#/buchungen?status=bezahlt&kategorie=" + urllib.parse.quote(k))
+        br.wait_bis(b_bereit); time.sleep(0.5)
+        st = _buchung_stand(br)
+        r.check(isinstance(st, dict) and st.get("n") == soll, f"Filter Buchungen: Beglichen + Kategorie „{k}“",
+                f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+    soll = len(bezahlt)
+    br.open(URL + "/#/buchungen?status=bezahlt&jahr=alle")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    st = _buchung_stand(br)
+    r.check(isinstance(st, dict) and st.get("n") == soll, "Filter Buchungen: „alle Jahre“",
+            f"{st.get('n') if isinstance(st, dict) else '?'} / erwartet {soll}")
+
+    br.open(URL + "/#/buchungen")
+    br.wait_bis(b_bereit); time.sleep(0.5)
+    for label in ("erhöht Topf", "mindert Topf", "kein WEG-Bezug"):
+        br.eval('(() => { document.querySelector(".filter-topf .mselect")?.click(); return 1; })()')
+        time.sleep(0.25)
+        br.eval('(() => { const p = document.querySelector(".filter-topf .mselect-panel"); const l = [...(p?.querySelectorAll("label") || [])].find((x) => x.innerText.trim() === ' + json.dumps(label) + '); const cb = l?.querySelector("input"); if (cb) cb.click(); return cb ? "ok" : "fehlt"; })()')
+        time.sleep(0.6)
+    st = _buchung_stand(br)
+    r.check(isinstance(st, dict) and st.get("weg") == "WEG keine Relevanz",
+            "Filter Buchungen: alle WEG-Optionen → „WEG keine Relevanz“", str(st.get("weg") if isinstance(st, dict) else "?"))
+    r.check(isinstance(st, dict) and st.get("n") == basis, "Filter Buchungen: alle WEG-Optionen = keine Einschränkung",
+            f"{st.get('n') if isinstance(st, dict) else '?'} / {basis}")
+    br.eval('(() => { document.querySelector(".filter-topf .mselect")?.click(); return 1; })()')
+    time.sleep(0.25)
+    br.eval('(() => { const b = document.querySelector(".filter-topf .mselect-panel .mselect-alles"); if (b) b.click(); return !!b; })()')
+    br.wait_bis('!location.hash.includes("weg=")'); time.sleep(0.6)
+    st = _buchung_stand(br)
+    r.check(isinstance(st, dict) and st.get("weg") == "alle WEG-Relevanz" and st.get("n") == basis,
+            "Filter Buchungen: WEG zurücksetzen → „alle WEG-Relevanz“, alle Zeilen",
+            f"{st.get('weg') if isinstance(st, dict) else '?'}, {st.get('n') if isinstance(st, dict) else '?'} / {basis}")
+    br.screenshot(out / "desktop" / "filter-buchungen.png")
+
+
 # ----------------------------------------------------------------- Live-Smoke
 
 
@@ -664,6 +854,7 @@ def main() -> int:
             seiten_pruefen(br, routen, out, r, args.baseline)
         if not args.nur_seiten:
             flows(br, pw, out, r)
+            filter_matrix(br, r, out)
         if not args.kein_live:
             live_smoke(r, br)
     finally:

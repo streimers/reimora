@@ -298,12 +298,13 @@ function hashPath() { return (location.hash.slice(2).split("?")[0] || "dashboard
 function filterWerte(roh, erlaubt) {
   return [...new Set((roh || "").split(",").map((s) => s.trim()).filter((v) => v && erlaubt.includes(v)))];
 }
-function mehrfachFeld(leerLabel, werte, gesetzt, waehlen) {
+function mehrfachFeld(leerLabel, werte, gesetzt, waehlen, alleLabel = leerLabel) {
   const btn = h("button", { type: "button", class: "mselect", "aria-expanded": "false", "aria-haspopup": "true" });
   const panel = h("div", { class: "mselect-panel", hidden: true });
   // 0.13.1 (L-86): die Auswahl zeigt die Beschriftung, nicht den Rohwert (Schlüssel/ID)
+  // 0.13.3 (Sören 26.12.): optionaler Text für „alles ausgewählt“ (WEG: „WEG keine Relevanz“)
   const labelFuer = (v) => { const t = werte.find(([w]) => String(w) === String(v)); return t ? t[1] : v; };
-  const synch = () => btn.replaceChildren(h("span", { class: "mselect-text" }, gesetzt.size ? [...gesetzt].map(labelFuer).join(", ") : leerLabel), icon("chevron"));
+  const synch = () => btn.replaceChildren(h("span", { class: "mselect-text" }, gesetzt.size ? (gesetzt.size === werte.length ? alleLabel : [...gesetzt].map(labelFuer).join(", ")) : leerLabel), icon("chevron"));
   btn.addEventListener("click", (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
   const zeilen = werte.map(([wert, label]) => {
     const cb = h("input", { type: "checkbox", checked: gesetzt.has(wert) });
@@ -312,7 +313,7 @@ function mehrfachFeld(leerLabel, werte, gesetzt, waehlen) {
   });
   panel.replaceChildren(...zeilen, h("button", { type: "button", class: "sek mselect-alles", onclick: (e) => {
     e.stopPropagation(); gesetzt.clear(); for (const l of zeilen) l.firstChild.checked = false; synch(); waehlen();
-  } }, leerLabel));
+  } }, alleLabel));
   const wrap = h("div", { class: "mselect-wrap" }, btn, panel);
   wrap.addEventListener("click", (e) => e.stopPropagation());
   synch();
@@ -383,7 +384,7 @@ function ticketBlock(f) {
   if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine offenen Tickets.");
   const zeilen = [...f.ueberfaellig, ...f.bald];
   return h("div", {}, zeilen.length ? h("div", { class: "liste" }, zeilen.map(ticketZeile)) : h("p", { class: "muted" }, "Keine Frist überfällig oder in den nächsten 7 Tagen."),
-    h("p", {}, h("a", { href: "#/tickets" }, `alle offenen Tickets (${f.offen_gesamt}) →`)));
+    h("p", {}, h("a", { href: "#/tickets?status=" + encodeURIComponent("neu,in Arbeit,wartet auf Antwort") }, `alle offenen Tickets (${f.offen_gesamt}) →`)));
 }
 
 // ---------------------------------------------------------------- Dashboard
@@ -617,7 +618,7 @@ async function viewBuchungen(oeffnen = false) {
     const richtungFeld = mehrfachFeld("alle Richtungen",
       [["Einnahme", "Einnahmen"], ["Ausgabe", "Ausgaben"]], richtungSet, go);
     richtungFeld.classList.add("filter-richtung");
-    const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);
+    const topfFeld = mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go, "WEG keine Relevanz");
     topfFeld.classList.add("filter-topf");
     // 0.13.1 (Q-12): von/bis rechts mit sichtbarer Beschriftung „von“/„bis“
     const vonFeld = fld("von", h("input", { type: "date", class: "filter-datum", value: fVon, onchange: (e) => go({ von: e.target.value, bis: fBis, jahr: "alle" }) }), "filter-von");

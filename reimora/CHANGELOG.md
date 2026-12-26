@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.3 — Ticketfilter korrigiert, Filtertests 26.12.2026
+
+- **Ticketliste:** Ohne Statusauswahl („alle Status“) zeigt die Liste alle Tickets einschließlich erledigter und
+  geschlossener, Kopf „Alle Tickets“ (vorher lud sie ohne Auswahl nur offene, `offen=true`). Der Link „alle offenen
+  Tickets“ im Dashboard setzt jetzt den Statusfilter `neu,in Arbeit,wartet auf Antwort`.
+- **Tickets-API `?kategorie=`:** filtert über `werteliste.text` statt der mit 0.11 entfernten Spalte
+  `vorgang.kategorie` (API- und MCP-Filter waren mit SQL-Fehler kaputt; die App filterte lokal).
+- **Endkunden-Validierung** (`scripts/validierung.py`): Filtermatrix Tickets und Buchungen — leer = alle, jede
+  Option, Mehrfachauswahl, Zurücksetzen — plus API-Check `?kategorie=`.
+- **Buchungsfilter WEG:** Feld heißt „alle WEG-Relevanz“ (wie „alle Jahre/Kategorien“); alle drei Optionen oder „alle“ → „WEG keine Relevanz“.
+- **SW-Cache** `reimora-shell-v34`.
+
 ## 0.13.2 — UI-Abnahme 26.12.2026 (Sören)
 
 - **Buchungsliste, Filterleiste (U-40):** Alle sechs Filter sind Mehrfachauswahl wie Kategorie/Steuerart/

@@ -318,7 +318,7 @@ def liste(conn, status=None, kategorie=None, kontakt_id=None, tag=None, q=None, 
     elif offen is False:
         w.append(f"v.status NOT IN ({','.join('?' * len(OFFEN))})"); p.extend(OFFEN)
     if kategorie:
-        w.append("v.kategorie=?"); p.append(kategorie)
+        w.append("wk.text=?"); p.append(kategorie)      # 0.13.3: v.kategorie gibt es seit 0.11 nicht mehr (kategorie_id → werteliste)
     if kontakt_id == 0:
         w.append("v.kontakt_id IS NULL")
     elif kontakt_id:

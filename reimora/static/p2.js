@@ -112,18 +112,12 @@ async function viewTickets() {
     const q = hashQuery();
     let suchtext = q.get("q") || "";
     const neu = q.get("neu") === "1";
-    // 0.13.1 (L-49): Status als Mehrfachfeld; ist ein erledigter/geschlossener Status gewählt, lädt die
-    // Liste automatisch alle (auch erledigte); ohne Auswahl bleiben es die offenen Tickets (wie bisher)
-    const OFFENE_STATUS = ["neu", "in Arbeit", "wartet auf Antwort"];
+    // 0.13.3 (Sören 26.12.): leerer Statusfilter heißt „alle Status“ und zeigt alle Tickets (auch
+    // erledigte/geschlossene) wie in der Buchungsliste; die Liste lädt dafür immer alles und filtert oben.
     const statusSet = new Set((q.get("status") || "").split(",").map((s) => s.trim()).filter(Boolean));
     // 0.13.1 (L-50): Kontaktfilter als Dropdown alle/mit/ohne
     const kontakt = q.get("kontakt") || "";
-    // Fix (Luna 3): `alle` wird bei jedem Rendern aus dem Statusfilter NEU bestimmt und nicht
-    // mehr als alle=1 in die URL festgeschrieben (sonst bliebe „alle“ nach dem Abwählen stehen);
-    // der URL-Parameter gilt nur noch als Eingangswert, wenn der Link keinen Statusfilter trägt.
-    const alleEingang = q.get("alle") === "1" && !q.get("status");
-    const alle = alleEingang || [...statusSet].some((s) => !OFFENE_STATUS.includes(s));
-    const listeUrl = (text) => `/vorgaenge?${alle ? "" : "offen=true&"}${text ? "q=" + encodeURIComponent(text) + "&" : ""}${kontakt === "ohne" ? "kontakt_id=0" : ""}`;
+    const listeUrl = (text) => `/vorgaenge?${text ? "q=" + encodeURIComponent(text) + "&" : ""}${kontakt === "ohne" ? "kontakt_id=0" : ""}`;
     const [o, kontakte, liste] = await Promise.all([api("/vorgaenge/optionen"), api("/kontakte"), api(listeUrl(suchtext))]);
     // Mehrfachfilter (U-22/A8): Kategorie und Tag als Häkchen-Liste, UND zwischen den Filtern, ODER innerhalb
     const katSet = new Set(filterWerte(q.get("kategorie"), o.kategorien));
@@ -154,7 +148,7 @@ async function viewTickets() {
     };
     qf.addEventListener("input", () => { clearTimeout(timer); nr++; timer = setTimeout(suche, 300); });   // nr++ sofort: laufende Antworten werden schon beim Tippen verworfen
     // Ein Einstieg: Titel-Aktion „Ticket erfassen“ (?neu=1); ohne Tickets und ohne Suche öffnet das Formular von selbst
-    const zeigeForm = neu || (!liste.length && !suchtext && !alle);
+    const zeigeForm = neu || (!liste.length && !suchtext);
     const tform = ticketForm(o, kontakte, q.get("kontakt_id") || "");
     // W3 (A-107): Abbrechen fragt nach, wenn Felder geändert wurden (leeres Formular schließt sofort)
     const abbruchZiel = "#/tickets" + (params().size ? "?" + params() : "");
@@ -172,7 +166,7 @@ async function viewTickets() {
         h("div", { class: "listHead" }, h("h2", {}, "Suche")),
         h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); suche(); } }, qf)),
       h("section", { class: "ticket-section" },
-        h("div", { class: "listHead" }, h("h2", {}, alle ? "Alle Tickets" : "Offene Tickets"), zaehler),
+        h("div", { class: "listHead" }, h("h2", {}, "Alle Tickets"), zaehler),
         listeBox));
     if (neu) panel?.querySelector("input,select,textarea")?.focus();
   });

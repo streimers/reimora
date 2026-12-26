@@ -97,8 +97,9 @@ def test_a7_bearbeiten_und_bezahlt_markieren():
 def test_a8_mehrfachfilter():
     app = lies("app.js")
     assert "function mehrfachFeld(" in app and "function filterWerte(" in app
-    # „alle …“-Rücksetzknopf unten im Panel trägt jetzt den Namen des Filters (Fix 4)
-    assert 'class: "sek mselect-alles"' in app and '}, leerLabel));' in app
+    # „alle …“-Rücksetzknopf unten im Panel trägt jetzt den Namen des Filters (Fix 4);
+    # 0.13.3: optionaler Text für „alles ausgewählt“ (alleLabel, z. B. WEG „WEG keine Relevanz“)
+    assert 'class: "sek mselect-alles"' in app and '}, alleLabel));' in app
     # Buchungen: drei Mehrfachfilter statt Selects, URL mehrwertig
     assert 'mehrfachFeld("alle Kategorien", KAT.map((k) => [k, k]), katSet, go)' in app
     assert 'mehrfachFeld("alle Steuerarten"' in app and 'mehrfachFeld("alle Status", STATUS_OPTIONEN' in app
@@ -136,7 +137,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.13.2"
-    assert 'reimora-shell-v33' in lies("sw.js")
+    assert config.VERSION == "0.13.3"
+    assert 'reimora-shell-v34' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## 0.13.2" in changelog

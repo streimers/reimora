@@ -53,7 +53,7 @@ def test_runde3_weg_topf_filter_laesst_sich_zuruecksetzen():
     assert 'const w = "weg" in p ? p.weg : (wegSet.size ? [...wegSet].join(",") : "");' in app
     assert 'if (w) n.set("weg", w);' in app
     assert '[["erhoeht", "erhöht Topf"], ["mindert", "mindert Topf"], ["ohne", "kein WEG-Bezug"]]' in app
-    assert 'const topfFeld = mehrfachFeld("alle WEG", WEG_WERTE, wegSet, go);' in app
+    assert 'const topfFeld = mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go, "WEG keine Relevanz");' in app
     # alte Links: topf=1 → erhöht + mindert; weg_topf=1 → mindert
     assert 'if (altTopf && !altMindert) { wegSet.add("erhoeht"); wegSet.add("mindert"); }' in app
     assert 'if (altMindert) wegSet.add("mindert");' in app
