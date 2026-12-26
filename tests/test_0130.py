@@ -53,7 +53,8 @@ def test_untertitel_statt_datumszeile():
 
 def test_todo_liste_und_kein_suchknopf():
     app, p2 = lies(STATIC / "app.js"), lies(STATIC / "p2.js")
-    assert "Zu erledigen" in app and "alle anzeigen →" in app             # Dashboard-Todo (max 5)
+    assert "Zu erledigen" in app and "alle anzeigen (" in app            # 0.14.5: Dashboard-Todo, max. 3 sichtbar + Aufklapper
+    assert "alle anzeigen →" not in app and "alle Auswertungen" not in app   # 0.14.5: Links entfallen
     for name, quelle in (("app.js", app), ("p2.js", p2)):
         assert 'type: "submit" }, "Suchen"' not in quelle, name           # Suche läuft beim Tippen
 
@@ -68,10 +69,10 @@ def test_weg_topf_hinweistexte():
 
 def test_version_sw_mcp():
     from app import config
-    assert config.VERSION == "0.14.4"
-    assert 'reimora-shell-v39' in lies(STATIC / "sw.js")
+    assert config.VERSION == "0.14.5"
+    assert 'reimora-shell-v40' in lies(STATIC / "sw.js")
     changelog = lies(APP / "CHANGELOG.md")
-    assert changelog.startswith("# Changelog\n\n## 0.14.4")
+    assert changelog.startswith("# Changelog\n\n## 0.14.5")
     from app import mcp
     namen = {t["name"] for t in mcp.TOOLS}
     assert not any(n.startswith("ruecklage_bewegung") for n in namen)

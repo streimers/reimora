@@ -3,6 +3,7 @@
   --ink:#1d2423; --mut:#687672; --line:#e7dfd0; --line-2:#efe9db;
   --accent:#cf8c33; --accent-dark:#aa7024; --accent-soft:#fcf1da; --accent-ink:#8a5700;
   --paid:#2e7d46; --paid-bg:#e7f2e7; --open:#9a3b1f; --open-bg:#fdeee6;
+  --einnahme:#1e6b3a; --ausgabe:#a3261a;
   --sidebar:#1d2423; --sidebar-2:#252f2d; --sidebar-text:#eef2f0; --sidebar-muted:#9aa8a3;
   --sidebar-line:#303b38; --logo-light:#faf8f3;
   --shadow:rgba(29,36,35,.12); --shadow-soft:rgba(29,36,35,.08);
@@ -14,6 +15,7 @@ html[data-theme="dark"] {
   --ink:#eef2f0; --mut:#93a29d; --line:#2b3834; --line-2:#24302c;
   --accent:#de9e45; --accent-dark:#de9e45; --accent-soft:#2c2a1f; --accent-ink:#de9e45;
   --paid:#7fc59a; --paid-bg:#22312a; --open:#f0a08a; --open-bg:#33231e;
+  --einnahme:#7fc59a; --ausgabe:#f0a08a;
   --sidebar:#0f1413; --sidebar-2:#161e1c; --sidebar-text:#eef2f0; --sidebar-muted:#93a29d;
   --sidebar-line:#24302c; --logo-light:#eef2f0;
   --shadow:rgba(0,0,0,.32); --shadow-soft:rgba(0,0,0,.22);
@@ -258,6 +260,9 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-copy .tag { margin:0; }
 .booking-amount { display:flex; flex-direction:column; align-items:flex-end; gap:3px; text-align:right; white-space:nowrap; }
 .booking-amount strong { color:var(--ink); font-size:15px; }
+/* 0.14.5: Einnahmen dunkelgrün, Ausgaben dunkelrot (Kontrast ≥ 6:1 hell wie dunkel) — nur die Liste, nicht Detail/Auswertung */
+.booking-amount.einnahme strong { color:var(--einnahme); }
+.booking-amount.ausgabe strong { color:var(--ausgabe); }
 .booking-amount small { color:var(--mut); font-size:12px; }
 .tag.paid { background:var(--paid-bg); color:var(--paid); }
 .tag.openT { background:var(--open-bg); color:var(--open); }

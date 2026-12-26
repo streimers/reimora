@@ -238,8 +238,8 @@ def test_l81_zahlungsfilter_richtung_status_zeitraum(login):
 def test_frontend_dashboard_alle_jahre_und_jahreskarte():
     app = lies("app.js")
     # Q-1: Kacheln aus /uebersicht `alle`, Links ohne Jahr
-    assert 'zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt")' in app
-    assert 'zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen")' in app
+    assert 'zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt&jahr=alle")' in app
+    assert 'zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle")' in app
     # Q-2: untere Karte nur aktuelles Jahr — Einnahmen/Ausgaben/Saldo, keine Grafik
     assert '`Im Jahr ${u.jahr}`' in app and '"Saldo"' in app
     dashboard = app.split("async function viewDashboard()")[1].split("async function ")[0]

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.5 — Anzeige: Einnahmen positiv, Farben, Dashboard-Liste
+
+- **Betrag immer positiv:** der API-Anzeigebetrag (`betrag`) ist der absolute Wert — Einnahmen
+  stehen ohne Minus da, die Richtung steht in `richtung` (auch bei Storno-Gegenbuchungen);
+  `betrag_cent` (Kostensicht) und Export/Import bleiben unverändert. Die
+  `replace("-","")`-Krücken im Frontend entfallen.
+- **Farben in der Buchungsliste:** Einnahmen dunkelgrün, Ausgaben dunkelrot (eigene Tokens je
+  Theme, hell `#1e6b3a`/`#a3261a`, dunkel `#7fc59a`/`#f0a08a`); Detail und Auswertung bleiben
+  unverändert.
+- **„Zu erledigen" zeigt alle offenen Posten:** Monatsvorgänge und alle unbezahlten Buchungen
+  (auch ohne Fälligkeit), Sortierung nach Fälligkeit/Periode, ohne Datum ans Ende; max. 3
+  Zeilen sichtbar, darunter ein Aufklapper „alle anzeigen (N)"/„weniger anzeigen" (bei ≤ 3
+  kein Knopf). Der Link „alle anzeigen →" und die Zeile „alle Auswertungen" entfallen.
+- **Kacheln jahr-übergreifend:** „Beglichen" und „Unbezahlt" verlinken auf alle Jahre
+  (`jahr=alle`); „Zu bestätigen" bleibt unverändert.
+- **Keine Pfeile:** die „→"-Pfeile an den Dashboard-Fußzeilen-Links entfallen.
+
 ## 0.14.4 — Status beim Ticket-Anlegen, Anhänge im Eintrag ändern
 
 - **Neues Ticket:** Status ist im Formular wählbar und mit „neu“ vorbelegt (Sören 26.12.2026);

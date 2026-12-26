@@ -80,7 +80,7 @@ async function viewMieteingangMonat(mvId, periode) {
       try {
         const r = await api("/mieteingang/bestaetigen", { json: body });
         const offen = r.offen ? "Rest bleibt offen (Teilzahlung)." : "Monat vollständig bezahlt.";
-        msg.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag.replace("-", "")} € gebucht — ${r.zuordnungen} Zuordnung(en). ${offen} `,
+        msg.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag} € gebucht — ${r.zuordnungen} Zuordnung(en). ${offen} `,
           h("a", { href: "#/buchung/" + r.id }, "Buchung ansehen")));
         box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"), msg);
       } catch (err) { meldung(msg, err.message); }

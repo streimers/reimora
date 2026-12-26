@@ -1,5 +1,5 @@
 name: Reimora
-version: "0.14.4"
+version: "0.14.5"
 slug: reimora
 description: Mietwohnungsverwaltung (Buchungen, Mietverhältnis, Tickets, Exporte) — nur LAN/Tailscale
 url: https://github.com/streimers/reimora

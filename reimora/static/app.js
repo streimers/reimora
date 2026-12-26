@@ -384,7 +384,7 @@ function ticketBlock(f) {
   if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine offenen Tickets.");
   const zeilen = [...f.ueberfaellig, ...f.bald];
   return h("div", {}, zeilen.length ? h("div", { class: "liste" }, zeilen.map(ticketZeile)) : h("p", { class: "muted" }, "Keine Frist überfällig oder in den nächsten 7 Tagen."),
-    h("p", {}, h("a", { href: "#/tickets?status=" + encodeURIComponent("neu,in Arbeit,wartet auf Antwort") }, `alle offenen Tickets (${f.offen_gesamt}) →`)));
+    h("p", {}, h("a", { href: "#/tickets?status=" + encodeURIComponent("neu,in Arbeit,wartet auf Antwort") }, `alle offenen Tickets (${f.offen_gesamt})`)));
 }
 
 // ---------------------------------------------------------------- Dashboard
@@ -401,26 +401,34 @@ async function viewDashboard() {
     const aktiv = u.mietverhaeltnisse.filter((m) => m.aktiv);
     const kuenftig = u.mietverhaeltnisse.filter((m) => m.status === "künftig" || (!m.status && !m.aktiv && m.beginn > u.heute));
     const monate = await offeneMonatsvorgaenge().catch(() => []);       // B2/B5: offene Monatsvorgänge mitzählen
-    // 0.13.0: Todo-Liste aus den Kacheln — Monatsvorgänge und unbezahlte Buchungen nach Fälligkeit, max. 5
+    // 0.13.0: Todo-Liste aus den Kacheln — Monatsvorgänge und unbezahlte Buchungen nach Fälligkeit
     // 0.13.1 (L-25): Fälligkeit sortierbar — Monatsvorgang über die Periode (x.faellig), Buchung über ihr ISO-Datum
     // U-41 (Sören 26.12.2026): dieselben Zeilen wie in der Buchungsliste — Monatsvorgang mit Tag
     // „Zu bestätigen“ und Knopf „Bestätigen“ (monatsvorgangZeile), offene Buchung mit Tag und
     // Betragsspalte plus Knopf „Als bezahlt“ (buchungZeile, derselbe Ablauf wie im Detail)
+    // 0.14.5: alle offenen Buchungen (auch ohne Fälligkeit), max. 3 Zeilen sichtbar, Rest per Aufklapper
     const todosMsg = h("div");
-    const todos = [...monate.map((x) => ({ zeile: () => monatsvorgangZeile(x), href: x.href, faellig: x.faellig || x.periode || "" })),
-      ...offen.filter((x) => x.faellig).map((x) => ({ zeile: () => buchungZeile(x, "bezahlen", todosMsg, () => viewDashboard()), href: "#/buchung/" + x.id, faellig: x.faellig }))]
-      .sort((a, b) => String(a.faellig).localeCompare(String(b.faellig))).slice(0, 5);
-    const hatOffeneBuchungen = todos.some((t) => String(t.href).startsWith("#/buchung/"));
+    const todoDatum = (x) => String(x.faellig || x.periode || "9999-12-31");   // ohne Datum ans Ende
+    const todos = [...monate.map((x) => ({ zeile: () => monatsvorgangZeile(x), href: x.href, faellig: x.faellig, periode: x.periode })),
+      ...offen.map((x) => ({ zeile: () => buchungZeile(x, "bezahlen", todosMsg, () => viewDashboard()), href: "#/buchung/" + x.id, faellig: x.faellig }))]
+      .sort((a, b) => String(todoDatum(a)).localeCompare(String(todoDatum(b))));   // stabil: bei gleichem Datum Monatsvorgänge vor Buchungen
+    const TODOS_SICHTBAR = 3;
+    let todosOffen = false;                                   // lokal: jeder viewDashboard()-Aufruf startet zugeklappt
+    const todosListe = h("div", { class: "liste" }, todos.map((t) => t.zeile()));
+    [...todosListe.children].forEach((el, i) => { if (i >= TODOS_SICHTBAR) el.hidden = true; });
+    const todosAufklapp = todos.length > TODOS_SICHTBAR ? h("button", { type: "button", "aria-expanded": "false", onclick: () => {
+      todosOffen = !todosOffen;
+      [...todosListe.children].forEach((el, i) => { if (i >= TODOS_SICHTBAR) el.hidden = !todosOffen; });
+      todosAufklapp.setAttribute("aria-expanded", todosOffen ? "true" : "false");
+      todosAufklapp.textContent = todosOffen ? "weniger anzeigen" : `alle anzeigen (${todos.length})`;
+    } }, `alle anzeigen (${todos.length})`) : null;
     box.replaceChildren(
       zahlenReihe(
-        zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt"),
-        zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen"),
+        zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt&jahr=alle"),
+        zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
         zahlenZelle("Zu bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
-        todosMsg, h("div", { class: "liste" }, todos.map((t) => t.zeile())),
-        // 0.13.1 (L-26): „alle anzeigen →“ folgt dem Inhalt der Liste (unbezahlte Buchungen oder Zu bestätigen)
-        h("p", {}, h("a", { href: hatOffeneBuchungen ? "#/buchungen?status=offen" : "#/buchungen?status=zu_bestaetigen" }, "alle anzeigen →"))) : null,
-      h("p", {}, h("a", { href: "#/auswertungen" }, "alle Auswertungen →")),
+        todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
       aktiv.length ? aktiv.map(mieterKarte)
         : kuenftig.length ? [h("p", { class: "muted" }, "Zurzeit läuft kein Mietverhältnis."), h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
@@ -698,7 +706,7 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
       h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
         z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
         z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
-      h("span", { class: "booking-amount" }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
+      h("span", { class: "booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
     aktion === "bezahlen"
       ? h("button", { class: "again", type: "button", "aria-label": `Buchung „${z.verwendung}“ als bezahlt markieren`, onclick: () => alsBezahltMarkieren(z, msg, danach) }, icon("check"), h("span", {}, "Als bezahlt"))
       : h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Neu aus Buchung „${z.verwendung}“`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "neu aus Buchung")));

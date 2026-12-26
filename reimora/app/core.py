@@ -182,7 +182,7 @@ def abgleich(conn, mv_id: int, heute: date | None = None):
 # ---------------------------------------------------------------- Zahlungen
 def _zahlung_dict(r):
     d = dict(r)
-    d["betrag"] = fmt_cent(r["betrag_cent"])
+    d["betrag"] = fmt_cent(abs(r["betrag_cent"]))   # 0.14.5: Anzeigebetrag immer positiv, Richtung steht in `richtung` (auch Storno)
     d.pop("roh_json", None)
     return d
 

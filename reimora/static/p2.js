@@ -378,7 +378,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
           datum: mdatum.value, notiz: mnotiz.value, positionen: mpositionen.map((x) => ({ sollstellung_id: x.p.id, haken: x.haken.checked, betrag: x.gezahlt.value,
             akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.pgrund.value })) } });   // Nachtrag 4: akzeptiert + grund wie p6
         const zu = r.zuordnungen;
-        ergebnis.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag.replace("-", "")} € gebucht — ${zu} Zuordnung(en). ${r.offen ? "Rest bleibt offen (Teilzahlung)." : "Monat vollständig bezahlt."} `,
+        ergebnis.replaceChildren(h("div", { class: "ok" }, `Mieteingang ${r.betrag} € gebucht — ${zu} Zuordnung(en). ${r.offen ? "Rest bleibt offen (Teilzahlung)." : "Monat vollständig bezahlt."} `,
           h("a", { href: "#/buchung/" + r.id }, "Buchung ansehen")));
         ladeMonat();
       } catch (err) { meldung(ergebnis, err.message); }
@@ -435,7 +435,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       if (x.empfaenger && frei("Empfänger")) emp.value = x.empfaenger;
       // 0.13.0: Vorlagen belegen alle Details vor — auch Betrag, Rechnungsnr., WEG-Topf und Notiz
       // (nie Datum/bezahlt/Fälligkeit/Zahlungsdatum)
-      if (x.betrag && frei("Betrag")) ab.value = x.betrag.replace("-", "");
+      if (x.betrag && frei("Betrag")) ab.value = x.betrag;
       if (x.rechnungsnr && frei("Rechnungsnr.")) rnr.value = x.rechnungsnr;
       if (x.notiz && frei("Notiz")) an.value = x.notiz;   // 0.13.0-Fix 6: Notiz der Ausgabe
       if (frei("WEG-Topf")) wegTopf.checked = !!x.weg_topf;
@@ -532,7 +532,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       if (frei("Kategorie")) setze(ekat, x.kategorie);
       if (x.empfaenger && frei("von")) eemp.value = x.empfaenger;
       if (x.notiz && frei("Notiz")) en2.value = x.notiz;
-      if (x.betrag && frei("Betrag")) eb.value = x.betrag.replace("-", "");
+      if (x.betrag && frei("Betrag")) eb.value = x.betrag;
       if (frei("WEG-Topf")) eweg.checked = !!x.weg_topf;
       ekatPruefen();
       if (text) { evorlage.hidden = false; evorlage.replaceChildren(text); }
@@ -566,7 +566,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
             h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen"), " — Beleg dort erneut hochladen. Erneutes Buchen hier würde doppeln."));
           return;                       // Knopf bleibt gesperrt (finally prüft die Meldung)
         }
-        ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag.replace("-", "")} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
+        ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
         ev.value = ""; eb.value = ""; eemp.value = ""; en2.value = ""; eweg.checked = false; evorlagenSelect.value = ""; ebeleg.value = ""; ebeleg.dispatchEvent(new Event("change")); evorlage.hidden = true;
       } catch (err) { meldung(ergebnis, err.message); }
       finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
@@ -591,7 +591,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     typ.addEventListener("change", zeige);
     if (wiederholen) {
       const quelle = await api("/zahlungen/" + encodeURIComponent(wiederholen));
-      const betrag = String(quelle.betrag || "").replace(/^-/, "");
+      const betrag = String(quelle.betrag || "");
       if (quelle.richtung === "Einnahme" && quelle.mietverhaeltnis_id) {
         typ.value = "mieteingang"; setze(mv, String(quelle.mietverhaeltnis_id)); mdatum.value = lokalHeute(); mnotiz.value = quelle.notiz || "";
       } else if (quelle.richtung === "Einnahme") {
