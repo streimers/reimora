@@ -426,6 +426,30 @@ def test_0140_r2_bankkontakt_umbenennen_reindexiert_darlehen(c, conn):
     assert alt == 0                                   # alter Bankname ist aus dem Index gewischt
 
 
+# ---------------------------------------------------------------- 16. Frontend-Strings (statisch, wie test_ui_u41.py)
+def test_0140_frontend_strings():
+    from pathlib import Path
+    static = Path(__file__).resolve().parent.parent / "reimora" / "static"
+    lies = lambda n: (static / n).read_text(encoding="utf-8")
+    p6, app_js, p5, p4 = lies("p6.js"), lies("app.js"), lies("p5.js"), lies("p4.js")
+    # Offen-Integration: Router, art, Treffer, Sprungmarke
+    assert "case \"kreditrate\":" in app_js and "viewKreditrate(+p[1], p[2])" in app_js
+    assert 'art: "darlehen"' in p6 and "api(\"/darlehen/offen\")" in p6
+    assert 'ueberfaellig: d.ueberfaellig' in p6                 # Server-Wert, kein Periodenvergleich
+    assert "async function viewKreditrate(did, periode)" in p6
+    assert 'darlehen: ["Finanzierung", (x) => "#/objekt/" + x.objekt_id + "?darlehen=" + x.id]' in app_js
+    assert "Finanzierungen …" in app_js                          # Suchfeld-Platzhalter
+    assert '"darlehen"' in p5.split("function springeZuEintrag")[1].split("}")[0]
+    # Objekt-Block „Finanzierung“ zwischen Zählern und Verträgen
+    assert "function darlehenBlock(o, kontakte, neuladen)" in p4
+    assert 'h("h2", {}, "Finanzierung")' in p4
+    assert 'id: "darlehen-" + d.id' in p4
+    assert "zaehlerBlock(o, neu),\n      darlehenBlock(o, kontakte, neu), vertragBlock" in p4
+    assert "loesche(\"darlehen\", d.id, \"Darlehen\", neuladen, msg)" in p4
+    assert 'darlehen: "/darlehen/"' in p5                        # Löschpfad
+    assert 'reimora-shell-v35' in lies("sw.js")
+
+
 # ---------------------------------------------------------------- 15. Export
 def test_0140_vollexport_blaetter(c, conn, data_dir):
     from app import exporter

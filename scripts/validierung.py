@@ -560,6 +560,54 @@ def flows(br: Browser, pw: str, out: Path, r: Bericht) -> None:
     br.viewport(*VP_DESKTOP)
 
 
+# ----------------------------------------------------------------- 0.14.0 Kreditraten
+
+
+def darlehen_checks(br: Browser, r: Bericht, out: Path, db: Path) -> None:
+    """0.14.0: API /darlehen + /darlehen/offen nach Login, Objekt-Seite zeigt „Finanzierung“,
+    Kurz-Flow Darlehen anlegen → „Zu bestätigen“ → bestätigen → Buchungen (nur Temp-DB)."""
+    print("\n== Kreditraten (0.14.0) ==")
+    dl = br.eval('(async () => JSON.stringify(await (await fetch("/api/darlehen")).json()))()')
+    r.check(isinstance(dl, list), "API /api/darlehen liefert Liste (200)", f"{len(dl)} Einträge" if isinstance(dl, list) else str(dl)[:120])
+    of = br.eval('(async () => JSON.stringify(await (await fetch("/api/darlehen/offen")).json()))()')
+    r.check(isinstance(of, list), "API /api/darlehen/offen liefert Liste (200)",
+            f"{len(of)} offene Monate" if isinstance(of, list) else str(of)[:120])
+
+    c = sqlite3.connect(str(db))
+    objekt_id = c.execute("select id from objekt order by id limit 1").fetchone()[0]
+    c.close()
+    br.open(URL + f"/#/objekt/{objekt_id}")
+    br.wait_bis('(document.querySelector("main")?.innerText || "").includes("Finanzierung")')
+    hat = br.eval('(document.querySelector("main")?.innerText || "").includes("Finanzierung")')
+    r.check(bool(hat), "Objekt-Seite zeigt die Überschrift „Finanzierung“")
+
+    # Kurz-Flow auf der Temp-DB (fällig am 1. → der laufende Monat ist sofort offen)
+    monat = datetime.now().strftime("%Y-%m")
+    body = {"objekt_id": objekt_id, "bezeichnung": "VALIDIERUNG Testkredit", "rate": "100,00",
+            "erste_rate": monat, "faellig_tag": 1}
+    neu = br.eval('(async () => JSON.stringify(await (await fetch("/api/darlehen", { method: "POST", '
+                  'headers: { "Content-Type": "application/json" }, body: ' + json.dumps(json.dumps(body)) + ' })).json()))()')
+    did = neu.get("id") if isinstance(neu, dict) else None
+    r.check(did is not None, "Flow: Darlehen angelegt", str(neu)[:120])
+    if did is None:
+        return
+    br.open(URL + "/#/buchungen?status=zu_bestaetigen")
+    da = br.wait_bis('document.body.innerText.includes("VALIDIERUNG Testkredit")')
+    r.check(bool(da), "Flow: Kreditrate erscheint unter „Zu bestätigen“")
+    br.open(URL + f"/#/kreditrate/{did}/{monat}")
+    br.wait_bis('!!document.querySelector("form")')
+    br.eval(INJECT)
+    z = br.eval('window.__v.setze("Zinsen €", "100,00")')
+    t = br.eval('window.__v.setze("Tilgung €", "0")')
+    br.eval('window.__v.klick("Kreditrate buchen")')
+    gebucht = br.wait_bis('document.body.innerText.includes("Kreditrate gebucht")')
+    r.check(bool(gebucht), "Flow: Bestätigen bucht die Kreditrate", f"Felder: {z}/{t}")
+    br.open(URL + "/#/buchungen")
+    in_liste = br.wait_bis('document.body.innerText.includes("Zinsen VALIDIERUNG Testkredit")')
+    r.check(bool(in_liste), "Flow: Zins-Buchung erscheint in den Buchungen")
+    br.screenshot(out / "desktop" / "flow-kreditrate.png")
+
+
 # ----------------------------------------------------------------- Filter-Matrix
 
 
@@ -854,6 +902,7 @@ def main() -> int:
             seiten_pruefen(br, routen, out, r, args.baseline)
         if not args.nur_seiten:
             flows(br, pw, out, r)
+            darlehen_checks(br, r, out, data_dir / "Datenbank" / "reimora.sqlite")
             filter_matrix(br, r, out)
         if not args.kein_live:
             live_smoke(r, br)

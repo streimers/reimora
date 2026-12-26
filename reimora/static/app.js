@@ -829,6 +829,7 @@ const TREFFER = { zahlung: ["Buchung", (x) => "#/buchung/" + x.id], vorgang: ["T
   weg: ["WEG", (x) => "#/weg/" + x.id],
   ereignis: ["Ereignis", (x) => (x.weg_id ? "#/weg/" + x.weg_id : x.mietverhaeltnis_id ? "#/mietverhaeltnis/" + x.mietverhaeltnis_id : "#/objekt/" + x.objekt_id) + "?ereignis=" + x.id],
   vertrag: ["Vertrag", (x) => "#/objekt/" + x.objekt_id + "?vertrag=" + x.id],
+  darlehen: ["Finanzierung", (x) => "#/objekt/" + x.objekt_id + "?darlehen=" + x.id],   // 0.14.0: Kreditraten-Turnus
   // 0.13.1 (L-46/U-28): Soll-Zeilen verlinken auf das Mietverhältnis, Verlaufs-Begründungen auf den Datensatz
   sollstellung: ["Soll-Zeile", (x) => "#/mietverhaeltnis/" + x.mietverhaeltnis_id],
   aenderung: ["Verlauf", (x) => x.zahlung_id ? "#/buchung/" + x.zahlung_id : x.vorgang_id ? "#/ticket/" + x.vorgang_id
@@ -837,7 +838,7 @@ const TREFFER = { zahlung: ["Buchung", (x) => "#/buchung/" + x.id], vorgang: ["T
 
 async function viewSuche() {
   const q = hashQuery().get("q") || "";
-  const box = h("div", { class: "search-treffer" }); const feld = h("input", { type: "search", class: "breit", placeholder: "Buchungen, Tickets, Kontakte, Objekte, Mietverhältnisse, Ereignisse, Verträge …", value: q, autocomplete: "off", "aria-label": "Suchbegriff" });
+  const box = h("div", { class: "search-treffer" }); const feld = h("input", { type: "search", class: "breit", placeholder: "Buchungen, Tickets, Kontakte, Objekte, Mietverhältnisse, Ereignisse, Verträge, Finanzierungen …", value: q, autocomplete: "off", "aria-label": "Suchbegriff" });
   let nr = 0, timer = null;
   // Live-Suche: 300 ms nach dem letzten Tastendruck; nur die jüngste Antwort zählt, Enter/Knopf suchen sofort
   const suche = async () => {
@@ -882,6 +883,7 @@ function route() {
     case "mieteingang": { const p = hashPath(); return p[2] ? viewMieteingangMonat(+p[1], p[2]) : um("#/buchungen?status=offen"); }
     case "weg": return a ? viewWeg(+a) : um("#/daten/wege");
     case "wegzahlung": { const p = hashPath(); return p[2] ? viewWegZahlung(+p[1], p[2]) : um("#/daten/wege"); }
+    case "kreditrate": { const p = hashPath(); return p[2] ? viewKreditrate(+p[1], p[2]) : um("#/buchungen?status=zu_bestaetigen"); }   // 0.14.0: Kreditrate bestätigen
     case "objekt": return a ? viewObjekt(+a) : um("#/daten/objekte");
     case "kontakt": return a ? viewKontakt(+a) : um("#/daten/kontakte");
     case "admin": return a === "einstellungen" ? viewAdmin("einstellungen") : viewAdmin(a === null ? null : "betrieb");

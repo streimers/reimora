@@ -7,7 +7,8 @@ const centEingabe = (cent) => (cent / 100).toFixed(2).replace(".", ",");
 
 // Offene Monatsvorgänge als Pseudo-Zeilen für den Offen-Filter der Buchungsliste und die Kachel-Zähler
 async function offeneMonatsvorgaenge() {
-  const [miete, weg] = await Promise.all([api("/mieteingang/offen"), api("/wege/offen").catch(() => [])]);
+  const [miete, weg, darlehen] = await Promise.all([api("/mieteingang/offen"),
+    api("/wege/offen").catch(() => []), api("/darlehen/offen").catch(() => [])]);
   const zeilen = [];
   for (const m of miete)
     zeilen.push({ art: "mieteingang", href: `#/mieteingang/${m.mietverhaeltnis_id}/${m.periode}`,
@@ -17,6 +18,11 @@ async function offeneMonatsvorgaenge() {
     zeilen.push({ art: "weg", href: `#/wegzahlung/${w.weg_id}/${w.periode}`,
       titel: `WEG-Zahlung ${w.bezeichnung}`, unter: `${monatsName(w.periode)} · offen ${euro(w.offen_cent)}`,
       betrag: euro(w.offen_cent), ueberfaellig: w.periode < lokalHeute().slice(0, 7), periode: w.periode });
+  // 0.14.0 (dritter Turnus): Kreditraten; ueberfaellig kommt vom Server (faellig < heute), nicht aus einem Periodenvergleich
+  for (const d of darlehen)
+    zeilen.push({ art: "darlehen", href: `#/kreditrate/${d.darlehen_id}/${d.periode}`,
+      titel: `Kreditrate ${d.bezeichnung}`, unter: `${monatsName(d.periode)} · offen ${euro(d.offen_cent)}`,
+      betrag: euro(d.offen_cent), ueberfaellig: d.ueberfaellig, periode: d.periode });
   return zeilen;
 }
 
@@ -280,6 +286,51 @@ async function viewWegZahlung(wid, periode) {
         " ", h("a", { class: "btn sek", href: `#/weg/${wid}` }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral
     box.replaceChildren(h("a", { href: `#/weg/${wid}` }, "← WEG"),
       h("p", { class: "muted" }, "Je Einheit entstehen zwei Buchungen: „Hausgeld {Einheit} {Monat}“ ohne Rücklagenanteil (Sofort) und „Erhaltungsrücklage {Einheit} {Monat}“ (positiv, steuerart „keine“, zählt in den WEG-Topf). Haken weg = nichts an die WEG schulden (Soll 0 mit Grund)."),
+      form);
+  });
+}
+
+// ---------------------------------------------------------------- Kreditrate bestätigen (0.14.0, dritter Turnus)
+async function viewKreditrate(did, periode) {
+  const box = h("div");
+  rahmen("buchungen", box, "Kreditrate", null, null, "…", "");
+  await guard(box, async () => {
+    const s = await api(`/darlehen/${did}/soll/${periode}`);
+    // Titel = Monat, Untertitel = Darlehensname
+    const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
+    if (titelEl) titelEl.textContent = monatsName(periode);
+    if (unterEl) unterEl.textContent = s.bezeichnung;
+    const msg = h("div");
+    const datum = h("input", { type: "date", required: true, value: lokalHeute() });
+    const zins = h("input", { inputmode: "decimal", value: centEingabe(s.vorbelegung.zins_cent) });
+    const tilgung = h("input", { inputmode: "decimal", value: centEingabe(s.vorbelegung.tilgung_cent) });
+    const akzeptiert = h("input", { type: "checkbox" });
+    const notiz = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+    const liveSumme = h("span", { class: "muted" }, "");
+    const summe = () => {
+      try { const z = eurCent(zins.value, "Zinsen"), t = eurCent(tilgung.value, "Tilgung");
+        liveSumme.textContent = `Summe: ${euro((z || 0) + (t || 0))} von Rate ${s.rate} · offen ${euro(s.offen_cent)}`; }
+      catch (_) { liveSumme.textContent = "Summe: Betrag erwartet (z. B. 123,45)"; }
+    };
+    zins.addEventListener("input", summe); tilgung.addEventListener("input", summe); summe();
+    const form = h("form", { class: "grid", onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api("/darlehen/rate", { json: { darlehen_id: did, periode: s.periode, datum: datum.value,
+          zins: zins.value, tilgung: tilgung.value, akzeptiert: akzeptiert.checked ? 1 : 0, notiz: notiz.value } });
+        msg.replaceChildren(h("div", { class: "ok" }, `Kreditrate gebucht: ${r.buchungen.length} Buchung(en). `,
+          h("a", { href: "#/objekt/" + r.objekt_id }, "zum Objekt")));
+        box.replaceChildren(h("a", { href: "#/objekt/" + r.objekt_id }, "← Objekt"), msg);
+      } catch (err) { meldung(msg, err.message); }
+    } },
+      fld("Zahlung am", datum),
+      fld("Zinsen €", zins), fld("Tilgung €", tilgung), h("div", { class: "voll" }, liveSumme),
+      h("div", { class: "voll" }, h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)")),
+      fld("Notiz / Grund (Pflicht bei Abweichung)", notiz, "voll"),
+      h("div", { class: "voll" }, h("button", { type: "submit" }, "Kreditrate buchen"), " ",
+        h("a", { class: "btn sek", href: `#/objekt/${s.objekt_id}` }, "Abbrechen")), msg);
+    box.replaceChildren(h("a", { href: `#/objekt/${s.objekt_id}` }, "← Objekt"),
+      h("p", { class: "muted" }, `Rate ${s.rate} € — Zinsen + Tilgung, Summe = Rate. „Differenz akzeptiert“ mit Grund setzt das Soll dieses Monats auf die gebuchten Beträge; ein Posten 0 wird nicht gebucht.`),
       form);
   });
 }

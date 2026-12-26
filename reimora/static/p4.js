@@ -150,7 +150,8 @@ async function viewObjekt(id) {
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
         h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : h("p", { class: "muted" }, "Keine."),
-      chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu), vertragBlock(o, kontakte, neu),
+      chronikBlock(o.ereignisse, o.tickets, { objekt_id: id }, neu, "#/tickets?neu=1"), zaehlerBlock(o, neu),
+      darlehenBlock(o, kontakte, neu), vertragBlock(o, kontakte, neu),
       await verlaufBlock("objekt", id));   // 0.13.1 (L-10): Löschen steht oben rechts
     springeZuEintrag();
   });
@@ -344,4 +345,70 @@ async function viewMietverhaeltnis(id) {
       await verlaufBlock("mietverhaeltnis", id));   // 0.13.1 (L-10): Löschen steht oben rechts
     springeZuEintrag();
   });
+}
+
+// ---------------------------------------------------------------- Finanzierung / Darlehen am Objekt (0.14.0, dritter Turnus)
+function darlehenFelder(d, kontakte) {
+  d = d || {};
+  const bez = h("input", { required: true, placeholder: "z. B. 355K Kredit", value: d.bezeichnung || "" });
+  const bank = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), d.bank_kontakt_id ?? "", "– keine Bank –"));
+  const betrag = h("input", { inputmode: "decimal", placeholder: "z. B. 355.000,00", value: d.darlehensbetrag || "" });
+  const rate = h("input", { inputmode: "decimal", required: true, placeholder: "z. B. 1.363,79", value: d.rate || "" });
+  const beginn = h("input", { type: "date", value: d.beginn || "" });
+  const erste = h("input", { type: "month", required: true, value: d.erste_rate || "" });
+  const ftag = h("input", { type: "number", min: 1, max: 31, value: d.faellig_tag ?? 28 });
+  const szins = h("input", { inputmode: "decimal", placeholder: "z. B. 1.011,75", value: d.start_zins_cent ? cents(d.start_zins_cent) : "" });
+  const stilgung = h("input", { inputmode: "decimal", placeholder: "z. B. 352,04", value: d.start_tilgung_cent ? cents(d.start_tilgung_cent) : "" });
+  const sollzins = h("input", { value: d.sollzins || "" }), tilgungssatz = h("input", { value: d.tilgungssatz || "" });
+  const zinsbindung = h("input", { value: d.zinsbindung || "" }), laufzeit = h("input", { value: d.laufzeit || "" });
+  const sondertilgung = h("input", { value: d.sondertilgung || "" });
+  const notiz = h("textarea", { rows: 3 }, d.notiz || "");
+  return { werte: () => ({ bezeichnung: bez.value, bank_kontakt_id: bank.value ? +bank.value : null,
+      darlehensbetrag: leer(betrag.value), rate: rate.value, beginn: leer(beginn.value), erste_rate: erste.value,
+      faellig_tag: +ftag.value, start_zins: szins.value, start_tilgung: stilgung.value, sollzins: leer(sollzins.value),
+      tilgungssatz: leer(tilgungssatz.value), zinsbindung: leer(zinsbindung.value), laufzeit: leer(laufzeit.value),
+      sondertilgung: leer(sondertilgung.value), notiz: leer(notiz.value) }),
+    felder: [fld("Bezeichnung", bez), fld("Bank (Kontakt)", bank), fld("Darlehensbetrag €", betrag), fld("Rate €", rate),
+      fld("Beginn (Auszahlung)", beginn), fld("Erste Rate", erste), fld("Fällig am (1–31)", ftag),
+      fld("Start Zinsen €", szins), fld("Start Tilgung €", stilgung), fld("Sollzins", sollzins), fld("Tilgungssatz", tilgungssatz),
+      fld("Zinsbindung", zinsbindung), fld("Laufzeit", laufzeit), fld("Sondertilgung", sondertilgung), fld("Notiz", notiz, "voll")] };
+}
+
+function darlehenBlock(o, kontakte, neuladen) {
+  const msg = h("div"), f = darlehenFelder(null, kontakte);
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
+    e.preventDefault();
+    try { await api("/darlehen", { json: { ...f.werte(), objekt_id: o.id } }); neuladen(); } catch (err) { meldung(msg, err.message); }
+  } }, ...f.felder);
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Darlehen erfassen"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));
+  const anlegen = h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Darlehen erfassen")), form);
+  if (hashQuery().get("neu") === "1") anlegen.setAttribute("open", "");   // ?neu=1 öffnet das Panel (wie die Listen-Seiten)
+  const zeile = (d) => {
+    const el = h("div", { class: "item", id: "darlehen-" + d.id }, h("div", { class: "t" }, [d.bezeichnung, d.bank && h("span", { class: "tag" }, d.bank)].filter(Boolean)),
+      h("div", { class: "s" }, [[`Rate ${d.rate} €`, d.sollzins && `Sollzins ${d.sollzins}`, d.tilgungssatz && `Tilgungssatz ${d.tilgungssatz}`,
+        d.zinsbindung && `Zinsbindung ${d.zinsbindung}`, d.laufzeit && `Laufzeit ${d.laufzeit}`,
+        d.sondertilgung && `Sondertilgung ${d.sondertilgung}`, d.beginn && `Beginn ${fmtD(d.beginn)}`,
+        d.erste_rate && `erste Rate ${fmtP(d.erste_rate)}`].filter(Boolean).join(" · "),
+        d.notiz ? h("div", {}, d.notiz) : null]),
+      h("div", { class: "b" }, (d.offene_monate || []).map((m) =>
+          h("a", { class: "tag gelb", href: `#/kreditrate/${d.id}/${m.periode}` }, "Zu bestätigen")), " ",
+        h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(darlehenBearbeiten(d, kontakte, neuladen)) }, "ändern"), " ",
+        h("button", { class: "sek", type: "button", onclick: () => loesche("darlehen", d.id, "Darlehen", neuladen, msg) }, "löschen")));
+    return el;
+  };
+  return h("div", {}, h("h2", {}, "Finanzierung"), anlegen, msg,
+    o.darlehen && o.darlehen.length ? h("div", { class: "liste" }, o.darlehen.map(zeile))
+      : h("p", { class: "muted" }, "Keine Darlehen. Je Kredit entsteht monatlich ein Eintrag „Kreditrate …“ unter „Zu bestätigen“."));
+}
+
+function darlehenBearbeiten(d, kontakte, neuladen) {
+  const msg = h("div"), f = darlehenFelder(d, kontakte), grund = h("input", { placeholder: "optional: Begründung" });
+  const form = h("form", { class: "grid", onsubmit: async (e) => {
+    e.preventDefault();
+    try { await api("/darlehen/" + d.id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); neuladen(); } catch (err) { meldung(msg, err.message); }
+  } }, ...f.felder, fld("Begründung", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neuladen)), msg);   // W3
+  return form;
 }

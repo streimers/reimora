@@ -26,7 +26,7 @@ const LOESCH_PFAD = {
   kontakt: "/kontakte/", objekt: "/objekte/", mietverhaeltnis: "/mietverhaeltnisse/", mietanpassung: "/mietanpassungen/",
   sollstellung: "/sollstellungen/", vorgang: "/vorgaenge/", eintrag: "/eintraege/", zahlung: "/zahlungen/",
   zaehler: "/zaehler/", zaehlerstand: "/zaehlerstaende/", vertrag: "/vertraege/", ereignis: "/ereignisse/",
-  weg: "/wege/", weg_einheit: "/wege/einheiten/",
+  weg: "/wege/", weg_einheit: "/wege/einheiten/", darlehen: "/darlehen/",   // 0.14.0: Finanzierung
 };
 async function loesche(tabelle, id, was, nachher, msg) {
   try {
@@ -44,7 +44,7 @@ async function loesche(tabelle, id, was, nachher, msg) {
 
 function springeZuEintrag() {
   const q = hashQuery();
-  for (const k of ["ereignis", "vertrag"]) {
+  for (const k of ["ereignis", "vertrag", "darlehen"]) {   // 0.14.0: Finanzierung am Objekt
     const id = q.get(k);
     const el = id && document.getElementById(`${k}-${id}`);
     if (el) { el.classList.add("fokus"); el.scrollIntoView({ block: "center" }); }

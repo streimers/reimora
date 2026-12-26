@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.14.0 — Dritter Turnus: Kreditraten
+
+- **Finanzierung am Objekt:** neuer Block „Finanzierung“ mit Darlehen-Datensatz je Kredit (Bezeichnung, Bank,
+  Darlehensbetrag, Rate, Beginn, erste Rate, fällig am, Startwerte, Sollzins/Tilgungssatz, Zinsbindung, Laufzeit,
+  Sondertilgung, Notiz); Anlegen, Bearbeiten (mit Grund) und Löschen mit Kaskadenvorschau direkt am Objekt.
+- **Monatliche Kreditraten:** je Kredit und Monat entsteht eine Soll-Zeile (Soll = nur die Rate) und ein eigener
+  Eintrag „Kreditrate …“ unter „Zu bestätigen“ (Dashboard-Kachel, Buchungsliste, Offen-Filter).
+  `ueberfaellig` rechnet der Server (fällig < heute). Neue Monate erscheinen ohne Detail-Aufruf (Roll-forward beim Laden).
+- **Bestätigen bucht zwei Ausgaben:** Zinsen (Kategorie Zinsen, Steuerart Finanzierung) und Tilgung (Kategorie Tilgung,
+  Steuerart „keine“, nur wenn > 0), Namen „Zinsen/Tilgung {Kredit} {Monat}“, Empfänger = Bank, `quelle` bleibt leer
+  (Kredit-Topf in der Auswertung zählt weiter korrekt). Teilzahlungen summieren sich; „Differenz akzeptieren“ mit
+  Pflicht-Grund setzt das Soll auf gezahlt. Storno löst Zins- und Tilgungsanteil getrennt.
+- **Fälligkeitstag nachziehen:** Änderungen an „fällig am“ ziehen unbezahlte, nicht manuelle Soll-Zeilen mit;
+  ohne Änderung schreibt der Soll-Erzeuger keinen Verlaufseintrag mehr.
+- **Suche:** neuer Treffertyp „Finanzierung“ (auch nach Bankumbenennung aktuell), Sprungmarke `?darlehen=`,
+  Suchfeld erwähnt Finanzierungen.
+- **MCP:** 8 neue Werkzeuge (`darlehen`, `darlehen_detail`, `darlehen_neu`, `darlehen_aendern`, `darlehen_loeschen`,
+  `darlehen_offen`, `darlehen_soll_monat`, `darlehen_rate_bestaetigen`), Katalog 86; MCP-Löschen aktualisiert den Suchindex.
+- **Vollexport:** Blätter „Darlehen“, „Darlehen-Sollstellungen“, „Darlehen-Zahlungen“.
+- **Migration 017** (Tabellen `darlehen`, `darlehen_sollstellung`, `darlehen_zahlung`), läuft beim ersten Start automatisch.
+- **Monatsprüfung:** `erste_rate`/`periode` auf gültigen Monat (01–12) geprüft.
+- **SW-Cache** `reimora-shell-v35`.
+
 ## 0.13.3 — Ticketfilter korrigiert, Filtertests 26.12.2026
 
 - **Ticketliste:** Ohne Statusauswahl („alle Status“) zeigt die Liste alle Tickets einschließlich erledigter und
