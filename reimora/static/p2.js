@@ -28,6 +28,8 @@ const dateiFeld = (label, el, cls, texte = {}) => {
     puffer = puffer.filter((_, j) => j !== i);
     sync();
   };
+  // 0.14.9 (A-137): Puffer wirklich leeren — nach erfolgreichem Buchen bleibt sonst der alte Beleg hängen
+  el.dateiLeeren = () => { puffer = []; el.value = ""; sync(); };
   el.addEventListener("change", () => { puffer = [...puffer, ...(el.files || [])]; sync(); });   // L-07: sammeln statt ersetzen
   sync();
   return fld(label, h("div", { class: "datei-feld" }, el, h("span", { class: "datei-zeile" }, h("button", { type: "button", class: "datei-knopf", onclick: () => el.click() }, icon("paperclip"), knopfText), status), liste), cls);
@@ -481,7 +483,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Ausgabe ${z.betrag} € gebucht (${z.steuerart}${z.steuerjahr ? ", Steuerjahr " + z.steuerjahr : ", offen"}). `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")),
           z.steuerjahr_hinweis ? steuerjahrWahl(z) : null);
-        ab.value = ""; wegTopf.checked = false; beleg.value = ""; beleg.dispatchEvent(new Event("change"));
+        ab.value = ""; wegTopf.checked = false; beleg.dateiLeeren();
       } catch (err) { meldung(ergebnis, err.message); }
       finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
@@ -567,7 +569,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
           return;                       // Knopf bleibt gesperrt (finally prüft die Meldung)
         }
         ergebnis.replaceChildren(h("div", { class: "ok" }, `Einnahme ${z.betrag} € gebucht. `, h("a", { href: "#/buchung/" + z.id }, "Buchung ansehen")));
-        ev.value = ""; eb.value = ""; eemp.value = ""; en2.value = ""; eweg.checked = false; evorlagenSelect.value = ""; ebeleg.value = ""; ebeleg.dispatchEvent(new Event("change")); evorlage.hidden = true;
+        ev.value = ""; eb.value = ""; eemp.value = ""; en2.value = ""; eweg.checked = false; evorlagenSelect.value = ""; ebeleg.dateiLeeren(); evorlage.hidden = true;
       } catch (err) { meldung(ergebnis, err.message); }
       finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, fld("Vorlage: bestehende Einnahme wählen", evorlagenSelect, "voll"), evorlage,

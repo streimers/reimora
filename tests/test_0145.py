@@ -55,8 +55,9 @@ def test_buchungsliste_farb_klassen_und_ohne_pfeile():
 def test_dashboard_quelle_alle_offenen_und_kacheln():
     app = lies("app.js")
     d = app.split("async function viewDashboard()")[1].split("// ---------------------------------------------------------------- Auswertungen")[0]
-    # Kacheln jahr-übergreifend, „Zu bestätigen“ unverändert
-    assert '#/buchungen?status=bezahlt&jahr=alle' in d
+    # 0.14.9 (A-206): Kachel 1 = Saldo des Jahres (Auswertungen), Unbezahlt alle Jahre, Bestätigen ohne Jahr
+    assert '#/auswertungen?jahr=" + u.jahr' in d
+    assert '#/buchungen?status=bezahlt&jahr=alle' not in d
     assert '#/buchungen?status=offen&jahr=alle' in d
     assert '#/buchungen?status=zu_bestaetigen' in d and 'status=zu_bestaetigen&jahr' not in d
     # Aufklapper-Tokens vorhanden, alte Links weg

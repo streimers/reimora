@@ -424,11 +424,12 @@ async function viewDashboard() {
       todosAufklapp.setAttribute("aria-expanded", todosOffen ? "true" : "false");
       todosAufklapp.textContent = todosOffen ? "weniger anzeigen" : `alle anzeigen (${todos.length})`;
     } }, `alle anzeigen (${todos.length})`) : null;
+    const saldoJahr = u.werte.einnahmen_alle_cent - u.werte.gesamt_cent;   // 0.14.9 (A-206): Saldo des laufenden Jahres
     box.replaceChildren(
       zahlenReihe(
-        zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt&jahr=alle"),
+        zahlenZelle("Saldo", euro(saldoJahr), "in diesem Jahr", saldoJahr < 0 ? "open" : "bezahlt", saldoJahr < 0, "#/auswertungen?jahr=" + u.jahr),   // 0.14.9 (A-206): ersetzt „Beglichen über alle Jahre“
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
-        zahlenZelle("Bestätigen", String(monate.length), monate.length ? zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge") : "", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.8 (A-203 d): bei 0 kein zweites „0“
+        zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.9 (A-207): feste Detailzeile ohne Zähler (ersetzt A-203 d)
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
@@ -663,7 +664,7 @@ async function viewBuchungen(oeffnen = false) {
     const zahlen = zahlenReihe(
       zahlenZelle("Beglichen", euro(sum(kBezahlt)), zaehlText(kBezahlt.length, "Buchung", "Buchungen") + " beglichen", "bezahlt", false, kachelLink("bezahlt")),
       zahlenZelle("Unbezahlt", euro(sum(kOffen)), zaehlText(kOffen.length, "offener Posten", "offene Posten"), "open", sum(kOffen) > 0, kachelLink("offen")),
-      zahlenZelle("Bestätigen", String(monate.length), monate.length ? zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge") : "", "warn", monate.length > 0, kachelLink("zu_bestaetigen")));   // 0.14.8 (A-203 d)
+      zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, kachelLink("zu_bestaetigen")));   // 0.14.9 (A-207): feste Detailzeile ohne Zähler
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams());
@@ -711,7 +712,7 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
       h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
-        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
+        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Monatsvorgang") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
         z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
       h("span", { class: "booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
     aktion === "bezahlen"

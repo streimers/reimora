@@ -69,7 +69,9 @@ async function adminBetrieb(box, msg, neu) {
   };
 
   // Exporte
-  const von = h("input", { type: "date" }), bis = h("input", { type: "date" }), exMsg = h("div");
+  // 0.14.9 (A-126): von/bis mit dem laufenden Jahr vorbelegen (lokales Datum)
+  const jahrJetzt = new Date().getFullYear();
+  const von = h("input", { type: "date", value: `${jahrJetzt}-01-01` }), bis = h("input", { type: "date", value: `${jahrJetzt}-12-31` }), exMsg = h("div");
   const exportKnopf = (pfad, text) => h("button", { onclick: async () => {
     try {
       const r = await api(pfad, { json: { von: von.value || undefined, bis: bis.value || undefined } });

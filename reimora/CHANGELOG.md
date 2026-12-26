@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.9 — Mini-Paket: Beleg-Puffer, Export-Vorbelegung, Saldo-Kachel, Monatsvorgang
+
+- **Beleg-Puffer geleert (A-137):** `dateiFeld` in `p2.js` hat `el.dateiLeeren()` (Puffer leeren,
+  Input leeren, neu zeichnen); Ausgabe- und Einnahme-Formular rufen es nach erfolgreichem Buchen
+  auf — derselbe Beleg hängt nicht mehr an der nächsten Buchung.
+- **Export-Felder vorbelegt (A-126):** Admin → Exporte zeigt von/bis mit dem laufenden Jahr
+  (01.01./31.12.); das mobile Logo war bereits seit 0.13.1 ein Link.
+- **Dashboard-Kachel „Saldo“ (A-206):** Kachel 1 zeigt den Saldo des laufenden Jahres
+  (Einnahmen − Ausgaben), Detail „in diesem Jahr“, Link auf `#/auswertungen?jahr=<jahr>`,
+  grün bei ≥ 0 / rot bei < 0. Die untere Jahres-Karte bleibt unverändert.
+- **„Monatsvorgang“ statt „Turnus“ (A-207):** Kachel „Bestätigen“ zeigt fest „Monatsvorgänge“
+  (kein Zähler, auch bei 0) — Dashboard und Buchungen; Listen-Tag „Turnus“ heißt jetzt
+  „Monatsvorgang“.
+- Tests: `test_0149.py` neu, `test_0131.py`/`test_0148.py` angepasst, Version 0.14.9, SW-Cache v44.
+
 ## 0.14.8 — Kleinkram mobil (A-203 a–h)
 
 - **Touch-Höhe `summary`:** `details>summary { … min-height:40px }` — „Historie (N)“-Zeilen
