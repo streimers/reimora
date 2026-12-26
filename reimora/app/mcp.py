@@ -343,6 +343,50 @@ TOOLS = [
      "(Grund Pflicht). Storno einer Buchung löst die Verknüpfung, der Monat gilt wieder als offen.",
      "inputSchema": _schema({"weg_id": INTEGER, "periode": STRING, "datum": STRING, "grund": STRING, "quelle": STRING,
                               "einheiten": OBJEKTE}, ("weg_id", "periode", "datum", "einheiten"))},
+    # --- Darlehen / Kreditraten (0.14.0, dritter Turnus)
+    {"name": "darlehen", "description": "Darlehen (Kredite) auflisten (mit Bank, Rate formatiert und Anzahl offener Monate).",
+     "inputSchema": _schema()},
+    {"name": "darlehen_detail", "description": "Ein Darlehen mit Feldern, Verlauf und allen Monaten (bezahlt/offen) laden.",
+     "inputSchema": _schema({"id": INTEGER}, ("id",))},
+    {"name": "darlehen_neu", "description": "Darlehen (Kredit) an einem Objekt anlegen. Pflicht: objekt_id, bezeichnung, "
+     "rate (Euro-Text, monatliche Gesamtrate), erste_rate (JJJJ-MM). Optional: bank_kontakt_id, darlehensbetrag, "
+     "beginn (JJJJ-MM-TT, Auszahlung), faellig_tag (1–31, Standard 28), start_zins/start_tilgung (Euro-Text, "
+     "Vorbelegung der Bestätigungsmaske), sollzins, tilgungssatz, zinsbindung, laufzeit, sondertilgung, notiz. "
+     "Sollstellungen (erste Rate bis heute+1 Monat) entstehen automatisch.",
+     "inputSchema": _schema({"objekt_id": INTEGER, "bezeichnung": STRING, "bank_kontakt_id": INTEGER,
+                              "darlehensbetrag": STRING, "rate": STRING, "beginn": STRING, "erste_rate": STRING,
+                              "faellig_tag": INTEGER, "start_zins": STRING, "start_tilgung": STRING,
+                              "sollzins": STRING, "tilgungssatz": STRING, "zinsbindung": STRING, "laufzeit": STRING,
+                              "sondertilgung": STRING, "notiz": STRING},
+                             ("objekt_id", "bezeichnung", "rate", "erste_rate"))},
+    {"name": "darlehen_aendern", "description": "Darlehen ändern (nur angegebene Felder; Felder wie darlehen_neu). "
+     "grund (Pflicht) landet im Änderungsverlauf; unbezahlte Sollstellungen werden nachgezogen.",
+     "inputSchema": _schema({"id": INTEGER, "bezeichnung": STRING, "bank_kontakt_id": INTEGER,
+                              "darlehensbetrag": STRING, "rate": STRING, "beginn": STRING, "erste_rate": STRING,
+                              "faellig_tag": INTEGER, "start_zins": STRING, "start_tilgung": STRING,
+                              "sollzins": STRING, "tilgungssatz": STRING, "zinsbindung": STRING, "laufzeit": STRING,
+                              "sondertilgung": STRING, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
+    {"name": "darlehen_loeschen", "description": "Darlehen löschen (Grund Pflicht). Kaskade: Darlehen-Sollstellungen "
+     "und Zahlungs-Verknüpfungen; die gebuchten Zahlungen bleiben bestehen.",
+     "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
+    {"name": "darlehen_offen", "description": "Offene Kreditraten-Monate auflisten (je Darlehen und Periode, mit "
+     "offenem Betrag und ueberfaellig = fällig < Stichtag).",
+     "inputSchema": _schema({"stand": STRING})},
+    {"name": "darlehen_soll_monat", "description": "Monatsansicht Kreditrate laden: Rate, fällig, bezahlt, offen, "
+     "gezahlte Zinsen/Tilgung und Vorbelegung (zuletzt bestätigte Aufteilung, sonst Startwerte).",
+     "inputSchema": _schema({"darlehen_id": INTEGER, "periode": STRING, "stand": STRING},
+                            ("darlehen_id", "periode"))},
+    {"name": "darlehen_rate_bestaetigen", "description": "Monatsvorgang Kreditrate: bis zu zwei Ausgaben — "
+     "„Zinsen {Bezeichnung} {Monat}“ (Kategorie Zinsen, Steuerart Finanzierung) und „Tilgung {Bezeichnung} {Monat}“ "
+     "(Kategorie Tilgung, Steuerart 'keine', nur wenn > 0) — plus Verknüpfung auf der Soll-Zeile. Pflicht: "
+     "darlehen_id, periode (JJJJ-MM), datum, zins und/oder tilgung (Euro-Text). Summe < Rate ohne akzeptiert = "
+     "Teilzahlung (Monat bleibt offen); akzeptiert (bool) mit notiz (Pflicht, Grund) setzt das Soll dieses Monats "
+     "auf die gebuchten Beträge. Storno einer Buchung löst die Verknüpfung (komponentenweise), der Monat gilt "
+     "wieder als offen.",
+     "inputSchema": _schema({"darlehen_id": INTEGER, "periode": STRING, "datum": STRING, "zins": STRING,
+                              "tilgung": STRING, "zins_cent": INTEGER, "tilgung_cent": INTEGER,
+                              "akzeptiert": BOOLEAN, "notiz": STRING},
+                             ("darlehen_id", "periode", "datum"))},
 ]
 _TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
 
@@ -451,12 +495,19 @@ def _dispatch(name, args, conn):
     if name == "vollexport":
         von, bis = exporter.zeitraum(args.get("von"), args.get("bis"))
         return exporter.vollexport(conn, von=von, bis=bis)
-    if name in ("wege", "weg_detail", "mieteingang_offen", "mieteingang_monat", "weg_monate_offen", "weg_soll_monat"):
+    if name in ("wege", "weg_detail", "mieteingang_offen", "mieteingang_monat", "weg_monate_offen", "weg_soll_monat",
+                "darlehen", "darlehen_detail", "darlehen_offen", "darlehen_soll_monat"):
         from . import weg as _weg
         if name == "wege":
             return _weg.liste(conn)
         if name == "weg_detail":
             return _weg.detail(conn, args["id"])
+        if name == "darlehen":
+            from . import darlehen as _dar
+            return _dar.liste(conn)
+        if name == "darlehen_detail":
+            from . import darlehen as _dar
+            return _dar.detail(conn, args["id"])
         stand = args.get("stand")
         heute = date.fromisoformat(stand) if stand else None
         if name == "mieteingang_offen":
@@ -465,7 +516,13 @@ def _dispatch(name, args, conn):
             return core.mieteingang_monat(conn, args["mietverhaeltnis_id"], args["periode"], heute)
         if name == "weg_monate_offen":
             return _weg.weg_monate(conn, heute)
-        return _weg.soll_monat(conn, args["weg_id"], args["periode"], heute)
+        if name == "darlehen_offen":
+            from . import darlehen as _dar
+            return _dar.darlehen_monate(conn, heute)
+        if name == "weg_soll_monat":
+            return _weg.soll_monat(conn, args["weg_id"], args["periode"], heute)
+        from . import darlehen as _dar
+        return _dar.soll_monat(conn, args["darlehen_id"], args["periode"], heute)
     return _schreiben(name, args, conn)
 
 
@@ -617,11 +674,24 @@ def _schreiben_p5(name, args, conn):
     if name == "weg_zahlung_bestaetigen":
         from . import weg as _weg
         return _ok(_weg.zahlung_bestaetigen(conn, args, wer=w))
+    # --- Darlehen / Kreditraten (0.14.0)
+    if name == "darlehen_neu":
+        from . import darlehen as _dar
+        return _ok(_dar.neu(conn, args, wer=w))
+    if name == "darlehen_aendern":
+        from . import darlehen as _dar
+        _grund(args)
+        return _ok(_dar.aendern(conn, args["id"], _ohne(args, "id"), wer=w))
+    if name == "darlehen_rate_bestaetigen":
+        from . import darlehen as _dar
+        r = _dar.rate_bestaetigen(conn, args, wer=w)
+        return _ok(r, periode=r["periode"], buchungen=r["buchungen"], offene_monate=r["offene_monate"])
     loesch_tools = {"kontakt_loeschen": "kontakt", "objekt_loeschen": "objekt",
                     "mietverhaeltnis_loeschen": "mietverhaeltnis", "mietanpassung_loeschen": "mietanpassung",
                     "sollstellung_loeschen": "sollstellung", "vorgang_loeschen": "vorgang",
                     "eintrag_loeschen": "eintrag", "zahlung_loeschen": "zahlung",
-                    "weg_loeschen": "weg", "weg_einheit_loeschen": "weg_einheit"}
+                    "weg_loeschen": "weg", "weg_einheit_loeschen": "weg_einheit",
+                    "darlehen_loeschen": "darlehen"}
     if name in loesch_tools:
         from . import loeschen
         return loeschen.loeschen(conn, loesch_tools[name], args["id"], args["grund"], wer=w)

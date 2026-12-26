@@ -75,4 +75,4 @@ def test_version_sw_mcp():
     from app import mcp
     namen = {t["name"] for t in mcp.TOOLS}
     assert not any(n.startswith("ruecklage_bewegung") for n in namen)
-    assert len(mcp.TOOLS) == 78
+    assert len(mcp.TOOLS) == 86        # 0.13.3: 78; 0.14.0 Runde 1: +8 Darlehen-Werkzeuge (Version selbst bleibt 0.13.3 bis Runde 2)

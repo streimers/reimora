@@ -453,6 +453,32 @@ def vollexport_wb(conn, von=None, bis=None):
               WHERE {w} ORDER BY e.weg_id, e.sortierung, s.periode""", p)))
     anzahl["Einstellungen"] = _blatt(wb, "Einstellungen", [("Schlüssel", "text"), ("Wert", "text")],
                                      ([r["key"], r["wert"]] for r in q("SELECT * FROM einstellung ORDER BY key")))
+    # 0.14.0 (§7): Darlehen — dritter Turnus; die Zahlungs-Verknüpfung gehört in den Vollexport
+    anzahl["Darlehen"] = _blatt(wb, "Darlehen", [
+        ("ID", "int"), ("Objekt-ID", "int"), ("Objekt", "text"), ("Bezeichnung", "text"), ("Bank", "text"),
+        ("Darlehensbetrag", "euro"), ("Rate", "euro"), ("Beginn", "datum"), ("erste Rate", "text"),
+        ("fällig am", "int"), ("Start Zinsen", "euro"), ("Start Tilgung", "euro"),
+        ("Sollzins", "text"), ("Tilgungssatz", "text"), ("Zinsbindung", "text"), ("Laufzeit", "text"),
+        ("Sondertilgung", "text"), ("Notiz", "text")],
+        ([d["id"], d["objekt_id"], d["objekt"], d["bezeichnung"], d["bank"], _eur_c(d["darlehensbetrag_cent"]),
+          _eur_c(d["rate_cent"]), _datum(d["beginn"]), d["erste_rate"], d["faellig_tag"],
+          _eur_c(d["start_zins_cent"]), _eur_c(d["start_tilgung_cent"]),
+          d["sollzins"], d["tilgungssatz"], d["zinsbindung"], d["laufzeit"], d["sondertilgung"], d["notiz"]]
+         for d in q("""SELECT d.*, o.bezeichnung AS objekt, k.name AS bank FROM darlehen d
+              LEFT JOIN objekt o ON o.id=d.objekt_id LEFT JOIN kontakt k ON k.id=d.bank_kontakt_id ORDER BY d.id""")))
+    w, p = lim("s.faellig")
+    anzahl["Darlehen-Sollstellungen"] = _blatt(wb, "Darlehen-Sollstellungen", [
+        ("ID", "int"), ("Darlehen-ID", "int"), ("Periode", "text"), ("Rate", "euro"),
+        ("fällig", "datum"), ("ausgeblendet", "text"), ("von Hand", "text")],
+        ([s["id"], s["darlehen_id"], s["periode"], _eur_c(s["rate_cent"]), _datum(s["faellig"]),
+          "ja" if s["ausgeblendet"] else None, "ja" if s["manuell"] else None]
+         for s in q(f"SELECT s.* FROM darlehen_sollstellung s WHERE {w} ORDER BY s.darlehen_id, s.periode", p)))
+    anzahl["Darlehen-Zahlungen"] = _blatt(wb, "Darlehen-Zahlungen", [
+        ("ID", "int"), ("Sollstellung-ID", "int"), ("Zins-Buchung-ID", "int"), ("Tilgung-Buchung-ID", "int"),
+        ("Zins", "euro"), ("Tilgung", "euro"), ("erstellt", "zeit")],
+        ([z["id"], z["darlehen_sollstellung_id"], z["zins_zahlung_id"], z["tilgung_zahlung_id"],
+          _eur_c(z["zins_cent"]), _eur_c(z["tilgung_cent"]), _zeit(z["erstellt"])]
+         for z in q("SELECT * FROM darlehen_zahlung ORDER BY id")))
 
     # Übersicht
     ws = uebersicht

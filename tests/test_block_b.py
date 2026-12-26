@@ -460,8 +460,8 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
               "VALUES (2026,'Rücklage',-3718,'Ausgabe','Erhaltungsrücklage','Sofort','ja','2026-06-30')")
     c.execute("INSERT INTO weg_sollstellung(weg_einheit_id,periode,hausgeld_cent,ruecklage_cent,faellig,"
               "bezahlt_hausgeld_id,bezahlt_ruecklage_id) VALUES (1,'2026-06',29900,3718,'2026-06-15',1,2)")
-    assert _db.migrate(c) == 16
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 16
+    assert _db.migrate(c) == 17
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 17
     cols = [r["name"] for r in c.execute("PRAGMA table_info(weg_sollstellung)")]
     assert "bezahlt_hausgeld_id" not in cols and "bezahlt_ruecklage_id" not in cols
     z = c.execute("SELECT * FROM weg_zahlung").fetchall()
@@ -469,7 +469,7 @@ def test_n2_migration_011_uebernimmt_vollzahlung(data_dir):
     assert z[0]["hausgeld_zahlung_id"] == 1 and z[0]["ruecklage_zahlung_id"] == 2
     assert (z[0]["hausgeld_cent"], z[0]["ruecklage_cent"]) == (29900, 3718)
     assert not c.execute("PRAGMA foreign_key_check").fetchall()
-    assert _db.migrate(c) == 16                                                       # idempotent
+    assert _db.migrate(c) == 17                                                       # idempotent
     c.close()
 
 

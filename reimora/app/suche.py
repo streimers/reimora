@@ -114,6 +114,21 @@ def reindex_weg(conn, wid):
     conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('weg',?,?,?)", (str(wid), w["bezeichnung"], text))
 
 
+def reindex_darlehen(conn, did):
+    """0.14.0: Darlehen durchsuchbar („355K Kredit“ muss auffindbar sein). Titel = Bezeichnung;
+    Text = Bank, Notiz, Darlehensbetrag, Rate (als Text)."""
+    _del(conn, "darlehen", did)
+    from .money import fmt_cent
+    d = conn.execute("SELECT d.*, k.name AS bank FROM darlehen d "
+                     "LEFT JOIN kontakt k ON k.id=d.bank_kontakt_id WHERE d.id=?", (did,)).fetchone()
+    if not d:
+        return
+    text = " ".join(str(x) for x in (d["bank"], d["notiz"],
+                                     fmt_cent(d["darlehensbetrag_cent"]), fmt_cent(d["rate_cent"])) if x)
+    conn.execute("INSERT INTO suche(typ,ref,titel,text) VALUES ('darlehen',?,?,?)",
+                 (str(did), d["bezeichnung"], text))
+
+
 def reindex_umfeld_kontakt(conn, kid):
     """Nach Änderung eines Kontakts: Kontakt selbst, Mietverhältnisse mit diesem Kontakt, Tickets mit diesem Kontakt."""
     reindex_kontakt(conn, kid)
@@ -143,7 +158,8 @@ def rebuild(conn):
         reindex_objekt(conn, r["id"])
     for r in conn.execute("SELECT id FROM mietverhaeltnis").fetchall():
         reindex_mv(conn, r["id"])
-    for tab, fn in (("ereignis", reindex_ereignis), ("vertrag", reindex_vertrag), ("weg", reindex_weg)):
+    for tab, fn in (("ereignis", reindex_ereignis), ("vertrag", reindex_vertrag), ("weg", reindex_weg),
+                    ("darlehen", reindex_darlehen)):
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tab,)).fetchone():   # Migration 5 läuft vor 6, weg ab 10
             for r in conn.execute(f"SELECT id FROM {tab}").fetchall():
                 fn(conn, r["id"])
@@ -162,8 +178,10 @@ def sicherstellen(conn) -> bool:
     soll = {"kontakt": "SELECT COUNT(*) FROM kontakt WHERE ausgeblendet=0", "objekt": "SELECT COUNT(*) FROM objekt",
             "mietverhaeltnis": "SELECT COUNT(*) FROM mietverhaeltnis",
             "ereignis": "SELECT COUNT(*) FROM ereignis", "vertrag": "SELECT COUNT(*) FROM vertrag",
-            "weg": "SELECT COUNT(*) FROM weg"}
+            "weg": "SELECT COUNT(*) FROM weg", "darlehen": "SELECT COUNT(*) FROM darlehen"}
     for typ, sql in soll.items():
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (typ,)).fetchone():
+            continue        # Migration läuft: Tabelle existiert (noch) nicht → nichts zu prüfen
         ist = conn.execute("SELECT COUNT(*) FROM suche WHERE typ=?", (typ,)).fetchone()[0]
         if ist != conn.execute(sql).fetchone()[0]:
             conn.execute("BEGIN IMMEDIATE")
@@ -231,6 +249,9 @@ def suchen(conn, q: str, limit: int | None = 50, offset: int = 0, mit_gesamt: bo
                 (e["mietverhaeltnis_id"], e["objekt_id"], e["weg_id"]) if e else (None, None, None))
         elif r["typ"] == "vertrag":       # Linkziel: Objekt-Detail (#vertrag-<id>)
             e = conn.execute("SELECT objekt_id FROM vertrag WHERE id=?", (d["id"],)).fetchone()
+            d["objekt_id"] = e["objekt_id"] if e else None
+        elif r["typ"] == "darlehen":      # 0.14.0: Linkziel: Objekt-Detail (Block Finanzierung)
+            e = conn.execute("SELECT objekt_id FROM darlehen WHERE id=?", (d["id"],)).fetchone()
             d["objekt_id"] = e["objekt_id"] if e else None
         out.append(d)
     return {"daten": out, "gesamt": gesamt} if mit_gesamt else out

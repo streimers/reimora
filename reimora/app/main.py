@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, weg, zaehler
+from . import auth, auswertung, betrieb, config, core, db, dokumente, ereignisse, exporter, loeschen, suche, vorgaenge, stammdaten, erfassung, mcp, vertraege, weg, zaehler, darlehen
 from .money import fmt_cent, parse_cent
 
 log = logging.getLogger("reimora")
@@ -337,6 +337,54 @@ def weg_zahlung_bestaetigen(body: dict = Body(...), conn=Depends(get_conn)):
 @api.post("/wege/{wid}/sollstellungen")
 def weg_soll(wid: int, conn=Depends(get_conn)):
     return weg.soll_erzeugen(conn, wid)
+
+
+# --- Darlehen / Kreditraten (0.14.0, dritter Turnus)
+@api.get("/darlehen")
+def darlehen_liste(conn=Depends(get_conn)):
+    return darlehen.liste(conn)
+
+
+@api.post("/darlehen")
+def darlehen_neu(body: dict = Body(...), conn=Depends(get_conn)):
+    return darlehen.neu(conn, body)
+
+
+@api.get("/darlehen/offen")
+def darlehen_offen(stand: str | None = None, conn=Depends(get_conn)):
+    return darlehen.darlehen_monate(conn, date.fromisoformat(stand) if stand else None)
+
+
+@api.get("/darlehen/{did}")
+def darlehen_detail(did: int, conn=Depends(get_conn)):
+    return darlehen.detail(conn, did)
+
+
+@api.put("/darlehen/{did}")
+def darlehen_aendern(did: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return darlehen.aendern(conn, did, body)
+
+
+@api.get("/darlehen/{did}/soll/{periode}")
+def darlehen_soll_monat(did: int, periode: str, stand: str | None = None, conn=Depends(get_conn)):
+    if not re.fullmatch(r"\d{4}-\d{2}", periode):
+        raise core.Fehler("periode: YYYY-MM")
+    return darlehen.soll_monat(conn, did, periode, date.fromisoformat(stand) if stand else None)
+
+
+@api.post("/darlehen/rate")
+def darlehen_rate_bestaetigen(body: dict = Body(...), conn=Depends(get_conn)):
+    return darlehen.rate_bestaetigen(conn, body)
+
+
+@api.post("/darlehen/{did}/sollstellungen")
+def darlehen_soll(did: int, conn=Depends(get_conn)):
+    return darlehen.soll_erzeugen(conn, did)
+
+
+@api.delete("/darlehen/{did}")
+def darlehen_loeschen(did: int, body: dict = Body(...), conn=Depends(get_conn)):
+    return darlehen.loeschen(conn, did, _grund(body))
 
 
 # --- Verlauf (B6): Änderungshistorie je Tabelle

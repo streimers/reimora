@@ -64,10 +64,13 @@ def test_mcp_werkzeugkatalog_ohne_app_login(mcp_client):
         "wege", "weg_detail", "weg_neu", "weg_aendern", "weg_einheit_neu", "weg_einheit_aendern",
         "weg_loeschen", "weg_einheit_loeschen", "mieteingang_offen", "mieteingang_monat",
         "mieteingang_bestaetigen", "weg_monate_offen", "weg_soll_monat", "weg_zahlung_bestaetigen",
+        # 0.14.0: Darlehen / Kreditraten (dritter Turnus)
+        "darlehen", "darlehen_detail", "darlehen_neu", "darlehen_aendern", "darlehen_loeschen",
+        "darlehen_offen", "darlehen_soll_monat", "darlehen_rate_bestaetigen",
     }
-    # 0.13.0: 82 (0.12.0) − 4 (Rücklagen-Werkzeuge weg) = 78
+    # 0.13.0: 82 (0.12.0) − 4 (Rücklagen-Werkzeuge weg) = 78; 0.14.0: 78 + 8 (Darlehen) = 86
     # (die Paket-Rechnung „80 − 1 + 4 = 83“ ging von 80 aus — der 0.10.4-Katalog hatte 79)
-    assert len(r.json()["result"]["tools"]) == 78
+    assert len(r.json()["result"]["tools"]) == 86
     assert not names & {"dokumente", "eingang", "fakten", "dokument_upload", "fakt_bestaetigen"}
     beschreibungen = " ".join(t["description"] for t in r.json()["result"]["tools"]).lower()
     import re

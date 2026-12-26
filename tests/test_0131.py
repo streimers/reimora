@@ -186,7 +186,7 @@ def test_l12_verlauf_route_kennt_werteliste_und_sollstellung(login, conn):
 # ------------------------------------------------------------------ Q-9: Ticket-Richtung (Migration 015)
 def test_q9_ticket_richtung(conn):
     from app import db, vorgaenge
-    assert db.neueste_version() == 16
+    assert db.neueste_version() == 17
     a = vorgaenge.anlegen(conn, {"titel": "Mit Richtung", "richtung": "ein"}, heute=date(2026, 9, 1))
     assert a["richtung"] == "ein"
     d = vorgaenge.detail(conn, a["id"], date(2026, 9, 1))

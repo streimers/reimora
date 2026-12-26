@@ -502,11 +502,14 @@ _GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie")   # B5/A7: Vor
 
 
 def ist_vorgangsbuchung(conn, z) -> bool:
-    """W6: aus dem Turnus erzeugt (Mieteingang/WEG-Zahlung, Merkmal zahlung.vorgangsbuchung) oder
-    in weg_zahlung verknüpft. Von Hand erfasste Miete-Einnahmen bleiben frei bearbeitbar."""
+    """W6: aus dem Turnus erzeugt (Mieteingang/WEG-Zahlung/Kreditrate, Merkmal zahlung.vorgangsbuchung)
+    oder in weg_zahlung/darlehen_zahlung verknüpft. Von Hand erfasste Miete-Einnahmen bleiben frei bearbeitbar."""
     if z["vorgangsbuchung"]:
         return True
-    return bool(conn.execute("SELECT 1 FROM weg_zahlung WHERE hausgeld_zahlung_id=? OR ruecklage_zahlung_id=?",
+    if conn.execute("SELECT 1 FROM weg_zahlung WHERE hausgeld_zahlung_id=? OR ruecklage_zahlung_id=?",
+                    (z["id"], z["id"])).fetchone():
+        return True
+    return bool(conn.execute("SELECT 1 FROM darlehen_zahlung WHERE zins_zahlung_id=? OR tilgung_zahlung_id=?",
                              (z["id"], z["id"])).fetchone())
 
 
@@ -527,7 +530,7 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         if z["storno_von_id"] or z["storniert_durch_id"]:
             raise Fehler("Betrag von Storno-/stornierten Buchungen ist gesperrt — Storno-Paar bleibt unverändert")
         if vorgang:
-            raise Fehler("Betrag einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) ist gesperrt — "
+            raise Fehler("Betrag einer Vorgangsbuchung (Mieteingang/WEG-Zahlung/Kreditrate) ist gesperrt — "
                          "über den Monatsvorgang oder Storno korrigieren")
         try:
             hand_betrag = parse_cent(felder["betrag"])
@@ -547,8 +550,8 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler(f"Feld {k!r} ist nicht änderbar (Richtung: Storno + neue Buchung; "
                           f"Betrag: Feld betrag, Q-11)")
         if vorgang and k in _GESPERRT_BEI_VORGANG:
-            raise Fehler(f"{k} ist bei einer Vorgangsbuchung (Mieteingang/WEG-Zahlung) gesperrt — "
-                         "über Mieteingang/WEG-Zahlung korrigieren oder stornieren")
+            raise Fehler(f"{k} ist bei einer Vorgangsbuchung (Mieteingang/WEG-Zahlung/Kreditrate) gesperrt — "
+                         "über Mieteingang/WEG-Zahlung/Kreditrate korrigieren oder stornieren")
         if k in ("datum_rechnung", "faellig", "datum_zahlung"):
             v = _iso(v, k)
         if k == "steuerart" and v not in STEUERARTEN:
@@ -708,6 +711,20 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
                                (zid, zid)).rowcount
         if geloest:
             log_aenderung(conn, "zahlung", zid, wer, "weg_verknuepfung_geloest", grund, {"weg_sollstellungen": geloest})
+        # 0.14.0 (§3): Kreditrate komponentenweise lösen — Storno nur eines Teils (Zins ODER Tilgung)
+        # darf den anderen Anteil nicht verlieren; erst wenn beide 0 sind, fällt die Zeile weg.
+        for row in conn.execute("SELECT id, darlehen_sollstellung_id FROM darlehen_zahlung WHERE zins_zahlung_id=?",
+                                (zid,)).fetchall():
+            conn.execute("UPDATE darlehen_zahlung SET zins_zahlung_id=NULL, zins_cent=0 WHERE id=?", (row["id"],))
+            log_aenderung(conn, "zahlung", zid, wer, "darlehen_verknuepfung_geloest", grund,
+                          {"darlehen_sollstellung": row["darlehen_sollstellung_id"], "teil": "zins"})
+        for row in conn.execute("SELECT id, darlehen_sollstellung_id FROM darlehen_zahlung WHERE tilgung_zahlung_id=?",
+                                (zid,)).fetchall():
+            conn.execute("UPDATE darlehen_zahlung SET tilgung_zahlung_id=NULL, tilgung_cent=0 WHERE id=?", (row["id"],))
+            log_aenderung(conn, "zahlung", zid, wer, "darlehen_verknuepfung_geloest", grund,
+                          {"darlehen_sollstellung": row["darlehen_sollstellung_id"], "teil": "tilgung"})
+        conn.execute("DELETE FROM darlehen_zahlung WHERE zins_zahlung_id IS NULL AND tilgung_zahlung_id IS NULL "
+                     "AND zins_cent=0 AND tilgung_cent=0")
         for a in conn.execute("SELECT * FROM zuordnung WHERE zahlung_id=?", (zid,)).fetchall():
             conn.execute("INSERT INTO zuordnung(zahlung_id,sollstellung_id,betrag_cent) VALUES (?,?,?)",
                          (sid, a["sollstellung_id"], -a["betrag_cent"]))

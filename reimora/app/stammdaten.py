@@ -458,7 +458,7 @@ def kontakt_detail(conn, kid: int) -> dict:
 
 
 def objekt_detail(conn, oid: int) -> dict:
-    from . import afa
+    from . import afa, darlehen
     o = _holen(conn, "objekt", oid)
     o["steuer"] = afa.steuer_detail(conn, o)     # None ohne afa_methode und bodenwert_cent
     o["mietverhaeltnisse"] = _mv_kurz(conn, "m.objekt_id=?", (oid,))
@@ -466,6 +466,7 @@ def objekt_detail(conn, oid: int) -> dict:
     o["ereignisse"] = ereignisse.fuer_objekt(conn, oid)
     o["zaehler"] = zaehler.zaehler_fuer_objekt(conn, oid)
     o["vertraege"] = vertraege.fuer_objekt(conn, oid)
+    o["darlehen"] = darlehen.fuer_objekt(conn, oid)
     return o
 
 
