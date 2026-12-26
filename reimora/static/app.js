@@ -302,7 +302,7 @@ function mehrfachFeld(leerLabel, werte, gesetzt, waehlen, alleLabel = leerLabel)
   const btn = h("button", { type: "button", class: "mselect", "aria-expanded": "false", "aria-haspopup": "true" });
   const panel = h("div", { class: "mselect-panel", hidden: true });
   // 0.13.1 (L-86): die Auswahl zeigt die Beschriftung, nicht den Rohwert (Schlüssel/ID)
-  // 0.13.3 (Sören 26.12.): optionaler Text für „alles ausgewählt“ (WEG: „WEG keine Relevanz“)
+  // 0.13.3 (Sören 26.12.): optionaler Text für „alles ausgewählt“ (0.14.1: WEG nutzt wie das Feld „alle WEG-Relevanz“)
   const labelFuer = (v) => { const t = werte.find(([w]) => String(w) === String(v)); return t ? t[1] : v; };
   const synch = () => btn.replaceChildren(h("span", { class: "mselect-text" }, gesetzt.size ? (gesetzt.size === werte.length ? alleLabel : [...gesetzt].map(labelFuer).join(", ")) : leerLabel), icon("chevron"));
   btn.addEventListener("click", (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); });
@@ -493,8 +493,8 @@ async function viewAuswertungen() {
         h("dl", { class: "year-values" },
           h("dt", {}, "Einnahmen gesamt"), h("dd", {}, w.anzeige.einnahmen_alle + " €"),
           ...[["Küche", "kueche"], ["Stellplatz", "stellplatz"], ["Nebenkosten", "nebenkosten"], ["Miete", "miete"], ["Sonstiges", "sonstiges"]]
-            .flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, euro(a[key].betrag_cent) + " (" +
-              zaehlText(a[key].anzahl_zeilen, "Zeile", "Zeilen") + ")")]))) : null;
+            // Sören 26.12.2026 (A-142): nur der Betrag, keine Zeilenzahl — die anderen Blöcke zeigen auch keine
+            .flatMap(([label, key]) => [h("dt", {}, label), h("dd", {}, euro(a[key].betrag_cent))]))) : null;
     const abschnitte = gruppen.map(dlBlock).filter(Boolean);
     const imJahr = abschnitte.findIndex((el) => (el.querySelector?.(".listHead h2")?.textContent || "").startsWith("Im Jahr"));
     if (imJahr >= 0) abschnitte.splice(imJahr + 1, 0, einnahmenAufschluesselung);      // unter „Im Jahr“
@@ -618,7 +618,8 @@ async function viewBuchungen(oeffnen = false) {
     const richtungFeld = mehrfachFeld("alle Richtungen",
       [["Einnahme", "Einnahmen"], ["Ausgabe", "Ausgaben"]], richtungSet, go);
     richtungFeld.classList.add("filter-richtung");
-    const topfFeld = mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go, "WEG keine Relevanz");
+    // 0.14.1 (Sören 26.12.): „alle WEG-Relevanz“ auch als Text für „alles ausgewählt“ — gleich wie das Feld
+    const topfFeld = mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go);
     topfFeld.classList.add("filter-topf");
     // 0.13.1 (Q-12): von/bis rechts mit sichtbarer Beschriftung „von“/„bis“
     const vonFeld = fld("von", h("input", { type: "date", class: "filter-datum", value: fVon, onchange: (e) => go({ von: e.target.value, bis: fBis, jahr: "alle" }) }), "filter-von");

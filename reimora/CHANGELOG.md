@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.1 — Kosmetik Einnahmen-Aufschlüsselung
+
+- **Einnahmen-Aufschlüsselung unter „Im Jahr“:** die Zeilen Küche, Stellplatz, Nebenkosten, Miete und
+  Sonstiges zeigen nur noch den Betrag — der Zusatz „(N Zeilen)“ entfällt (irritierte bei 0 Zeilen und
+  war inkonsequent, alle anderen Blöcke zeigen keine Zeilenzahl; Sören 26.12.2026). Die festen fünf Zeilen
+  und `anzahl_zeilen` in der API `einnahmen_alle_aufschl` bleiben unverändert. Shell-Cache v35 → v36.
+- **Buchungsfilter WEG:** der Text für „alles ausgewählt“ und der Knopf unten im Panel heißen wie das Feld
+  „alle WEG-Relevanz“ (vorher „WEG keine Relevanz“); Sören 26.12.2026.
+
 ## 0.14.0 — Dritter Turnus: Kreditraten
 
 - **Finanzierung am Objekt:** neuer Block „Finanzierung“ mit Darlehen-Datensatz je Kredit (Bezeichnung, Bank,

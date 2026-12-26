@@ -781,8 +781,8 @@ def filter_matrix(br: Browser, r: Bericht, out: Path) -> None:
         br.eval('(() => { const p = document.querySelector(".filter-topf .mselect-panel"); const l = [...(p?.querySelectorAll("label") || [])].find((x) => x.innerText.trim() === ' + json.dumps(label) + '); const cb = l?.querySelector("input"); if (cb) cb.click(); return cb ? "ok" : "fehlt"; })()')
         time.sleep(0.6)
     st = _buchung_stand(br)
-    r.check(isinstance(st, dict) and st.get("weg") == "WEG keine Relevanz",
-            "Filter Buchungen: alle WEG-Optionen → „WEG keine Relevanz“", str(st.get("weg") if isinstance(st, dict) else "?"))
+    r.check(isinstance(st, dict) and st.get("weg") == "alle WEG-Relevanz",
+            "Filter Buchungen: alle WEG-Optionen → „alle WEG-Relevanz“", str(st.get("weg") if isinstance(st, dict) else "?"))
     r.check(isinstance(st, dict) and st.get("n") == basis, "Filter Buchungen: alle WEG-Optionen = keine Einschränkung",
             f"{st.get('n') if isinstance(st, dict) else '?'} / {basis}")
     br.eval('(() => { document.querySelector(".filter-topf .mselect")?.click(); return 1; })()')

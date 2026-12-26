@@ -38,14 +38,15 @@ def test_dashboard_link_offene_tickets_setzt_statusfilter():
 
 def test_weg_filter_beschriftung():
     app = lies("app.js")
-    assert 'mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go, "WEG keine Relevanz")' in app
+    assert 'mehrfachFeld("alle WEG-Relevanz", WEG_WERTE, wegSet, go)' in app
     # alle drei Optionen angehakt → Ersatztext statt Aufzählung; „alle“-Knopf trägt denselben Text
+    # 0.14.1 (Sören 26.12.): alleLabel = Feldlabel „alle WEG-Relevanz“ (vorher „WEG keine Relevanz“)
     assert "gesetzt.size === werte.length ? alleLabel" in app
     assert '}, alleLabel));' in app
 
 
 def test_sw_cache_v35():
-    assert 'const SHELL = "reimora-shell-v35";' in lies("sw.js")   # 0.14.0: v34 → v35
+    assert 'const SHELL = "reimora-shell-v36";' in lies("sw.js")   # 0.14.1: v35 → v36
 
 
 def test_kategorie_filter_ueber_werteliste(conn):
