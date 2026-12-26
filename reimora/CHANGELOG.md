@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.6 — Kachel „Bestätigen“, Aufklapper gestylt (Desktop + mobil)
+
+- **Kachel-Label „Bestätigen“** statt „Zu bestätigen“ (Dashboard und Buchungs-Jahresansicht) —
+  bricht mobil nicht mehr um. Der Status-Filter heißt weiter „Zu bestätigen“.
+- **Aufklapper „alle anzeigen (N)“** bekommt `class="sek todos-mehr"` und die Regel
+  `.todos-mehr { width:100%; margin-top:10px; min-height:44px; }` — volle Breite, Abstand zur
+  Liste, Touch-Höhe 44 px (mobil und Desktop gleich betrachtet, Sören 26.12.2026).
+- Tests: `test_0146.py` prüft Kachel-Label und Aufklapper-Klasse/-Regel.
 ## 0.14.5 — Anzeige: Einnahmen positiv, Farben, Dashboard-Liste
 
 - **Betrag immer positiv:** der API-Anzeigebetrag (`betrag`) ist der absolute Wert — Einnahmen

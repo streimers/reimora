@@ -263,6 +263,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 /* 0.14.5: Einnahmen dunkelgrün, Ausgaben dunkelrot (Kontrast ≥ 6:1 hell wie dunkel) — nur die Liste, nicht Detail/Auswertung */
 .booking-amount.einnahme strong { color:var(--einnahme); }
 .booking-amount.ausgabe strong { color:var(--ausgabe); }
+.todos-mehr { width:100%; margin-top:10px; min-height:44px; }   /* 0.14.6: Aufklapper in voller Breite, Touch-Höhe */
 .booking-amount small { color:var(--mut); font-size:12px; }
 .tag.paid { background:var(--paid-bg); color:var(--paid); }
 .tag.openT { background:var(--open-bg); color:var(--open); }

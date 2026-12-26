@@ -21,13 +21,13 @@ def test_dashboard_todos_sind_buchungszeilen():
     assert 'zeile: () => buchungZeile(x, "bezahlen", todosMsg, () => viewDashboard())' in d
     assert 'h("div", { class: "liste" }, todos.map((t) => t.zeile()))' in d
     assert "t.was" not in d
-    # 0.14.5: alle offenen Buchungen, Sortierschlüssel Fälligkeit/Periode, max. 3 sichtbar, Aufklapper
+    # 0.14.6: alle offenen Buchungen, Sortierschlüssel Fälligkeit/Periode, max. 3 sichtbar, Aufklapper
     assert 'const todoDatum = (x) => String(x.faellig || x.periode || "9999-12-31");' in d
     assert ".sort((a, b) => String(todoDatum(a)).localeCompare(String(todoDatum(b))));" in d
     assert "const TODOS_SICHTBAR = 3;" in d and "let todosOffen = false;" in d
     assert 'offen.filter((x) => x.faellig).map' not in d          # alle offenen Buchungen, auch ohne Fälligkeit
     assert "aria-expanded" in d and "weniger anzeigen" in d and "alle anzeigen (" in d
-    assert "hatOffeneBuchungen" not in d and "alle Auswertungen" not in d   # 0.14.5: Links entfallen
+    assert "hatOffeneBuchungen" not in d and "alle Auswertungen" not in d   # 0.14.6: Links entfallen
 
 
 def test_als_bezahlt_gemeinsam_fuer_detail_und_dashboard():

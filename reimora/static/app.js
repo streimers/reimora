@@ -416,7 +416,7 @@ async function viewDashboard() {
     let todosOffen = false;                                   // lokal: jeder viewDashboard()-Aufruf startet zugeklappt
     const todosListe = h("div", { class: "liste" }, todos.map((t) => t.zeile()));
     [...todosListe.children].forEach((el, i) => { if (i >= TODOS_SICHTBAR) el.hidden = true; });
-    const todosAufklapp = todos.length > TODOS_SICHTBAR ? h("button", { type: "button", "aria-expanded": "false", onclick: () => {
+    const todosAufklapp = todos.length > TODOS_SICHTBAR ? h("button", { type: "button", class: "sek todos-mehr", "aria-expanded": "false", onclick: () => {
       todosOffen = !todosOffen;
       [...todosListe.children].forEach((el, i) => { if (i >= TODOS_SICHTBAR) el.hidden = !todosOffen; });
       todosAufklapp.setAttribute("aria-expanded", todosOffen ? "true" : "false");
@@ -426,7 +426,7 @@ async function viewDashboard() {
       zahlenReihe(
         zahlenZelle("Beglichen", euro(alle.bezahlt_cent), "über alle Jahre bezahlt", "bezahlt", false, "#/buchungen?status=bezahlt&jahr=alle"),
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
-        zahlenZelle("Zu bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),
+        zahlenZelle("Bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
@@ -656,7 +656,7 @@ async function viewBuchungen(oeffnen = false) {
     const zahlen = zahlenReihe(
       zahlenZelle("Beglichen", euro(sum(kBezahlt)), zaehlText(kBezahlt.length, "Buchung", "Buchungen") + " beglichen", "bezahlt", false, kachelLink("bezahlt")),
       zahlenZelle("Unbezahlt", euro(sum(kOffen)), zaehlText(kOffen.length, "offener Posten", "offene Posten"), "open", sum(kOffen) > 0, kachelLink("offen")),
-      zahlenZelle("Zu bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, kachelLink("zu_bestaetigen")));
+      zahlenZelle("Bestätigen", String(monate.length), zaehlText(monate.length, "Monatsvorgang", "Monatsvorgänge"), "warn", monate.length > 0, kachelLink("zu_bestaetigen")));
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams());
