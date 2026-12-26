@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.10 — Kachel-Optik mobil, Fälligkeitstag zieht nach, WEG in einer Transaktion
+
+- **Kachelzahlen mobil (A-208 b):** 15 px, `white-space:nowrap` — die Zahl bricht nie um. Nach
+  dem Rendern und bei Größenänderung misst `zahlenKlein()` je Kachel-Leiste: passt eine Zahl
+  nicht (`scrollWidth > clientWidth`), gehen alle Zahlen der Leiste auf 13 px (`.zahlen-klein`);
+  gilt für Dashboard, Auswertungen und Buchungen.
+- **Jahreswerte mobil (A-208 c):** der 72-px-Innenabstand rechts an `.year-values dd` entfällt,
+  die Beträge sitzen mit normalem Kartenabstand (16 px) am rechten Rand.
+- **Link-Zahlen (A-208 d):** in der Auswertungstabelle stehen Link-Zahlen in Textfarbe, dahinter
+  ein goldener Rechtspfeil (Icon `pfeil`, 14 px) als „antippbar“-Zeichen; kein Unterstrich.
+- **Fälligkeitstag (A-138):** ändert sich `faellig_tag`, schreibt `sollstellungen_erzeugen`
+  (und `weg.soll_erzeugen`) das Fälligkeitsdatum auch in bestehende unbezahlte Zeilen nach.
+- **WEG-Transaktion (A-114):** WEG anlegen/ändern, Einheit neu/ändern und `soll_erzeugen`
+  laufen in einer Transaktion — bei Fehler keine Stammdaten ohne Soll-Zeilen.
+- Tests: `test_01410.py` neu, Versions-/Cache-Asserts angepasst, Version 0.14.10, SW-Cache v45.
+
 ## 0.14.9 — Mini-Paket: Beleg-Puffer, Export-Vorbelegung, Saldo-Kachel, Monatsvorgang
 
 - **Beleg-Puffer geleert (A-137):** `dateiFeld` in `p2.js` hat `el.dateiLeeren()` (Puffer leeren,

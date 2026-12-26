@@ -373,7 +373,6 @@ body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: 
   .booking-amount strong { font-size:12px; }
   .booking-amount small { font-size:12px; }
   .again { min-width:48px; min-height:44px; padding:0 8px; }
-  .year-values dd { padding-right:72px; }
   .again span { display:none; }
   .booking-form-body { padding:0; }
   .ticket-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -423,8 +422,13 @@ body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: 
   .tabbar a { font-size:10px; gap:2px; }
   .tabbar a svg { width:22px; height:22px; }
   /* W8-Zusatz: große Beträge dürfen umbrechen, statt an den Kachelrand zu stoßen (390-px-Sichtprüfung) */
-  .number-cell>strong { font-size:15px; white-space:normal; overflow-wrap:anywhere; }
+  /* 0.14.10 (A-208 b, Sören 26.12.2026): Zahl bricht nie — passt eine nicht, gehen per JS alle auf 13 px (.zahlen-klein) */
+  .number-cell>strong { font-size:15px; white-space:nowrap; }
   .number-cell { align-self:stretch; }
+}
+/* 0.14.10 (A-208 b): gesetzt von zahlenKlein() in app.js, wenn eine Zahl der Leiste mobil nicht passt */
+@media (max-width:880px) {
+  .open-numbers.zahlen-klein .number-cell>strong { font-size:13px; }
 }
 
 /* ---------- 0.13.1: Marke, Theme-Label, Kachel-Punkt, Titel-Aktionen, Historie (L-16…L-22, L-09) ---------- */
@@ -459,6 +463,9 @@ input.frist-feld.frist-gelb { border-color: var(--accent); }
 .filter-zeile > label.filter-von { margin-left: auto; }
 .filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { width: 138px; font-size: 15px; }
 .year-values dd.negativ { color: var(--open); }                                           /* Q-2: negativer Saldo rot */
+/* 0.14.10 (A-208 d): Link-Zahlen in normaler Textfarbe, goldener Rechtspfeil als „antippbar“-Zeichen, kein Unterstrich */
+.year-values dd a.zahl-link { color: inherit; display: inline-flex; align-items: center; gap: 4px; }
+.zahl-link svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--accent); }
 /* 0.13.1 (L-66/Q-8): AfA-Tabelle bleibt mobil im viewport — breite Tabelle scrollt in sich */
 @media (max-width: 880px) {
   table.afa-tabelle { display: block; overflow-x: auto; }

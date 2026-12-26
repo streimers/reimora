@@ -3,6 +3,8 @@ Hausgeld-Sollstellungen (Vorschau ein Monat) und „WEG-Zahlung bestätigen“ (
 Buchungen: Hausgeld ohne Rücklagenanteil und Erhaltungsrücklage positiv, 0.13.0 zweizeilig).
 Ereignisse mit Wirkung (Verwalterwechsel, Wirtschaftsplan) liegen in ereignisse.py und rufen
 hier nur die Setter."""
+from contextlib import nullcontext
+
 from . import config, core, suche
 from .core import Fehler, _flag, _iso, _month_add, _months
 from .db import log_aenderung, tx
@@ -122,7 +124,7 @@ def neu(conn, body: dict, wer="App") -> dict:
                          (wid, e["bezeichnung"], e["nummer"], e["anteil_tsd"], e["hausgeld_cent"], e["ruecklage_cent"], i))
         log_aenderung(conn, "weg", wid, wer, "angelegt")
         suche.reindex_weg(conn, wid)
-    soll_erzeugen(conn, wid, wer=wer)
+        soll_erzeugen(conn, wid, wer=wer, _in_tx=True)     # 0.14.10 (A-114): Stammdaten + Soll-Zeilen in einer Transaktion
     return detail(conn, wid)
 
 
@@ -135,13 +137,13 @@ def aendern(conn, wid, body: dict, wer="App") -> dict:
     if "bezeichnung" in w and not (w.get("bezeichnung") or "").strip():
         raise Fehler("bezeichnung fehlt")
     neu_ = {k: v for k, v in w.items() if alt[k] != v}
-    if neu_:
-        with tx(conn):
+    with tx(conn):                                        # 0.14.10 (A-114): Änderung + Soll-Erzeugung in einer Transaktion
+        if neu_:
             conn.execute(f"UPDATE weg SET {', '.join(k + '=?' for k in neu_)}, "
                          "geaendert=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*neu_.values(), wid))
             log_aenderung(conn, "weg", wid, wer, "geändert", grund, {k: alt[k] for k in neu_})
             suche.reindex_weg(conn, wid)
-    soll_erzeugen(conn, wid, wer=wer)
+        soll_erzeugen(conn, wid, wer=wer, _in_tx=True)
     return detail(conn, wid)
 
 
@@ -157,7 +159,7 @@ def einheit_neu(conn, wid, body: dict, wer="App") -> dict:
         log_aenderung(conn, "weg", wid, wer, "Einheit hinzugefügt", (body.get("grund") or e["bezeichnung"]),
                       {"bezeichnung": e["bezeichnung"], "hausgeld_cent": e["hausgeld_cent"], "ruecklage_cent": e["ruecklage_cent"]})
         suche.reindex_weg(conn, wid)
-    soll_erzeugen(conn, wid, wer=wer)
+        soll_erzeugen(conn, wid, wer=wer, _in_tx=True)     # 0.14.10 (A-114): eine Transaktion
     return detail(conn, wid)
 
 
@@ -187,12 +189,12 @@ def einheit_aendern(conn, eid, body: dict, wer="App") -> dict:
     if rl > hg:
         raise Fehler("ruecklage darf nicht höher als das Hausgeld sein (ist darin enthalten)")
     neu_ = {k: v for k, v in neu_.items() if e[k] != v}
-    if neu_:
-        with tx(conn):
+    with tx(conn):                                         # 0.14.10 (A-114): Änderung + Soll-Erzeugung in einer Transaktion
+        if neu_:
             conn.execute(f"UPDATE weg_einheit SET {', '.join(k + '=?' for k in neu_)} WHERE id=?", (*neu_.values(), eid))
             log_aenderung(conn, "weg", e["weg_id"], wer, "Einheit geändert", grund, {k: e[k] for k in neu_})
             suche.reindex_weg(conn, e["weg_id"])
-        soll_erzeugen(conn, e["weg_id"], wer=wer)
+        soll_erzeugen(conn, e["weg_id"], wer=wer, _in_tx=True)
     return detail(conn, e["weg_id"])
 
 
@@ -202,9 +204,10 @@ def loeschen(conn, wid, grund, wer="App"):
 
 
 # ---------------------------------------------------------------- Soll-Erzeugung (B4, wie B1)
-def soll_erzeugen(conn, wid, heute=None, wer="App"):
+def soll_erzeugen(conn, wid, heute=None, wer="App", _in_tx=False):
     """Idempotent: je Einheit Soll-Zeilen ab Beginn bis heute+1 Monat (respektiert ende);
-    unbezahlte, nicht manuelle Zeilen bekommen aktuelle Einheiten-Werte."""
+    unbezahlte, nicht manuelle Zeilen bekommen aktuelle Einheiten-Werte.
+    `_in_tx=True` (0.14.10, A-114): in der Transaktion des Aufrufers laufen (kein eigenes BEGIN)."""
     heute = heute or config.heute()
     w = _holen(conn, wid)
     von = w["beginn"][:7]
@@ -214,7 +217,7 @@ def soll_erzeugen(conn, wid, heute=None, wer="App"):
     tag = _faellig_tag_weg(conn)
     res = {"neu": 0, "angepasst": 0, "abweichung": [], "ausgeblendet": 0}
     horizon = _month_add(heute.strftime("%Y-%m"), 1)
-    with tx(conn):
+    with (nullcontext() if _in_tx else tx(conn)):
         for e in einheiten(conn, wid):
             for per in _months(von, ziel):
                 row = conn.execute("SELECT * FROM weg_sollstellung WHERE weg_einheit_id=? AND periode=?",
@@ -226,12 +229,14 @@ def soll_erzeugen(conn, wid, heute=None, wer="App"):
                         res["neu"] += 1
                 elif row["manuell"]:
                     continue
-                elif row["hausgeld_cent"] != e["hausgeld_cent"] or row["ruecklage_cent"] != e["ruecklage_cent"] or row["ausgeblendet"]:
+                elif row["hausgeld_cent"] != e["hausgeld_cent"] or row["ruecklage_cent"] != e["ruecklage_cent"] or row["ausgeblendet"] \
+                        or row["faellig"] != _faellig(per, tag):   # 0.14.10 (A-138): Fälligkeitstag-Änderung zieht nach
                     if not conn.execute("SELECT 1 FROM weg_zahlung WHERE weg_sollstellung_id=?", (row["id"],)).fetchone():
                         conn.execute("UPDATE weg_sollstellung SET hausgeld_cent=?, ruecklage_cent=?, ausgeblendet=0, faellig=? WHERE id=?",
                                      (e["hausgeld_cent"], e["ruecklage_cent"], _faellig(per, tag), row["id"]))
                         res["angepasst"] += 1
-                    else:
+                    elif row["hausgeld_cent"] != e["hausgeld_cent"] or row["ruecklage_cent"] != e["ruecklage_cent"]:
+                        # 0.14.10 (A-138): nur ein geänderter Fälligkeitstag ist keine Betragsabweichung
                         res["abweichung"].append({"einheit": e["bezeichnung"], "periode": per,
                                                    "alt": [row["hausgeld_cent"], row["ruecklage_cent"]],
                                                    "neu": [e["hausgeld_cent"], e["ruecklage_cent"]]})

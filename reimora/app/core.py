@@ -101,7 +101,8 @@ def sollstellungen_erzeugen(conn, mv_id: int, bis: str | None = None, heute: dat
                         res["neu"] += 1
                 elif row["manuell"]:
                     continue                      # von Hand geändert (Minderung o. Ä.): nie überschreiben
-                elif row["soll_cent"] != cent or row["ausgeblendet"]:
+                elif row["soll_cent"] != cent or row["ausgeblendet"] \
+                        or row["faellig"] != _faellig(per, mv["faellig_tag"]):   # 0.14.10 (A-138): Fälligkeitstag-Änderung zieht nach
                     ist = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?",
                                        (row["id"],)).fetchone()[0]
                     if ist == 0:

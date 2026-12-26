@@ -165,6 +165,7 @@ const ICONS = {
   key: [["circle", { cx: 8, cy: 15, r: 4 }], ["path", { d: "m11 12 9-9M16 7l3 3" }]],
   home: [["path", { d: "M3 11 12 3l9 8v10h-6v-6H9v6H3V11z" }]],
   person: [["circle", { cx: 12, cy: 8, r: 4 }], ["path", { d: "M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" }]],
+  pfeil: [["path", { d: "m9 6 6 6-6 6" }]],     // 0.14.10 (A-208 d): „antippbar“-Pfeil hinter Link-Zahlen
 };
 function icon(name, cls = "") {
   const svg = h("svg", { class: cls, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "aria-hidden": "true", focusable: "false" });
@@ -375,6 +376,20 @@ function historieBlock(eintraege) {
 
 function zahlenReihe(...zellen) { return h("div", { class: "open-numbers" }, zellen); }
 
+// 0.14.10 (A-208 b, Sören 26.12.2026): Kachelzahlen sind mobil nowrap — passt irgendeine Zahl
+// einer Leiste nicht (scrollWidth > clientWidth), gehen alle Zahlen dieser Leiste auf 13 px
+// (.zahlen-klein); die Messung läuft ohne die Klasse, also immer gegen die Grundschrift.
+function zahlenKlein() {
+  const mobil = window.matchMedia("(max-width:880px)").matches;    // nur mobil (17/15 px), Desktop bleibt 24 px
+  document.querySelectorAll(".open-numbers").forEach((leiste) => {
+    leiste.classList.remove("zahlen-klein");
+    if (!mobil) return;
+    const zahlen = [...leiste.querySelectorAll(".number-cell>strong")];
+    if (zahlen.some((el) => el.scrollWidth > el.clientWidth + 1)) leiste.classList.add("zahlen-klein");
+  });
+}
+window.addEventListener("resize", () => requestAnimationFrame(zahlenKlein));
+
 function mieterKarte(m) {
   const rs = m.warnung_cent > 0 ? `Rückstand ${m.warnung} € (mahnreif)` : m.rueckstand_cent > 0 ? `fällig ${m.rueckstand} € (Warnung ab 15.)` : "kein Rückstand";
   return h("a", { class: "card card-link" + (m.warnung_cent > 0 ? " warn" : ""), href: "#/mietverhaeltnis/" + m.id },
@@ -447,6 +462,7 @@ async function viewDashboard() {
           h("dt", {}, "Ausgaben"), h("dd", {}, euro(u.werte.gesamt_cent)),
           h("dt", {}, "Saldo"), h("dd", { class: u.werte.einnahmen_alle_cent - u.werte.gesamt_cent < 0 ? "negativ" : "" },
             euro(u.werte.einnahmen_alle_cent - u.werte.gesamt_cent)))));
+    requestAnimationFrame(zahlenKlein);     // 0.14.10 (A-208 b): Kachelzahlen nach dem Rendern messen
   });
 }
 
@@ -491,7 +507,7 @@ async function viewAuswertungen() {
             : x.schluessel === "zinsen" ? `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("zinsen") || "Zinsen"}`
             : x.schluessel === "tilgung" ? `#/buchungen?jahr=${jahr}&kategorie=${katTextFuer("tilgung") || "Tilgung"}`
             : x.schluessel === "weg_topf" ? `#/buchungen?jahr=${jahr}&topf=1` : null;
-          return [h("dt", {}, x.label), link ? h("dd", {}, h("a", { href: link }, betrag + " €")) : h("dd", {}, betrag + " €")];
+          return [h("dt", {}, x.label), link ? h("dd", {}, h("a", { href: link, class: "zahl-link" }, betrag + " €", icon("pfeil"))) : h("dd", {}, betrag + " €")];   // 0.14.10 (A-208 d): Pfeil als Link-Kennzeichnung
         })),
         gruppe.name === "WEG-Topf" ? h("p", { class: "muted" }, "WEG-Topf = Erhaltungsrücklage + Vorschuss WEG, abzüglich der Buchungen mit Häkchen „mindert WEG-Topf“ (Ausgaben und Einnahmen gleich). Hausgeld zählt nicht in den Topf.") : null,
         null);     // 0.13.1 (L-42): Steuer-Block zeigt genau die fünf Werte — Kategorie-Liste und Erklärsatz entfallen
@@ -513,6 +529,7 @@ async function viewAuswertungen() {
     box.replaceChildren(kacheln,
       h("div", { class: "year-picker" }, sel),
       ...abschnitte.filter(Boolean));
+    requestAnimationFrame(zahlenKlein);     // 0.14.10 (A-208 b): Kachelzahlen nach dem Rendern messen
   });
 }
 
@@ -678,6 +695,7 @@ async function viewBuchungen(oeffnen = false) {
     };
     box.replaceChildren(...[panel, zahlen, filterControls,
       h("section", { class: "booking-section" }, filter)].filter(Boolean));   // „Suche“-Kopf kommt aus filterListe (L-04)
+    requestAnimationFrame(zahlenKlein);     // 0.14.10 (A-208 b): Kachelzahlen nach dem Rendern messen
     if (panel) {
       document.body.classList.add("panel-offen");                    // FAB mobil ausblenden, solange das Panel offen ist
       await viewBuchungNeu(panel, schliessen, q.get("wiederholen"));
