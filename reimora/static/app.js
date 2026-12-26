@@ -361,7 +361,7 @@ const STATUS_FILTER = {
   storno: (x) => !!(x.storno_von_id || x.storniert_durch_id),
 };
 const STATUS_OPTIONEN = [["offen", "Unbezahlt"], ["bezahlt", "Beglichen"], ["zu_bestaetigen", "Zu bestätigen"], ["storno", "Storno / storniert"]];
-const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Beglichen" : z.bezahlt === "nein" ? "Unbezahlt" : z.bezahlt === "n/a" ? "entfällt" : z.bezahlt;
+const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Beglichen" : z.bezahlt === "nein" ? "Unbezahlt" : z.bezahlt;   // 0.14.2: nur bezahlt/unbezahlt
 
 // 0.13.1 (L-08/L-09): Änderungshistorie einheitlich klappbar, Name „Historie“, h2-Optik (CSS .historie)
 function historieBlock(eintraege) {
@@ -719,7 +719,7 @@ async function viewBuchung(id) {
         "Legt eine Gegenbuchung mit umgekehrtem Betrag an. Beide Zeilen bleiben sichtbar und zählen in den Summen; die Soll-Zuordnung wird aufgehoben.", "gefahr") : null,
       h("button", { class: "gefahr", type: "button", onclick: () => loesche("zahlung", id, `Buchung „${z.verwendung}“`, () => { location.hash = "#/buchungen"; }, msg) }, "Löschen"));
     const anzeige = (v) => (typeof v === "string" && v.trim().toLowerCase() === "nicht vorhanden") ? "–" : v;
-    const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v === "n/a" ? "entfällt" : v;   // U-30/A5
+    const janein = (v) => v === "ja" ? "Ja" : v === "nein" ? "Nein" : v;   // U-30/A5; 0.14.2: nur Ja/Nein
     // B3/U-34: Mieteingangs-Buchung zeigt die vier Positionen aus den Zuordnungen und „Datum Zahlung“ —
     // ohne Steuerart, Rechnungsnummer, Fälligkeit und WEG-Topf-Zeile. Alle anderen Buchungen bleiben wie bisher.
     const mieteBuchung = z.richtung === "Einnahme" && z.kategorie_schluessel === "miete";   // A-124: Schlüssel statt Text
@@ -745,7 +745,7 @@ async function viewBuchung(id) {
     // 0.13.1 (Q-11): Betrag aktiver Ausgaben/Einnahmen ist hier änderbar (Vorzeichen folgt der Richtung)
     const eVw = h("input", { value: z.verwendung }), eEmp = h("input", { value: z.empfaenger || "" }), eRnr = h("input", { value: z.rechnungsnr || "" });
     const eDr = h("input", { type: "date", value: z.datum_rechnung || "" }), eFa = h("input", { type: "date", value: z.faellig || "" });
-    const eBez = h("select", {}, opts(["ja", "nein", "n/a"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
+    const eBez = h("select", {}, opts(["ja", "nein"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
     const eKat = h("select", {}, opts(kategorienTexte(), z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
     if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }
     const eBetrag = (z.vorgangsbuchung || z.storno_von_id || z.storniert_durch_id)

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.2 — Zahlungsstatus nur bezahlt oder unbezahlt
+
+- **`n/a` entfällt:** `zahlung.bezahlt` kennt nur noch `ja` (Beglichen) und `nein` (Unbezahlt) —
+  der Excel-Wert `n/a` („entfällt“) und die Auswertungs-Zeile „Ohne Zahlungsstatus“ gibt es nicht
+  mehr (Sören 26.12.2026: „Es kann kein ‚ohne Zahlungsstatus‘ geben — bezahlt oder unbezahlt“).
+  Migration 018 baut `zahlung` neu (CHECK ohne `n/a`, AUTOINCREMENT/Indizes bleiben) und setzt
+  vorhandene `n/a`-Zeilen auf `nein` (Live: nur Einnahme #54 „(Restauszahlung Commerzbank)“,
+  5.334,00 €, noch nicht geflossen); `schema.sql` trägt denselben CHECK (Neuanlage identisch).
+  Der Excel-Import liest `n/a` als `nein`. Auswahl im Frontend nur noch Ja/Nein (Neue Buchung,
+  Bearbeiten), „entfällt“-Labels raus. Shell-Cache v36 → v37.
+- **Erhaltungsrücklage verbraucht** ist jetzt eine beglichene Ausgabe (`bezahlt='ja'`, zählt in
+  „Ausgaben gesamt“, „Beglichen“ und `sofort_cent`); die Minderung des WEG-Topfes kommt allein vom
+  Häkchen „mindert WEG-Topf“. Kein Zahlungsdatum (kein Geldabfluss), Steuerart Sofort bleibt zwingend.
+- **Auswertung:** `sofort_cent` filtert nur `bezahlt='ja'`; der Darlehensrückfluss mindert den
+  100K-Kredit unabhängig vom Zahlungsstatus (Auflage 2 bleibt — die Bank hat schon gemindert);
+  `ohne_status_cent` entfällt aus Jahreswerten und Anzeige-Auswahl →
+  „Ausgaben gesamt = Beglichen + Unbezahlt“. Gespeicherte Auswahlen mit `ohne_status` werden still ignoriert.
+
 ## 0.14.1 — Kosmetik Einnahmen-Aufschlüsselung
 
 - **Einnahmen-Aufschlüsselung unter „Im Jahr“:** die Zeilen Küche, Stellplatz, Nebenkosten, Miete und

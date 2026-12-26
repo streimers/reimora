@@ -66,8 +66,9 @@ def test_a4_stok_weg():
 
 def test_a5_wortlaut():
     app = lies("app.js")
-    assert 'z.bezahlt === "n/a" ? "entfällt"' in app            # buchungStatus
-    assert '"entfällt"' in app                                   # janein im Detail
+    assert 'z.bezahlt === "n/a"' not in app                     # 0.14.2: n/a entfällt
+    assert 'z.bezahlt === "ja" ? "Beglichen" : z.bezahlt === "nein" ? "Unbezahlt"' in app   # buchungStatus
+    assert '"entfällt"' not in app                               # janein nur Ja/Nein (0.14.2)
     assert '["Status", z.status]' not in app                    # Status-Zeile entfällt
     assert "Status: aktiv" not in app
 
@@ -137,7 +138,7 @@ def test_a10_kein_ausblenden_in_der_oberflaeche():
 
 def test_version_und_sw_cache():
     from reimora.app import config
-    assert config.VERSION == "0.14.1"
-    assert 'reimora-shell-v36' in lies("sw.js")
+    assert config.VERSION == "0.14.2"
+    assert 'reimora-shell-v37' in lies("sw.js")
     changelog = (Path(__file__).resolve().parent.parent / "reimora" / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## 0.13.2" in changelog

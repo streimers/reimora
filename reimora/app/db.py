@@ -58,9 +58,10 @@ NACH_MIGRATION = {5: _nach_005, 6: _nach_006}      # Python-Schritte, die in der
 
 # 008 baut Tabellen um (AUTOINCREMENT), 010 die Ereignis-Tabelle (CHECK erweitern),
 # 011 die WEG-Sollstellung (Spalten weg), 012 Wertelisten-Textspalten weg/Tabellen-Neubau,
-# 013 zahlung (CHECK steuerjahr_herkunft um 'regel'), 014 zahlung (Spalte kostenwirksam weg):
+# 013 zahlung (CHECK steuerjahr_herkunft um 'regel'), 014 zahlung (Spalte kostenwirksam weg),
+# 018 zahlung (CHECK bezahlt nur noch 'ja'/'nein'):
 # alle brauchen PRAGMA foreign_keys=OFF außerhalb der Transaktion
-OHNE_FK = {8, 10, 11, 12, 13, 14}
+OHNE_FK = {8, 10, 11, 12, 13, 14, 18}
 
 # Tabellen mit Nutzer-Löschung: nach hartem DELETE darf SQLite die höchste ID nicht neu vergeben
 # (sonst erbt der neue Datensatz den Änderungsverlauf des gelöschten).
@@ -279,6 +280,23 @@ def _nach_014(conn: sqlite3.Connection) -> None:
 
 
 NACH_MIGRATION[14] = _nach_014
+
+
+def _nach_018(conn: sqlite3.Connection) -> None:
+    """018: zahlung neu bauen — CHECK bezahlt nur noch ('ja','nein'), n/a-Zeilen sind vorher über
+    das SQL-Statement zu 'nein' geworden (Muster wie _nach_013/_nach_014). Frische DBs (Schema
+    trägt den neuen CHECK schon) überspringen den Neubau."""
+    ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='zahlung'").fetchone()[0]
+    alt = "CHECK (bezahlt IN ('ja','nein','n/a'))"
+    neu = "CHECK (bezahlt IN ('ja','nein'))"
+    if alt not in ddl:
+        if neu in ddl:
+            return                # frische DB (schema.sql): identischer CHECK schon da
+        raise RuntimeError("Migration 018: bezahlt-CHECK nicht in erwarteter Form")
+    _tabelle_neubau(conn, "zahlung", [(alt, neu)])
+
+
+NACH_MIGRATION[18] = _nach_018
 
 
 def neueste_version() -> int:

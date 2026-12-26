@@ -51,7 +51,7 @@ def test_migration_013_auf_alter_db(data_dir, tmp_path):
                "VALUES (2026,'Alt',1000,'Ausgabe',(SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='sonstiges'),'ja',2026,'auto')")
     c0.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 17 and c.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert db.migrate(c) == 18 and c.execute("PRAGMA user_version").fetchone()[0] == 18
     cols = [r["name"] for r in c.execute("PRAGMA table_info(objekt)")]
     assert all(x in cols for x in ("bodenwert_cent", "afa_beginn", "afa_methode", "afa_wechsel_jahr"))
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0]
@@ -282,7 +282,7 @@ def test_einnahmen_steuerrelevanz_haengt_an_kategorie(conn):
 def test_anzeige_gruppe_steuer_und_weg_labels():
     gruppen = dict(auswertung.ANZEIGE_GRUPPEN)
     assert gruppen["Steuer"] == ("einnahmen", "finanzierung", "sofort", "afa_wohnung", "afa_kueche")
-    assert gruppen["Im Jahr"][:6] == ("gesamt", "hausgeld", "bezahlt", "offen", "ohne_status", "einnahmen_alle")
+    assert gruppen["Im Jahr"][:5] == ("gesamt", "hausgeld", "bezahlt", "offen", "einnahmen_alle")   # 0.14.2: ohne_status entfällt
     assert gruppen["WEG-Topf"] == ("weg_topf_zufluss_jahr", "weg_topf_minderung_jahr", "vorschuss_weg", "weg_topf")
     assert auswertung.ANZEIGE_LABELS["einnahmen"] == "Einnahmen (steuerrelevant)"
     assert auswertung.ANZEIGE_LABELS["afa_wohnung"] == "AfA Gebäude"
@@ -296,12 +296,12 @@ def _ruecklage_vorbeiten(conn):
                                        "bezahlt": "ja", "datum_zahlung": "2026-06-30"})
 
 
-def test_verbrauch_erzwingt_sofort_na(conn):
+def test_verbrauch_erzwingt_sofort_bezahlt_ja(conn):
     _ruecklage_vorbeiten(conn)
     z = core.zahlung_anlegen(conn, {"verwendung": "WEG verbraucht", "betrag_cent": 4000, "richtung": "Ausgabe",
                                     "kategorie": "Erhaltungsrücklage verbraucht", "steuerart": "Sofort",
                                     "datum_rechnung": "2026-09-01"})
-    assert (z["bezahlt"], z["steuerjahr"], z["datum_zahlung"]) == ("n/a", None, None)
+    assert (z["bezahlt"], z["steuerjahr"], z["datum_zahlung"]) == ("ja", None, None)   # 0.14.2: beglichen statt n/a
     assert z["jahr"] == 2026                              # folgt datum_rechnung
     with pytest.raises(Fehler):
         core.zahlung_anlegen(conn, {"verwendung": "x", "betrag_cent": 4000, "richtung": "Ausgabe",
@@ -312,7 +312,7 @@ def test_verbrauch_erzwingt_sofort_na(conn):
                                     "kategorie": "Erhaltungsrücklage verbraucht", "steuerart": "keine"})
 
 
-def test_verbrauch_mindert_topf_und_sofort_mit_na(conn):
+def test_verbrauch_zaehlt_beglichen_und_in_sofort(conn):
     _ruecklage_vorbeiten(conn)
     w0 = auswertung.jahreswerte(conn, 2026)
     assert w0["weg_topf_cent"] == 10000 and w0["sofort_cent"] == -10000   # Zuführung ist negativ (Alt-Split)
@@ -321,9 +321,10 @@ def test_verbrauch_mindert_topf_und_sofort_mit_na(conn):
                                 "datum_rechnung": "2026-09-01"})
     w = auswertung.jahreswerte(conn, 2026)
     assert w["weg_topf_cent"] == 10000                             # ohne Häkchen kein Extra-Mechanismus (Sören 25.12., Frage 8b)
-    assert w["sofort_cent"] == -6000                        # n/a-Verbrauch zählt in sofort_cent (Werbungskosten)
-    assert w["bezahlt_cent"] == -10000 and w["offen_cent"] == 0   # n/a zählt nur in gesamt_cent
-    assert w["ohne_status_cent"] == 4000
+    assert w["sofort_cent"] == -6000                        # Verbrauch ist beglichen und zählt in sofort_cent (Werbungskosten)
+    assert w["bezahlt_cent"] == -6000 and w["offen_cent"] == 0   # 0.14.2: Verbrauch zählt als Beglichen
+    assert w["gesamt_cent"] == w["bezahlt_cent"] + w["offen_cent"]    # gesamt = Beglichen + Unbezahlt
+    assert "ohne_status_cent" not in w
 
 
 def test_verbrauch_weg_topf_erlaubt_storno_stellt_wieder_her(conn):
@@ -341,8 +342,10 @@ def test_verbrauch_aendern_erzwingt_endzustand(conn):
     _ruecklage_vorbeiten(conn)
     z = ausgabe(conn, kategorie="Sonstiges", bezahlt="ja", datum_zahlung="2026-05-05")
     z2 = core.zahlung_aendern(conn, z["id"], {"kategorie": "Erhaltungsrücklage verbraucht", "datum_zahlung": None}, "Kategorie korrekt")
-    assert (z2["steuerart"], z2["bezahlt"], z2["steuerjahr"], z2["datum_zahlung"]) == ("Sofort", "n/a", None, None)
-    with pytest.raises(Fehler, match="bezahlt bleibt n/a"):
+    assert (z2["steuerart"], z2["bezahlt"], z2["steuerjahr"], z2["datum_zahlung"]) == ("Sofort", "ja", None, None)
+    with pytest.raises(Fehler, match="bezahlt bleibt ja"):
+        core.zahlung_aendern(conn, z["id"], {"bezahlt": "nein"}, "t")
+    with pytest.raises(Fehler, match="kein Zahlungsdatum"):
         core.zahlung_aendern(conn, z["id"], {"bezahlt": "ja", "datum_zahlung": "2026-05-05"}, "t")
     # Wechsel weg davon verlangt gültige Werte (bezahlt ja braucht datum_zahlung)
     with pytest.raises(Fehler):

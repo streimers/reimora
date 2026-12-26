@@ -18,7 +18,7 @@ KATEGORIEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten", "Hausgeld", "Erhal
               "Zinsen", "Tilgung", "Kaufpreis", "Erwerbsnebenkosten", "Vermietungskosten",
               "Darlehensrückfluss", "Reparatur", "Versicherung", "Vorschuss WEG", "Sonstiges")
 VORSCHUSS_SCHLUESSEL = "vorschuss_weg"      # Zufluss an die WEG: steuerart 'keine'; Rückzahlung = Einnahme
-VERBRAUCH_SCHLUESSEL = "ruecklage_verbraucht"   # 0.12.0: von der WEG verausgabte Erhaltungsrücklage (Sofort, bezahlt n/a)
+VERBRAUCH_SCHLUESSEL = "ruecklage_verbraucht"   # 0.12.0: von der WEG verausgabte Erhaltungsrücklage (Sofort, bezahlt ja — 0.14.2: kein n/a mehr)
 # 0.12.0 (§ 11 Abs. 1 Satz 2 EStG): regelmäßig wiederkehrende Zahlungen, für die der
 # 10-Tage-Vorschlag gilt (Schlüssel aus Migration 013/Seed, kein Text-Fallback, A-124)
 REGELMAESSIGE_SCHLUESSEL = ("miete", "nebenkosten", "hausgeld", "zinsen", "versicherung")
@@ -339,12 +339,10 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
     dz = _iso(d.get("datum_zahlung"), "datum_zahlung")
     dr = _iso(d.get("datum_rechnung"), "datum_rechnung")
     bezahlt = d.get("bezahlt") or ("ja" if dz else "nein")
-    if bezahlt not in ("ja", "nein", "n/a"):
-        raise Fehler("bezahlt: ja|nein|n/a")
+    if bezahlt not in ("ja", "nein"):
+        raise Fehler("bezahlt: ja|nein")
     if richtung == "Einnahme" and not dz:
         raise Fehler("Einnahme braucht datum_zahlung")
-    if bezahlt == "ja" and not dz:
-        raise Fehler("bezahlt=ja braucht datum_zahlung (Zuflussjahr)")
     sj = _steuerjahr_pruefen(d.get("steuerjahr"), bezahlt, dz)
     sj_herk = None if sj is None else ("manuell" if d.get("steuerjahr") not in (None, "") else "auto")
     if sj_herk == "manuell" and not (d.get("grund") or d.get("steuerjahr_grund") or "").strip():
@@ -368,10 +366,14 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
         if steuerart != "Sofort":
             raise Fehler("Erhaltungsrücklage verbraucht: steuerart='Sofort' ist zwingend (Abzug erst bei Verausgabung)")
         if dz:
-            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (bezahlt n/a — kein Geldabfluss)")
+            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (kein Geldabfluss)")
         if d.get("steuerjahr") not in (None, ""):
-            raise Fehler("Erhaltungsrücklage verbraucht trägt kein steuerjahr (bezahlt n/a)")
-        bezahlt, sj, sj_herk = "n/a", None, None          # steuerjahr bleibt NULL, jahr folgt datum_rechnung/heute
+            raise Fehler("Erhaltungsrücklage verbraucht trägt kein steuerjahr")
+        bezahlt, sj, sj_herk = "ja", None, None           # 0.14.2: beglichen, kein Geldabfluss — steuerjahr bleibt NULL, jahr folgt datum_rechnung/heute
+    # 0.14.2: bezahlt=ja braucht datum_zahlung — Erhaltungsrücklage verbraucht ist die einzige
+    # Ausnahme (beglichen ohne Zahlungsdatum), deshalb die Prüfung erst nach dem Verbrauch-Block
+    if bezahlt == "ja" and not dz and kat.get("schluessel") != VERBRAUCH_SCHLUESSEL:
+        raise Fehler("bezahlt=ja braucht datum_zahlung (Zuflussjahr)")
     # 0.12.0 (S4b): 10-Tage-Vorschlag (§ 11 Abs. 1 Satz 2) — nur ohne Handentscheidung (steuerjahr leer)
     vorschlag = None if kat.get("schluessel") == VERBRAUCH_SCHLUESSEL else \
         steuerjahr_vorschlag(kat.get("schluessel"), bezahlt, d.get("faellig"), dz)
@@ -559,8 +561,8 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         if k == "kategorie":
             neu["kategorie_id"] = wertelisten.id_aus_text(conn, "zahlung_kategorie", v)
             continue
-        if k == "bezahlt" and v not in ("ja", "nein", "n/a"):
-            raise Fehler("bezahlt: ja|nein|n/a")
+        if k == "bezahlt" and v not in ("ja", "nein"):
+            raise Fehler("bezahlt: ja|nein")
         if k == "weg_topf":
             v = _flag(v, "weg_topf")
         if k == "jahr":       # W4 (A-109): von Hand nur im Bearbeiten, mit Grund (global Pflicht), 1980–2100
@@ -590,7 +592,7 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
     st_neu, wt_neu = neu.get("steuerart", z["steuerart"]), neu.get("weg_topf", z["weg_topf"])
     if {"kategorie_id", "steuerart", "weg_topf"} & set(neu):
         _vorschuss_pruefen(kat_neu, z["richtung"], st_neu, wt_neu)
-    # 0.12.0 (S3): Endzustand „Erhaltungsrücklage verbraucht“ — Sofort/n-a erzwingen (Anlegen wie Ändern)
+    # 0.12.0 (S3): Endzustand „Erhaltungsrücklage verbraucht“ — Sofort/bezahlt erzwingen (Anlegen wie Ändern)
     kat_alt = _kategorie_holen(conn, z["kategorie_id"])
     verbrauch_neu = kat_neu.get("schluessel") == VERBRAUCH_SCHLUESSEL
     verbrauch_alt = kat_alt.get("schluessel") == VERBRAUCH_SCHLUESSEL
@@ -600,11 +602,11 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
         if st_neu != "Sofort":
             raise Fehler("Erhaltungsrücklage verbraucht: steuerart='Sofort' ist zwingend (Abzug erst bei Verausgabung)")
         if not verbrauch_alt and "bezahlt" not in neu:
-            neu["bezahlt"] = "n/a"               # Kategoriewechsel darauf erzwingt Sofort/n-a
-        elif "bezahlt" in neu and neu["bezahlt"] != "n/a":
-            raise Fehler("bezahlt bleibt n/a (Erhaltungsrücklage verbraucht ist kein Geldabfluss)")
+            neu["bezahlt"] = "ja"                # Kategoriewechsel darauf erzwingt Sofort/beglichen
+        elif "bezahlt" in neu and neu["bezahlt"] != "ja":
+            raise Fehler("bezahlt bleibt ja (Erhaltungsrücklage verbraucht ist beglichen, kein Geldabfluss)")
         if neu.get("datum_zahlung", z["datum_zahlung"]):
-            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (bezahlt n/a — kein Geldabfluss)")
+            raise Fehler("Erhaltungsrücklage verbraucht: kein Zahlungsdatum (kein Geldabfluss)")
         neu["steuerjahr"] = None
         neu["steuerjahr_herkunft"] = None
         vorher["steuerjahr"] = z["steuerjahr"]

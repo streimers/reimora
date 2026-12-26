@@ -37,7 +37,7 @@ def fuelle(conn):
 def test_migration_009_014_spalten_und_version(conn):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(zahlung)")}
     assert "weg_topf" in cols and "kostenwirksam" not in cols
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
     # 0.13.0: Tabelle und Werteliste ruecklage_art sind weg
     assert conn.execute("SELECT name FROM sqlite_master WHERE name='ruecklage_bewegung'").fetchone() is None
     assert conn.execute("SELECT COUNT(*) FROM werteliste WHERE liste='ruecklage_art'").fetchone()[0] == 0
@@ -61,7 +61,7 @@ def test_migration_von_008_behaelt_zahlungen(data_dir):
     c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung) VALUES (2026,'Alt',500,'Ausgabe')")
     c.close()
     c = db.connect(pfad)
-    assert db.migrate(c) == 17
+    assert db.migrate(c) == 18
     z = c.execute("SELECT betrag_cent, weg_topf FROM zahlung").fetchone()
     assert (z["betrag_cent"], z["weg_topf"]) == (500, 0)
 
@@ -204,7 +204,7 @@ def test_golden_2026_mit_weg_topf(conn, fixture_xlsx):
     assert w0["ruecklage_cent"] == 4108
     # alle Einnahmen (nur Restauszahlung, Darlehensrückfluss = nicht steuerrelevant)
     assert w0["einnahmen_alle_cent"] == 533400 and w0["einnahmen_cent"] == 0
-    assert w0["ohne_status_cent"] == -533400                       # n/a-Zeile: eigene Summe, statt Lücke
+    assert "ohne_status_cent" not in w0                        # 0.14.2: n/a entfällt — Restauszahlung ist unbezahlt
     # Vorschuss, Rückzahlung: Golden-Schlüssel bleiben gleich
     buche(conn, "Vorschuss WEG", "840", "Vorschuss WEG", steuerart="keine", datum="2026-03-01")
     buche(conn, "Vorschuss zurück", "840", "Vorschuss WEG", richtung="Einnahme", datum="2026-11-01", weg_topf=True)

@@ -46,7 +46,7 @@ def test_weg_filter_beschriftung():
 
 
 def test_sw_cache_v35():
-    assert 'const SHELL = "reimora-shell-v36";' in lies("sw.js")   # 0.14.1: v35 → v36
+    assert 'const SHELL = "reimora-shell-v37";' in lies("sw.js")   # 0.14.2: v36 → v37
 
 
 def test_kategorie_filter_ueber_werteliste(conn):

@@ -381,7 +381,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
 
     // --- Ausgabe (mit Vorschlägen aus bestehenden Buchungen und „letzte Buchung“)
     const vw = h("input", { required: true, placeholder: "Verwendung", list: "vwlist", autocomplete: "off" }), ab = h("input", { inputmode: "decimal", required: true, placeholder: "89,90" });
-    const dr = h("input", { type: "date", value: lokalHeute(), required: true }), bez = h("select", {}, opts(["ja", "nein", "n/a"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
+    const dr = h("input", { type: "date", value: lokalHeute(), required: true }), bez = h("select", {}, opts(["ja", "nein"], "nein")), dz = h("input", { type: "date" }), fa = h("input", { type: "date" });
     // A-106 (0.11.0): Kategorien aus der Werteliste — Ausgabe zeigt ausgabe+beide, Einnahme einnahme+beide
     const AKAT = vs.kategorien_ausgabe.length ? vs.kategorien_ausgabe : ["Sonstiges"];
     const kat = h("select", { required: true }, opts(AKAT, "", "– bitte wählen –"));
@@ -392,18 +392,18 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // 0.13.1 (L-60): Text an 0.13.0 angepasst — keine „Andere Einnahme“ mehr, Rückzahlung im Tab „Einnahme“
     const vorschussHinweis = h("div", { class: "hinweis voll", hidden: true }, "Vorschuss WEG: Zufluss an die WEG, steuerlich „keine“ — zählt nicht in die Ausgaben-Summe. Die spätere Rückzahlung buchst du im Tab „Einnahme“ mit derselben Kategorie; mit Häkchen „mindert WEG-Topf“ sinkt der Topf um den Betrag.");
     const vorschussText = katTextFuer("vorschuss_weg") || "Vorschuss WEG";   // umbenannt? Text kommt aus der Werteliste
-    // 0.12.0: „Erhaltungsrücklage verbraucht“ — Sofort/n/a, mindert den Rücklage-Bestand (kein Geldabfluss);
+    // 0.12.0: „Erhaltungsrücklage verbraucht“ — Sofort, beglichen (0.14.2: kein n/a mehr), mindert den Rücklage-Bestand (kein Geldabfluss);
     // Datum der Verausgabung laut WEG-Mitteilung gehört ins Feld „Datum Rechnung“ (nur Erhaltungsmaßnahmen)
     const verbrauchText = katTextFuer("ruecklage_verbraucht") || "Erhaltungsrücklage verbraucht";
-    const verbrauchHinweis = h("div", { class: "hinweis voll", hidden: true }, "Erhaltungsrücklage verbraucht: mindert den Rücklage-Bestand, kein Geldabfluss (bezahlt n/a, kein Zahlungsdatum). Nur Erhaltungsmaßnahmen, als „Datum Rechnung“ das Datum der Verausgabung laut WEG-Mitteilung angeben.");
+    const verbrauchHinweis = h("div", { class: "hinweis voll", hidden: true }, "Erhaltungsrücklage verbraucht: mindert den Rücklage-Bestand, kein Geldabfluss (beglichen, kein Zahlungsdatum). Nur Erhaltungsmaßnahmen, als „Datum Rechnung“ das Datum der Verausgabung laut WEG-Mitteilung angeben.");
     const katPruefen = () => {
       const v = kat.value === vorschussText, rv = kat.value === verbrauchText;
       vorschussHinweis.hidden = !v; verbrauchHinweis.hidden = !rv; wegZeile.hidden = v || rv;
       if (v) { wegTopf.checked = false; st.value = "keine"; bez.value = "nein"; }
-      else if (rv) { st.value = "Sofort"; bez.value = "n/a"; dz.value = ""; }
+      else if (rv) { st.value = "Sofort"; bez.value = "ja"; dz.value = ""; }
       else {
         if (st.value === "keine" && kat.dataset.vorher === vorschussText) st.value = "Sofort";
-        if (kat.dataset.vorher === verbrauchText && bez.value === "n/a") bez.value = "nein";   // n/a gilt nur für den Verbrauch
+        if (kat.dataset.vorher === verbrauchText && bez.value === "ja") bez.value = "nein";   // ja gilt nur für den Verbrauch (automatisch gesetzt)
       }
       kat.dataset.vorher = kat.value;
     };

@@ -135,7 +135,9 @@ def _normalisieren(blatt, zeile, d):
     kat = kategorie_aus(d["verwendung"] or "", steuerart, cent)
     richtung = "Einnahme" if cent < 0 and kat != "Erhaltungsrücklage" else "Ausgabe"
     bz = (_text(d["bezahlt"]) or "nein").lower()
-    if bz not in ("ja", "nein", "n/a"):
+    if bz == "n/a":
+        bz = "nein"                     # 0.14.2: „entfällt“ gibt es nicht mehr — n/a gilt als unbezahlt
+    if bz not in ("ja", "nein"):
         hinweise.append(f"bezahlt unbekannt: {d['bezahlt']!r}")
         bz = "nein"
     daten = {}

@@ -86,7 +86,7 @@ def _sollstellen(conn, did):
 def test_0140_migration_tabellen_und_version(conn):
     tabs = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"darlehen", "darlehen_sollstellung", "darlehen_zahlung"} <= tabs
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
 
 
 # ---------------------------------------------------------------- 2. neu: Sollzeilen, UNIQUE, fällig 28.
@@ -458,7 +458,7 @@ def test_0140_frontend_strings():
     assert "zaehlerBlock(o, neu),\n      darlehenBlock(o, kontakte, neu), vertragBlock" in p4
     assert "loesche(\"darlehen\", d.id, \"Darlehen\", neuladen, msg)" in p4
     assert 'darlehen: "/darlehen/"' in p5                        # Löschpfad
-    assert 'reimora-shell-v36' in lies("sw.js")
+    assert 'reimora-shell-v37' in lies("sw.js")
 
 
 # ---------------------------------------------------------------- 15. Export

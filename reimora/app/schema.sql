@@ -71,7 +71,7 @@ CREATE TABLE zahlung (
   steuerart TEXT NOT NULL DEFAULT 'keine'
      CHECK (steuerart IN ('AfA Wohnung','AfA Küche','Finanzierung','Sofort','keine')),
   datum_rechnung TEXT, rechnungsnr TEXT, faellig TEXT,
-  bezahlt TEXT NOT NULL DEFAULT 'nein' CHECK (bezahlt IN ('ja','nein','n/a')),
+  bezahlt TEXT NOT NULL DEFAULT 'nein' CHECK (bezahlt IN ('ja','nein')),
   datum_zahlung TEXT,
   quelle TEXT,
   notiz TEXT,

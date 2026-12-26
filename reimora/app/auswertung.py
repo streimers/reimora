@@ -68,13 +68,13 @@ def jahreswerte(conn, jahr: int) -> dict:
 
     # Restauszahlung (Einnahme Darlehensrückfluss) bleibt über die alte D34-Logik vom 100K-Kredit
     # abgezogen (Auflage 2, NOTES-0.13.0) — sonst verschiebt sich der Kredit-Rest um 5.334 €.
-    ruecklauf = s(alle, richtung="Einnahme", kategorie_schluessel="darlehensrueckfluss", bezahlt=("ja", "n/a"))
+    # 0.14.2: unabhängig vom Zahlungsstatus — die Bank hat den Kredit schon gemindert.
+    ruecklauf = s(alle, richtung="Einnahme", kategorie_schluessel="darlehensrueckfluss")
     w = {
         "jahr": jahr,
         "gesamt_cent": s(j, richtung="Ausgabe"),               # Excel D „Gesamtkosten“: alle Ausgaben (auch Vorschuss)
         "bezahlt_cent": s(j, richtung="Ausgabe", bezahlt="ja"),   # Excel D „Gesamt bezahlt“
-        "offen_cent": s(j, richtung="Ausgabe", bezahlt="nein"),   # Excel D „noch offen“
-        "ohne_status_cent": s(j, bezahlt="n/a"),                  # 0.13.0: eigene Zeile, sonst Lücke
+        "offen_cent": s(j, richtung="Ausgabe", bezahlt="nein"),   # Excel D „noch offen“ — 0.14.2: gesamt = bezahlt + offen
         "einnahmen_alle_cent": -s(j, richtung="Einnahme"),     # alle Einnahmen (Dashboard/Kachel/Aufschlüsselung)
         "hausgeld_cent": s(j, richtung="Ausgabe", kategorie_schluessel="hausgeld"),
         "afa_wohnung_jahr_cent": s(j, steuerart="AfA Wohnung", bezahlt="ja"),
@@ -84,7 +84,7 @@ def jahreswerte(conn, jahr: int) -> dict:
         "afa_kueche_kumuliert_cent": s(alle, steuerart="AfA Küche", bezahlt="ja"),
         "afa_kueche_kumuliert_inkl_offen_cent": s(alle, steuerart="AfA Küche"),
         "finanzierung_cent": s(j, steuerart="Finanzierung", bezahlt="ja"),
-        "sofort_cent": s(j, steuerart="Sofort", bezahlt=("ja", "n/a")),   # inkl. n/a (Rücklage-Verbrauch)
+        "sofort_cent": s(j, steuerart="Sofort", bezahlt="ja"),   # 0.14.2: nur Beglichen (kein n/a mehr)
         "zinsen_cent": s(j, kategorie_schluessel="zinsen", bezahlt="ja"),
         "tilgung_cent": s(j, kategorie_schluessel="tilgung", bezahlt="ja"),
         "ruecklage_cent": abs(s(j, richtung="Ausgabe", kategorie_schluessel="erhaltungsruecklage", bezahlt="ja")),   # Zuführung, immer positiv
@@ -186,7 +186,8 @@ def jahre(conn) -> list[int]:
 
 # ---------------------------------------------------------------- Anzeige-Auswahl (einstellung auswertung_anzeige)
 ANZEIGE_GRUPPEN = (
-    ("Im Jahr", ("gesamt", "hausgeld", "bezahlt", "offen", "ohne_status", "einnahmen_alle",
+    # 0.14.2: ohne_status entfällt — bezahlt kennt nur ja/nein, gesamt = bezahlt + offen
+    ("Im Jahr", ("gesamt", "hausgeld", "bezahlt", "offen", "einnahmen_alle",
                  "finanzierung", "sofort", "zinsen", "tilgung")),
     ("Kumuliert bis", ("kredit_rest", "eigenkapital")),
     ("Steuer", ("einnahmen", "finanzierung", "sofort", "afa_wohnung", "afa_kueche")),
@@ -195,7 +196,7 @@ ANZEIGE_GRUPPEN = (
 ANZEIGE_LABELS = {
     # 0.13.1 (Q-5/L-01): Statusbegriffe global — Beglichen/Unbezahlt statt „Ausgaben bezahlt/unbezahlt“
     "gesamt": "Ausgaben gesamt", "hausgeld": "Hausgeld", "bezahlt": "Beglichen",
-    "offen": "Unbezahlt", "ohne_status": "Ohne Zahlungsstatus", "einnahmen_alle": "Einnahmen",
+    "offen": "Unbezahlt", "einnahmen_alle": "Einnahmen",
     "finanzierung": "Finanzierung", "sofort": "Sofort", "zinsen": "Zinsen", "tilgung": "Tilgung",
     "kredit_rest": "Kredit Rest", "eigenkapital": "Eigenkapital",
     "einnahmen": "Einnahmen (steuerrelevant)", "afa_wohnung": "AfA Gebäude", "afa_kueche": "AfA Küche",
