@@ -210,6 +210,13 @@ html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .theme
 [hidden] { display:none!important; }
 .item.fokus { outline:2px solid var(--accent); outline-offset:-2px; }
 .grid-innen { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+/* 1.0.0 (WP4b): Bausteine der Mietverhältnis-Seite — statt Inline-Styles (CSP: style-src 'self') */
+.block-kopf { display:block; margin:6px 0; }
+.miete-liste { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; }
+.absatz { margin-top:14px; }
+.liste-kopf { display:block; margin:0 0 6px; }
+.klein-muted { font-size:13px; color:var(--mut); }
+.zaehler-gruppe { display:block; margin:14px 0 6px; }
 .item .b button { margin-top:2px; }
 .title-group { min-width:0; }
 .page-date { margin:7px 0 0; color:var(--mut); font-size:13px; }

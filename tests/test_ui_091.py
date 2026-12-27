@@ -21,7 +21,7 @@ def test_bestaetigen_im_panel_stil_und_an_den_stellen_benutzt():
     assert "function bestaetigen(" in app and "neu-panel bestaetigung" in app
     nutzung = {n: len(re.findall(r"bestaetigen\(", lies(n))) for n in SKRIPTE}
     assert nutzung["app.js"] >= 4 and nutzung["p2.js"] >= 2 and nutzung["p3.js"] >= 1
-    assert nutzung["p4.js"] >= 2 and nutzung["p5.js"] >= 1
+    assert nutzung["p4.js"] >= 1 and nutzung["p5.js"] >= 1   # 1.0.0 (WP4b): Soll-Zeilen-„ändern“ entfällt → nur noch Personen-entfernen
 
 
 def test_daten_listen_haben_neu_knopf_und_aufklapper_ohne_plus():

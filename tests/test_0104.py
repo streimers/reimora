@@ -146,4 +146,5 @@ def test_n6_ab_required_nur_bei_wirtschaftsplan():
 
 def test_n7_mieteingang_link_folgt_monat():
     s = lies("p4.js")
-    assert "href: `#/mieteingang/${id}/${p}`" in s
+    # 1.0.0 (WP4b): Der Link „Mieteingang … bestätigen“ steht nicht mehr im Mietverhältnis-Detail
+    assert "#/mieteingang/" not in s

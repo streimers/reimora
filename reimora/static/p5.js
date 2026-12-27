@@ -195,8 +195,15 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
         h("button", { class: "sek", type: "button", onclick: () => loesche("zaehlerstand", s.id, "Zählerstand", neuladen, msg) }, "löschen")));
     return el;
   };
-  return h("div", {}, kopf, h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Zählerstand erfassen")), form), msg,
-    m.zaehlerstaende.length ? h("div", { class: "liste" }, m.zaehlerstaende.map(zeile)) : h("p", { class: "muted" }, "Noch keine Zählerstände."),
+  // 1.0.0 (WP4b): Stände je Zähler gruppiert — Klappzeile zum Erfassen, darunter je Zähler
+  // eine fette Überschrift und die Liste seiner Stände (leer → „Keine.“)
+  const gruppen = zaehlerListe.map((zg) => {
+    const staende = (m.zaehlerstaende || []).filter((s) => s.zaehler_id === zg.id);
+    return h("div", {},
+      h("strong", { class: "zaehler-gruppe" }, `${zg.bezeichnung}${zg.nummer ? " · " + zg.nummer : ""} (${zg.einheit})`),
+      staende.length ? h("div", { class: "liste" }, staende.map(zeile)) : leerText());
+  });
+  return h("div", {}, kopf, bearbeitenKlapp("Zählerstand erfassen", form), msg, ...gruppen,
     h("p", { class: "muted" }, "Der Verbrauch ist nur die Differenz zum vorherigen Stand desselben Zählers."));
 }
 
