@@ -98,7 +98,7 @@ def anlegen(conn, w: dict, mieter: list, mitbewohner: list, wer="App") -> dict:
     if not conn.execute("SELECT 1 FROM objekt WHERE id=?", (w.get("objekt_id"),)).fetchone():
         raise Fehler("objekt_id: Objekt nicht gefunden")
     _ueberlappung(conn, w["objekt_id"], w["beginn"], w.get("ende"))
-    w.setdefault("faellig_tag", FAELLIGKEIT_STANDARD)         # W0: Vorbelegung 1; der Tag steht am Mietverhaeltnis
+    w.setdefault("faellig_tag", FAELLIGKEIT_STANDARD)         # W0: Vorbelegung 1; der Tag steht am Mietverhältnis
     with tx(conn):
         # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
         ps = [_person_pruefen(conn, p, "Mieter") for p in mieter] + [_person_pruefen(conn, p, "Mitbewohner") for p in mitbewohner]
@@ -152,7 +152,7 @@ def person_neu(conn, mid, rolle, p: dict, wer="App") -> dict:
     if rolle not in ("Mieter", "Mitbewohner"):
         raise Fehler("rolle: Mieter|Mitbewohner")
     if not conn.execute("SELECT 1 FROM mietverhaeltnis WHERE id=?", (mid,)).fetchone():
-        raise Fehler("Mietverhaeltnis nicht gefunden")
+        raise Fehler("Mietverhältnis nicht gefunden")
     with tx(conn):
         # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
         q = _person_pruefen(conn, p, rolle)

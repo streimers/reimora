@@ -142,7 +142,7 @@ TOOLS = [
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "rolle": STRING, "kontakt_id": INTEGER, "name": STRING,
                               "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
                              ("mietverhaeltnis_id", "rolle"))},
-    {"name": "person_aendern", "description": "Person eines Mietverhaeltnisses ändern (nur angegebene Felder; grund Pflicht). "
+    {"name": "person_aendern", "description": "Person eines Mietverhältnisses ändern (nur angegebene Felder; grund Pflicht). "
      "name ohne kontakt_id legt bei Mietern einen Kontakt an; Kontaktdaten (Name, E-Mail, Telefon, Adresse, Notiz) "
      "ändert kontakt_aendern.",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "kontakt_id": INTEGER, "name": STRING,
