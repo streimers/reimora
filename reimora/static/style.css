@@ -178,9 +178,17 @@ input.breit,textarea { width:100%; }
 .sideFoot .navRow>a.active:before { content:""; position:absolute; left:-14px; top:10px; bottom:10px; width:4px; border-radius:99px; background:var(--accent); }
 .sideFoot .navRow>a.active svg { color:var(--accent); }
 .sideFoot .navRow>a { padding-right:58px!important; }
+.admin-gruppen { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px 20px; }   /* WP9: Anzeige-Gruppen nebeneinander, mobil greift auto-fit von selbst */
 .admin-gruppe { margin:14px 0 18px; }
 .admin-gruppe h3 { margin:12px 0 8px; font-size:16px; }
 .admin-gruppe .liste { margin-bottom:10px; }
+/* 1.0.0 (WP9): Admin · Betrieb — die Inline-Styles des Entwurfs sind Klassen, weil
+   style-src 'self' Style-Attribute blockiert (test_ui_081): width:auto am Export-Datum,
+   von/bis-Label einzeilig, Klapp-Summary in h3-Größe. .filter-zeile > .filter-datum
+   (Spezifität) bleibt für den Buchungsfilter 138 px. */
+.filter-datum { width:auto; }
+label.filter-von,label.filter-bis { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); }
+details.historie>summary.h3 { font-size:1.17em; font-weight:700; }
 .themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
 .themeSwitch>span:not(.themePill) { display:flex; align-items:center; gap:14px; }   /* 0.14.3: Pill nicht mit 14px-Gap (überschrieb gap:2px und stauchte die Icons) */
 .themeSwitch>span>svg { width:24px; height:24px; flex:0 0 24px; opacity:.9; }
@@ -353,11 +361,6 @@ button.again { background:transparent; color:var(--accent-ink); border:0; border
 .year-values dt:nth-of-type(1),.year-values dd:nth-of-type(1) { border-top:0; }
 .year-values dt { color:var(--mut); overflow-wrap:anywhere; }
 .year-values dd { position:relative; text-align:right; font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; padding-right:36px; }   /* 0.14.11 (A-211 b): fester Gutter für den Pfeil, alle € enden an derselben Kante */
-.admin-section { margin:16px 0 20px; padding:0 18px 18px; border:1px solid var(--line); border-radius:16px; background:var(--card); box-shadow:0 8px 24px var(--shadow-soft); }
-.admin-section h2 { margin:16px 0 12px; }
-.admin-section>.grid { margin:10px 0; }
-.admin-section .warnbox { margin-top:12px; }
-.admin-section .liste { box-shadow:none; }
 body.dialog-open { overflow:hidden; }
 body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: Wrapper mit ausblenden, kein leeres nav-Landmark */
 @media(max-width:880px) {

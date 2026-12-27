@@ -33,7 +33,6 @@ async function viewAdmin(seite) {
     box.append(msg);
     if (einstellungen) await adminEinstellungen(box, msg, neu);
     else await adminBetrieb(box, msg, neu);
-    box.append(h("p", { class: "muted" }, "Passwort und MCP-Token stehen in den Add-on-Optionen (Home Assistant), nicht in der App."));
   });
 }
 
@@ -71,33 +70,39 @@ async function adminBetrieb(box, msg, neu) {
   // Exporte
   // 0.14.9 (A-126): von/bis mit dem laufenden Jahr vorbelegen (lokales Datum)
   const jahrJetzt = new Date().getFullYear();
-  const von = h("input", { type: "date", value: `${jahrJetzt}-01-01` }), bis = h("input", { type: "date", value: `${jahrJetzt}-12-31` }), exMsg = h("div");
-  const exportKnopf = (pfad, text) => h("button", { onclick: async () => {
+  const von = h("input", { type: "date", class: "filter-datum", value: `${jahrJetzt}-01-01` }),
+    bis = h("input", { type: "date", class: "filter-datum", value: `${jahrJetzt}-12-31` }), exMsg = h("div");
+  const exportKnopf = (pfad, text) => h("button", { class: "sek", onclick: async () => {
     try {
       const r = await api(pfad, { json: { von: von.value || undefined, bis: bis.value || undefined } });
       exMsg.replaceChildren(h("div", { class: "ok" }, `${text} erstellt: `, h("a", { href: r.download }, r.datei), ` (${fmtGroesse(r.groesse)}, ${r.zeilen} Zeilen)`));
     } catch (e) { meldung(exMsg, e.message); }
   } }, text);
+  // WP9: von/bis im Filter-Stil (label.filter-von/-bis), Knopfzeile mit weißen Sek-Knöpfen
   const exportBlock = h("div", {},
-    h("div", { class: "grid" }, fld("von (optional)", von), fld("bis (optional)", bis)),
+    h("div", { class: "row" }, fld("von", von, "filter-von"), fld("bis", bis, "filter-bis")),
     h("div", { class: "row" }, exportKnopf("/exporte/finanz", "Finanz-Export"), exportKnopf("/exporte/vollexport", "Vollexport")),
-    h("p", { class: "muted" }, "Finanz-Export = die Bücher für die Steuer (Jahresblätter + Einnahmen). Vollexport = alle Tabellen lesbar inkl. Verweisliste der Anhänge. Ohne Datum: alles."),
+    h("p", { class: "muted" }, "Finanz-Export = die Bücher für die Steuer (Jahresblätter + Einnahmen). Vollexport = alle Tabellen lesbar inkl. Verweisliste der Anhänge."),
+    h("p", { class: "muted" }, "Ohne Datum: alles."),
     exMsg,
-    exporte.length ? h("details", {}, h("summary", {}, zaehlText(exporte.length, "vorhandender Export", "vorhandene Exporte")),   // 0.13.1 (L-03)
+    // WP9: vorhandene Exporte klappbar in h3-Größe, immer sichtbar
+    exporte.length ? h("details", { class: "historie" }, h("summary", { class: "h3" }, `Exporte (${exporte.length})`),
       h("div", { class: "liste" }, exporte.map((x) => h("div", { class: "item" }, h("div", { class: "t" }, x.datei), h("div", { class: "s" }, fmtGroesse(x.groesse)),
-        h("div", { class: "b" }, h("a", { class: "btn sek", href: x.download }, "laden")))))) : h("p", { class: "muted" }, "Noch keine Exporte."));
+        h("div", { class: "b" }, h("a", { class: "btn sek", href: x.download }, "laden")))))) : leerText());
 
   // DB-Abzug (früher „Dump“ — Dateinamen/API bleiben)
   const datei = h("input", { type: "file", accept: ".sqlite,.db,application/vnd.sqlite3" });
   const dumpMsg = h("div");
   const dumpBlock = h("div", {},
-    h("div", { class: "row" }, h("button", { onclick: async () => {
+    h("div", { class: "row" }, h("button", { class: "sek", onclick: async () => {
       try { const r = await api("/admin/dump", { method: "POST" }); meldung(dumpMsg, `DB-Abzug ${r.datei} (${fmtGroesse(r.groesse)}) geschrieben.`, "ok"); setTimeout(neu, 1200); }
       catch (e) { meldung(dumpMsg, e.message); } } }, "DB-Abzug jetzt")),
     dumpMsg,
-    dumps.length ? h("div", { class: "liste" }, dumps.map((x) => h("div", { class: "item" }, h("div", { class: "t" }, x.datei),
-        h("div", { class: "s" }, `${fmtZeit(x.zeit)} · ${fmtGroesse(x.groesse)}`), h("div", { class: "b" }, h("a", { class: "btn sek", href: x.download }, "herunterladen")))))
-      : h("p", { class: "muted" }, "Noch keine DB-Abzüge."),
+    // WP9: Abzüge klappbar in h3-Größe, immer sichtbar
+    dumps.length ? h("details", { class: "historie" }, h("summary", { class: "h3" }, `DB-Abzüge (${dumps.length})`),
+      h("div", { class: "liste" }, dumps.map((x) => h("div", { class: "item" }, h("div", { class: "t" }, x.datei),
+        h("div", { class: "s" }, `${fmtZeit(x.zeit)} · ${fmtGroesse(x.groesse)}`), h("div", { class: "b" }, h("a", { class: "btn sek", href: x.download }, "herunterladen"))))))
+      : leerText(),
     h("h3", {}, "DB-Abzug einspielen"),
     h("p", { class: "warnbox" }, "Ersetzt die gesamte Datenbank durch den gewählten DB-Abzug. Vorher wird der Ist-Stand als „vor-restore-…“ im Backup-Ordner gesichert; Anhang-Dateien bleiben unverändert."),
     dateiFeld("DB-Abzug-Datei (.sqlite)", datei, "", { knopf: "DB-Abzug wählen", leer: "keine Datei gewählt" }),
@@ -108,10 +113,17 @@ async function adminBetrieb(box, msg, neu) {
       try { const r = await api("/admin/dump/einspielen", { method: "POST", body: fd }); meldung(dumpMsg, `${r.meldung} (Sicherung: ${r.sicherung})`, "ok"); setTimeout(neu, 2500); }
       catch (e) { meldung(dumpMsg, e.message); } } }, "DB-Abzug einspielen")));
 
+  // WP9: Karten-Hüllen entfallen — flache h2-Bereiche; Hinweise (WP9.4) nur hier
   box.append(
-    h("section", { class: "admin-section" }, h("h2", {}, "Betrieb"), h("div", { class: "liste" }, ["dump", "export"].map(lauf))),
-    h("section", { class: "admin-section" }, h("h2", {}, "Exporte"), exportBlock),
-    h("section", { class: "admin-section" }, h("h2", {}, "DB-Abzug (Datenbank-Sicherung)"), dumpBlock));
+    h("h2", {}, "Betrieb"),
+    h("p", { class: "muted" }, "Automatisch durch Reimora (Scheduler im Add-on): DB-Abzug täglich 03:00, Export am 1. des Monats 03:00."),
+    h("div", { class: "liste" }, ["dump", "export"].map(lauf)),
+    h("h2", {}, "Exporte"),
+    exportBlock,
+    h("h2", {}, "DB-Abzug (Datenbank-Sicherung)"),
+    dumpBlock,
+    h("h2", {}, "Hinweise"),
+    h("p", { class: "muted" }, "Passwort und MCP-Token stehen in den Add-on-Optionen (Home Assistant), nicht in der App."));
 }
 
 // ---------------------------------------------------------------- Einstellungen (W0): Auswertungen-Anzeige (W2) + Wertelisten (W1)
@@ -130,7 +142,7 @@ async function adminEinstellungen(box, msg, neu) {
     })));
   const anzeigeBlock = h("div", {},
     h("p", { class: "muted" }, "Wählt, welche Zeilen der Jahreswert-Blöcke die Auswertungsseite zeigt. Die drei Kacheln (Ausgaben · Einnahmen · WEG-Topf) bleiben immer. Ohne Auswahl gilt der Standard (alles)."),
-    anzeigeGruppen,
+    h("div", { class: "admin-gruppen" }, anzeigeGruppen),
     h("div", { class: "row" },
       h("button", { class: "sek", onclick: () => { kandidaten.forEach((k) => auswahl.add(k.schluessel)); synch(); } }, "alle"),
       h("button", { class: "sek", onclick: () => { auswahl.clear(); synch(); } }, "keine"),
@@ -138,8 +150,8 @@ async function adminEinstellungen(box, msg, neu) {
         try { await api("/einstellungen/auswertung", { method: "PUT", json: { auswahl: [...auswahl] } }); meldung(msg, "Anzeige gespeichert (gilt für alle Geräte).", "ok"); }
         catch (e) { meldung(msg, e.message); } } }, "speichern")));
 
-  box.append(h("section", { class: "admin-section" }, h("h2", {}, "Auswertungen: angezeigte Werte"), anzeigeBlock),
-    h("section", { class: "admin-section" }, h("h2", {}, "Wertelisten"), wertelistenBlock(wl, msg, neu)));
+  box.append(h("h2", {}, "Auswertungen: angezeigte Werte"), anzeigeBlock,
+    h("h2", {}, "Wertelisten"), wertelistenBlock(wl, msg, neu));
 }
 
 // W1 (A-106/U-17): sechs Listen nach demselben Schema — Text, verwendet-Zähler, Umbenennen (inline,
@@ -173,7 +185,7 @@ function wertelistenBlock(wl, msg, neu) {
         try { const v = await api(`/verlauf?tabelle=werteliste&id=${e.id}`);
           inhalt.replaceChildren(...v.map((x) => h("div", { class: "item" },
             h("div", { class: "t" }, x.aktion), h("div", { class: "s" }, [fmtZeit(x.zeit), x.wer, x.grund].filter(Boolean).join(" · ")))));
-        } catch (_) { inhalt.replaceChildren(h("p", { class: "muted pad" }, "Keine Historie.")); }
+        } catch (_) { inhalt.replaceChildren(h("p", { class: "muted pad" }, "Keine.")); }
       } }, h("summary", {}, "Historie"), inhalt);
     };
     const zeile = (e) => {
@@ -208,7 +220,7 @@ function wertelistenBlock(wl, msg, neu) {
         h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
           h("button", { type: "button", class: "sek", onclick: () => neu() }, "Abbrechen")), bMsg);
     };
-    return h("div", { class: "admin-gruppe" }, h("h3", {}, `${label} — ${zaehlText(eintraege.length, "Eintrag", "Einträge")}`), hinweis,   // 0.13.1 (L-03/L-04)
+    return h("div", { class: "admin-gruppe" }, h("h3", {}, label), hinweis,   // WP9: nur der Listenname, Zähler entfällt
       h("div", { class: "liste" }, eintraege.map(zeile)),
       h("form", { class: "grid", onsubmit: async (ev) => {
         ev.preventDefault();
