@@ -56,12 +56,24 @@ def detail(conn, wid):
 
 def liste(conn):
     out = []
-    for r in conn.execute("SELECT * FROM weg ORDER BY id").fetchall():
+    # 1.0.0 (WP7): Verwaltungsname mitgeben (LEFT JOIN) — Suchtext der WEG-Liste statt kontoinhaber
+    for r in conn.execute(
+            "SELECT w.*, k.name AS verwaltung FROM weg w LEFT JOIN kontakt k ON k.id = w.verwaltung_kontakt_id "
+            "ORDER BY w.id").fetchall():
         d = dict(r)
         d["einheiten"] = len(einheiten(conn, r["id"]))
         d["offene_monate"] = len(soll_offen(conn, r["id"]))
         out.append(d)
     return out
+
+
+def _verwaltung_name_aufloesen(conn, body, w):
+    """1.0.0 (WP7): `verwaltung_name` (getrimmt, nicht leer) → Kontakt mit Rolle „Verwalter“ finden/anelegen.
+    Muss INNERHALB der Transaktion des Aufrufers laufen (tx verschachtelt nicht); gewinnt gegen die ID."""
+    vname = body.get("verwaltung_name")
+    if isinstance(vname, str) and vname.strip():
+        from .stammdaten import _kontakt_sicherstellen
+        w["verwaltung_kontakt_id"] = _kontakt_sicherstellen(conn, vname, "Verwalter")
 
 
 def _werte(conn, body, pflicht_beginn=True):
@@ -78,6 +90,10 @@ def _werte(conn, body, pflicht_beginn=True):
         bez = w.get("bezeichnung")
         if not isinstance(bez, str) or not bez.strip():
             raise Fehler("bezeichnung fehlt")
+    # 1.0.0 (WP7): Verwaltung per Name anlegen (gewinnt gegen verwaltung_kontakt_id);
+    # Auflösung über _kontakt_sicherstellen in der Transaktion von neu/aendern (tx verschachtelt nicht).
+    if isinstance(body.get("verwaltung_name"), str) and body["verwaltung_name"].strip():
+        return w
     kid = body.get("verwaltung_kontakt_id")
     if kid not in (None, ""):
         if not conn.execute("SELECT 1 FROM kontakt WHERE id=?", (kid,)).fetchone():
@@ -112,6 +128,7 @@ def neu(conn, body: dict, wer="App") -> dict:
     if not (w.get("bezeichnung") or "").strip():
         raise Fehler("bezeichnung fehlt")
     with tx(conn):
+        _verwaltung_name_aufloesen(conn, body, w)      # 1.0.0 (WP7): Kontakt-Anlage in derselben Transaktion
         cur = conn.execute(
             "INSERT INTO weg(bezeichnung,anschrift,verwaltung_kontakt_id,iban,bic,kontoinhaber,beginn,ende,notiz) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
@@ -136,8 +153,9 @@ def aendern(conn, wid, body: dict, wer="App") -> dict:
     w = _werte(conn, body, pflicht_beginn=False)
     if "bezeichnung" in w and not (w.get("bezeichnung") or "").strip():
         raise Fehler("bezeichnung fehlt")
-    neu_ = {k: v for k, v in w.items() if alt[k] != v}
     with tx(conn):                                        # 0.14.10 (A-114): Änderung + Soll-Erzeugung in einer Transaktion
+        _verwaltung_name_aufloesen(conn, body, w)         # 1.0.0 (WP7): Kontakt-Auflösung vor dem Diff
+        neu_ = {k: v for k, v in w.items() if alt[k] != v}
         if neu_:
             conn.execute(f"UPDATE weg SET {', '.join(k + '=?' for k in neu_)}, "
                          "geaendert=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*neu_.values(), wid))
@@ -329,11 +347,8 @@ def zahlung_bestaetigen(conn, body: dict, wer="App", heute=None):
     periode = str(body.get("periode") or "")[:7]
     datum = _iso(body.get("datum"), "datum", pflicht=True)
     grund = (body.get("grund") or "").strip() or None
-    verwalter = None
-    if w["verwaltung_kontakt_id"]:
-        k = conn.execute("SELECT name FROM kontakt WHERE id=?", (w["verwaltung_kontakt_id"],)).fetchone()
-        verwalter = k["name"] if k else None
-    empfaenger = w["kontoinhaber"] or verwalter or "WEG Konto"
+    # 1.0.0 (WP7): Empfänger der WEG-Zahlung ist die WEG-Bezeichnung (nicht mehr Verwalter/Kontoinhaber)
+    empfaenger = w["bezeichnung"]
     monat = core._monat_name(periode)
     rechnungsnr = f"Wirtschaftsplan {periode[:4]}"
     quelle = body.get("quelle")

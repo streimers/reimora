@@ -251,7 +251,7 @@ def test_b5_weg_zahlung_bestaetigen_und_storno_loesst_verknuepfung(c):
     assert zhg["betrag_cent"] == 29900 - 3718 and zhg["steuerart"] == "Sofort"
     assert zrl["betrag_cent"] == 3718 and zrl["steuerart"] == "keine" and not zrl["weg_topf"]
     assert "Hausgeld Wohnung Nr. 20" in zhg["verwendung"] and "Erhaltungsrücklage Wohnung Nr. 20" in zrl["verwendung"]
-    assert zhg["empfaenger"] == "Verwaltung Süd" and "Wirtschaftsplan" in zhg["rechnungsnr"]
+    assert zhg["empfaenger"] == "WEG Musterweg 1" and "Wirtschaftsplan" in zhg["rechnungsnr"]   # 1.0.0 (WP7): Empfänger = WEG-Bezeichnung
     # Monat ist zu; zweite Zahlung wird abgelehnt
     assert not [x for x in c.get("/api/wege/offen").json() if x["periode"] == periode]
     r2 = c.post("/api/wege/zahlung", json={"weg_id": w["id"], "periode": periode, "datum": config.heute().isoformat(),

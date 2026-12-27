@@ -100,12 +100,31 @@ async function viewMieteingangMonat(mvId, periode) {
 // ---------------------------------------------------------------- WEG: Liste (unter Daten), Detail, Zahlung bestätigen (B4/B5)
 const WEG_ARTEN = ["Jahresversammlung", "Verwalterwechsel", "Wirtschaftsplan", "Jahresabrechnung", "Sonderumlage", "Sonstiges"];
 
+// 1.0.0 (WP7): Verwaltung-Select wie mvForm — Kontakte, „– kein Verwalter –“, „+ Neuer Kontakt …“ mit Namensfeld.
+// werte() liefert verwaltung_kontakt_id ODER verwaltung_name (Backend legt den Kontakt per Name an, Rolle Verwalter).
+function verwaltungsFeld(kontakte, aktuell) {
+  const sel = h("select", {}, opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), aktuell ?? "", "– kein Verwalter –"));
+  sel.append(h("option", { value: "neu" }, "+", " Neuer Kontakt …"));
+  const name = h("input", { placeholder: "Neuer Kontakt Name" });
+  const feld = fld("Neuer Kontakt Name", name);
+  feld.hidden = true;   // ganze Zeile ausblenden, nicht nur das Eingabefeld
+  sel.addEventListener("change", () => { feld.hidden = sel.value !== "neu"; if (sel.value !== "neu") name.value = ""; });
+  return { sel, feld, werte: () => {
+    if (sel.value === "neu") {
+      if (!name.value.trim()) throw new Error("Name des neuen Kontakts fehlt.");
+      return { verwaltung_name: name.value.trim() };
+    }
+    return { verwaltung_kontakt_id: sel.value ? +sel.value : null };
+  } };
+}
+
 async function datenWege(box, neu) {
   const [wege, kontakte] = await Promise.all([api("/wege"), api("/kontakte")]);
   const msg = h("div");
   const b = h("input", { required: true, placeholder: "z. B. WEG Musterstraße 12" }), an = h("input", { placeholder: "Anschrift", value: "" });
   const beginn = h("input", { type: "date", required: true, value: lokalHeute() });
-  const verw = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– keine Verwaltung –"));
+  const vf = verwaltungsFeld(kontakte);              // 1.0.0 (WP7): Verwaltung per Kontakt oder Name
+  const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" });   // optional
   const einheitenBox = h("div", { class: "voll" });
   const addEinheit = (e = {}) => einheitenBox.append(h("div", { class: "row einheit" },
     h("input", { class: "bez", placeholder: "z. B. Wohnung Nr. 20", required: true, value: e.bezeichnung || "" }),
@@ -121,16 +140,17 @@ async function datenWege(box, neu) {
       bezeichnung: r.querySelector(".bez").value, nummer: r.querySelector(".nr").value, anteil_tsd: r.querySelector(".tsd").value,
       hausgeld: r.querySelector(".hg").value, ruecklage: r.querySelector(".rl").value }));
     try { const w = await api("/wege", { json: { bezeichnung: b.value, anschrift: an.value, beginn: beginn.value,
-      verwaltung_kontakt_id: verw.value || null, einheiten } }); location.hash = "#/weg/" + w.id; }
+      iban: iban.value, bic: bic.value, ...vf.werte(), einheiten } }); location.hash = "#/weg/" + w.id; }
     catch (err) { meldung(msg, err.message); }
-  } }, fld("Bezeichnung", b, "voll"), fld("Anschrift", an, "voll"), fld("Beginn", beginn), fld("Verwaltung (Kontakt)", verw, "voll"),
+  } }, fld("Bezeichnung", b, "voll"), fld("Anschrift", an, "voll"), fld("Beginn", beginn),
+    fld("Verwaltung (Kontakt)", vf.sel, "voll"), vf.feld, fld("IBAN", iban), fld("BIC", bic),
     h("div", { class: "voll" }, h("strong", {}, "Einheiten"), " (Wohnung, Tiefgarage …) ", h("button", { type: "button", class: "sek", onclick: () => addEinheit() }, "Einheit hinzufügen"), einheitenBox),
     h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG erfassen")), msg);   // 0.13.1 (L-13): einheitlich „… erfassen“
   const zeile = (w) => h("a", { class: "item mit-av", href: "#/weg/" + w.id }, avatar(w.bezeichnung), h("div", { class: "t" }, w.bezeichnung),
     h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${zaehlText(w.offene_monate, "Monat", "Monate")} zu bestätigen` : ""}`),
     h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag gelb" }, "Zu bestätigen") : ""));   // 0.13.1 (Q-5/L-01): Monatsvorgang = „Zu bestätigen“
   box.replaceChildren(neuPanel("wege", "WEG erfassen", form, { neu, leer: !wege.length }),
-    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.iban, w.kontoinhaber, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge.", undefined, "Suche"));
+    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.verwaltung, w.iban, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge.", undefined, "Suche"));
 }
 
 async function viewWeg(id) {
@@ -147,15 +167,21 @@ async function viewWeg(id) {
     const msg = h("div");
     aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("weg", id, `WEG „${w.bezeichnung}“`, () => { location.hash = "#/daten/wege"; }, msg) }, "WEG löschen"));
     const neu = () => viewWeg(id);
-    // 0.13.1 (L-70): Stammdaten des WEG (Bezeichnung/Anschrift/Beginn) sind hier bearbeitbar
+    // 1.0.0 (WP7): Bearbeiten mit allen Stammdaten — Verwaltung wie im Anlegen (Kontakt oder neuer Name), IBAN/BIC, Notiz
     const sbez = h("input", { value: w.bezeichnung, required: true }), sans = h("input", { value: w.anschrift || "" });
-    const sbeg = h("input", { type: "date", value: w.beginn || "" });
+    const sbeg = h("input", { type: "date", value: w.beginn || "" }), sende = h("input", { type: "date", value: w.ende || "" });
+    const svf = verwaltungsFeld(kontakte, w.verwaltung_kontakt_id);
+    const siban = h("input", { value: w.iban || "" }), sbic = h("input", { value: w.bic || "" });
+    const snotiz = h("textarea", { rows: 3 }, w.notiz || "");
     const sgrund = h("input", { placeholder: "optional: Begründung" });
     const stammdatenForm = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
-      try { await api("/wege/" + id, { method: "PUT", json: { bezeichnung: sbez.value, anschrift: sans.value, beginn: sbeg.value, grund: sgrund.value } }); neu(); }
+      try { await api("/wege/" + id, { method: "PUT", json: { bezeichnung: sbez.value, anschrift: sans.value, beginn: sbeg.value,
+        ende: sende.value, iban: siban.value, bic: sbic.value, notiz: snotiz.value, ...svf.werte(), grund: sgrund.value } }); neu(); }
       catch (err) { meldung(msg, err.message); }
-    } }, fld("Bezeichnung", sbez), fld("Anschrift", sans), fld("Beginn", sbeg), fld("Begründung", sgrund, "voll"),
+    } }, fld("Bezeichnung", sbez, "voll"), fld("Anschrift", sans, "voll"), fld("Beginn", sbeg), fld("Ende (leer = offen)", sende),
+      fld("Verwaltung (Kontakt)", svf.sel, "voll"), svf.feld, fld("IBAN", siban), fld("BIC", sbic), fld("Notiz", snotiz, "voll"),
+      fld("Begründung", sgrund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
         abbrechenPlatz(() => stammdatenForm, () => stammdatenForm.closest("details")?.removeAttribute("open"))), msg);
     // Ereignis erfassen (B4): WEG-Arten, Wirkungen macht das Backend
@@ -166,7 +192,7 @@ async function viewWeg(id) {
     const ebetrag = h("input", { inputmode: "decimal", placeholder: "+ Nachzahlung / − Guthaben" });
     // Wirkungen (B4): Verwalterwechsel schreibt am WEG, Wirtschaftsplan setzt neue Hausgeld-Werte
     const vw = h("select", {}, opts(kontakte.map((k) => [k.id, k.name]), "", "– Verwaltung wählen –"));
-    const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" }), kto = h("input", { placeholder: "Kontoinhaber" });
+    const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" });   // 1.0.0 (WP7): kto-Feld entfällt
     const ab = h("input", { type: "month", required: true });
     const planEinheiten = h("div", { class: "voll" }, w.einheiten.map((e) => {
       const hg = h("input", { class: "hg", inputmode: "decimal", required: true, value: e.hausgeld });
@@ -174,7 +200,7 @@ async function viewWeg(id) {
       return h("div", { class: "row", "data-einheit": e.id }, h("span", { class: "muted" }, e.bezeichnung), fld("Hausgeld €", hg), fld("davon Rücklage €", rl));
     }));
     const vwBlock = h("div", { class: "voll", hidden: true }, h("p", { class: "muted" }, "Neue Verwaltung/Bankverbindung — wird im Änderungsverlauf festgehalten (Notiz ist Pflicht)."),
-      h("div", { class: "grid-innen" }, fld("Verwaltung", vw), fld("IBAN", iban), fld("BIC", bic), fld("Kontoinhaber", kto)));
+      h("div", { class: "grid-innen" }, fld("Verwaltung", vw), fld("IBAN", iban), fld("BIC", bic)));
     const planBlock = h("div", { class: "voll", hidden: true }, h("p", { class: "muted" }, "Neue Werte je Einheit, gelten ab dem Monat. Bezahlte und von Hand geänderte Soll-Zeilen bleiben unverändert (Abweichung wird gemeldet); Rückdatierung wirkt nur auf Unbezahltes."),
       fld("gilt ab Monat", ab), planEinheiten);
     const eform = h("form", { class: "grid ereignis-form", onsubmit: async (e) => {
@@ -183,7 +209,7 @@ async function viewWeg(id) {
       const body = { weg_id: w.id, art: a, datum: edatum.value, titel: etitel.value, notiz: enotiz.value, verweis: everweis.value };
       if (a === "Jahresabrechnung" || a === "Sonderumlage") { body.jahr = +ejahr.value; body.betrag_cent = eurCent(ebetrag.value, "Betrag"); }
       if (a === "Verwalterwechsel") { if (vw.value) body.verwaltung_kontakt_id = +vw.value;
-        body.iban = iban.value; body.bic = bic.value; body.kontoinhaber = kto.value; }
+        body.iban = iban.value; body.bic = bic.value; }
       if (a === "Wirtschaftsplan") { body.ab_monat = ab.value;
         body.einheiten = [...planEinheiten.querySelectorAll("[data-einheit]")].map((r) => ({ einheit_id: +r.dataset.einheit,
           hausgeld: r.querySelector(".hg").value, ruecklage: r.querySelector(".rl").value })); }
@@ -213,28 +239,89 @@ async function viewWeg(id) {
       try { await api(`/wege/${id}/einheiten`, { json: { bezeichnung: ebez.value, nummer: enr.value, anteil_tsd: etsd.value, hausgeld: ehg.value, ruecklage: erl.value, grund: egr.value } }); neu(); }
       catch (err) { meldung(msg, err.message); } } }, fld("Bezeichnung", ebez), fld("Nummer", enr), fld("Anteil (Tausendstel)", etsd),
       fld("Hausgeld €", ehg), fld("davon Rücklage €", erl), fld("Grund", egr, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Einheit hinzufügen")));
-    const einheitZeile = (e) => h("div", { class: "item" }, h("div", { class: "t" }, `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`),
-      h("div", { class: "s" }, `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")));
-    box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"),
-      kv([["Anschrift", w.anschrift], ["Verwaltung", w.verwaltung_kontakt_id ? h("a", { href: "#/kontakt/" + w.verwaltung_kontakt_id }, (kontakte.find((k) => k.id === w.verwaltung_kontakt_id) || {}).name) : null],
-        ["IBAN", w.iban], ["BIC", w.bic], ["Kontoinhaber", w.kontoinhaber], ["Beginn", fmtD(w.beginn)], ["Ende", fmtD(w.ende)]]),
-      h("details", { class: "aktion" }, h("summary", {}, "Bearbeiten"), stammdatenForm),   // 0.13.1 (L-11/L-70): Stammdaten bearbeitbar
-      h("h2", {}, "Offene WEG-Zahlungen"),
-      w.offene_monate.length ? h("div", { class: "liste" }, w.offene_monate.map((m) => h("a", { class: "item", href: `#/wegzahlung/${id}/${m.periode}` },
-        h("div", { class: "t" }, monatsName(m.periode)), h("div", { class: "b" }, h("span", { class: "tag rot" }, `offen ${euro(m.offen_cent)}`)))))
-        : h("p", { class: "muted" }, "Keine offenen Monate."),
-      h("h2", {}, `Einheiten (${w.einheiten.length})`),
-      w.einheiten.length ? h("div", { class: "liste" }, w.einheiten.map(einheitZeile)) : h("p", { class: "muted" }, "Noch keine Einheiten."),
-      h("details", { class: "aktion" }, h("summary", {}, "Einheit hinzufügen"), einheitForm),
-      h("h2", {}, "Ereignisse"),
-      h("details", { class: "aktion" }, h("summary", {}, "Ereignis erfassen"), eform), msg,
-      w.ereignisse.length ? h("div", { class: "liste" }, w.ereignisse.map((e) => h("div", { class: "item", id: "ereignis-" + e.id },
+    const einheitZeile = (e) => {
+      const el = h("div", { class: "item" }, h("div", { class: "t" }, `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`),
+        h("div", { class: "s" }, `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`),
+        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(einheitBearbeiten(e, neu)) }, "ändern"), " ",
+          h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")));
+      return el;
+    };
+    const ereignisZeile = (e) => {
+      const el = h("div", { class: "item", id: "ereignis-" + e.id },
         h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.titel || ""]), h("div", { class: "s" }, [fmtD(e.datum), e.notiz].filter(Boolean).join(" · ")),
-        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen"))))) : h("p", { class: "muted" }, "Noch keine Ereignisse."),
-      historieBlock(w.verlauf));   // 0.13.1 (L-09/L-10): „Historie“ klappbar — Löschen steht oben rechts
+        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisBearbeiten(e, neu, msg, kontakte)) }, "ändern"), " ",
+          h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen")));
+      return el;
+    };
+    // 1.0.0 (WP7): Reihenfolge ← WEG → Eckdaten → Bearbeiten → Einheiten → Ereignisse → Historie
+    box.replaceChildren(h("a", { href: "#/daten/wege" }, "← WEG"),
+      kv([["Anschrift", w.anschrift],
+        ["Verwaltung", w.verwaltung_kontakt_id ? h("a", { href: "#/kontakt/" + w.verwaltung_kontakt_id },
+          (kontakte.find((k) => k.id === w.verwaltung_kontakt_id) || {}).name || w.verwaltung) : null],   // WP7: kto-Zeile entfällt
+        ["IBAN", w.iban], ["BIC", w.bic], ["Beginn", fmtD(w.beginn)], ["Ende", fmtD(w.ende)], ["Notiz", w.notiz]]),
+      bearbeitenKlapp("Bearbeiten", stammdatenForm),
+      h("h2", {}, "Einheiten"),
+      w.einheiten.length ? h("div", { class: "liste" }, w.einheiten.map(einheitZeile)) : leerText(),
+      bearbeitenKlapp("Einheit hinzufügen", einheitForm),   // Reihenfolge wie im Entwurf: Liste, dann Klappzeile
+      h("h2", {}, "Ereignisse"),
+      bearbeitenKlapp("Ereignis erfassen", eform), msg,
+      w.ereignisse.length ? h("div", { class: "liste" }, w.ereignisse.map(ereignisZeile)) : leerText(),
+      await verlaufBlock("weg", id));   // 1.0.0 (WP7): Historie aus dem Verlauf-Endpunkt, letztes Element
     springeZuEintrag();
   });
+}
+
+// 1.0.0 (WP7): Einheit inline ändern (Muster standBearbeiten, p5.js) — PUT /wege/einheiten/{eid}
+function einheitBearbeiten(e, neu) {
+  const msg = h("div");
+  const bez = h("input", { required: true, value: e.bezeichnung }), nr = h("input", { value: e.nummer || "" });
+  const tsd = h("input", { inputmode: "numeric", value: e.anteil_tsd ?? "" });
+  const hg = h("input", { inputmode: "decimal", required: true, value: e.hausgeld });
+  const rl = h("input", { inputmode: "decimal", required: true, value: e.ruecklage });
+  const grund = h("input", { placeholder: "optional: Begründung" });
+  const form = h("form", { class: "grid", onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await api(`/wege/einheiten/${e.id}`, { method: "PUT",
+      json: { bezeichnung: bez.value, nummer: nr.value, anteil_tsd: tsd.value, hausgeld: hg.value, ruecklage: rl.value, grund: grund.value } }); neu(); }
+    catch (err) { meldung(msg, err.message); }
+  } }, h("div", { class: "voll" }, h("strong", {}, `${e.bezeichnung} ändern`)), fld("Bezeichnung", bez), fld("Nummer", nr),
+    fld("Anteil (Tausendstel)", tsd), fld("Hausgeld €", hg), fld("davon Rücklage €", rl), fld("Grund", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neu)), msg);   // Abbrechen fragt nach, wenn Felder geändert wurden
+  return form;
+}
+
+// 1.0.0 (WP7): Ereignis inline ändern — PUT /ereignisses/{eid}; Art bleibt, Wirkungen (Plan/Wechsel) nur beim Anlegen
+function ereignisBearbeiten(e, neu, msg, kontakte) {
+  const abrechnung = e.art === "Jahresabrechnung" || e.art === "Sonderumlage";
+  const wechsel = e.art === "Verwalterwechsel";
+  const fmsg = h("div");
+  const datum = h("input", { type: "date", required: true, value: e.datum });
+  const titel = h("input", { value: e.titel || "" });
+  const verweis = h("input", { placeholder: "Drive-Link oder Ordnername", value: e.verweis || "" });
+  const notiz = h("textarea", { rows: 3 }, e.notiz || "");
+  const grund = h("input", { placeholder: "optional: Begründung" });
+  const jahr = h("input", { type: "number", min: 1990, max: 2100, value: e.jahr ?? new Date().getFullYear() - 1 });
+  const betrag = h("input", { inputmode: "decimal", placeholder: "+ Nachzahlung / − Guthaben",
+    value: e.betrag_cent !== null && e.betrag_cent !== undefined ? cents(e.betrag_cent) : "" });
+  const jahrFeld = fld("Jahr", jahr), betragFeld = fld("Betrag € (+ Nachzahlung, − Guthaben)", betrag);
+  jahrFeld.hidden = betragFeld.hidden = !abrechnung;                 // Wirtschaftsplan: Plan-Wirkung nur beim Anlegen
+  const vf = wechsel ? verwaltungsFeld(kontakte) : null;             // Verwalterwechsel: ohne kto-Feld
+  const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" });
+  const form = h("form", { class: "grid ereignis-form", onsubmit: async (ev) => {
+    ev.preventDefault();
+    const body = { datum: datum.value, titel: titel.value, notiz: notiz.value, verweis: verweis.value, grund: grund.value };
+    if (abrechnung) { body.jahr = +jahr.value; body.betrag_cent = eurCent(betrag.value, "Betrag"); }
+    if (wechsel) Object.assign(body, vf.werte(), { iban: iban.value, bic: bic.value });
+    try { await api("/ereignisse/" + e.id, { method: "PUT", json: body }); neu(); }
+    catch (err) { meldung(fmsg, err.message); }
+  } }, h("div", { class: "voll" }, h("strong", {}, `${e.art} ändern`)), fld("Datum", datum), fld("Titel", titel, "voll"),
+    fld("Link zum Dokument", verweis, "voll"), fld("Notiz", notiz, "voll"), jahrFeld, betragFeld,
+    wechsel ? [fld("Verwaltung (Kontakt)", vf.sel, "voll"), vf.feld, fld("IBAN", iban), fld("BIC", bic)] : null,
+    fld("Begründung", grund, "voll"));
+  form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
+    abbrechenKnopf(form, formSchnappschuss(form), neu)), fmsg);
+  return form;
 }
 
 // ---------------------------------------------------------------- WEG-Zahlung bestätigen (B5, U-35)
