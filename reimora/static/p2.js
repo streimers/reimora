@@ -308,7 +308,7 @@ async function viewTicket(id) {
             h("button", { class: "sek", type: "button", onclick: () => loesche("eintrag", e.id, "Eintrag", neuLaden, msg) }, "Eintrag löschen")));
         return el;
       }))
-        : h("p", { class: "muted" }, "Noch keine Einträge."),
+        : h("p", { class: "muted" }, "Keine."),
       historieBlock(v.verlauf));     // 0.13.1 (L-09): Änderungsverlauf = „Historie“, einheitlich klappbar
   });
 }

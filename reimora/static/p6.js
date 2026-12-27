@@ -154,7 +154,7 @@ async function datenWege(box, neu) {
     h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${zaehlText(w.offene_monate, "Monat", "Monate")} zu bestätigen` : ""}`),
     h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag gelb" }, "Zu bestätigen") : ""));   // 0.13.1 (Q-5/L-01): Monatsvorgang = „Zu bestätigen“
   box.replaceChildren(neuPanel("wege", "WEG erfassen", form, { neu, leer: !wege.length }),
-    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.verwaltung, w.iban, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge.", undefined, "Suche"));
+    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.verwaltung, w.iban, w.notiz].filter(Boolean).join(" "), undefined, undefined, "Suche"));
 }
 
 async function viewWeg(id) {
@@ -431,7 +431,8 @@ async function viewKreditrate(did, periode) {
 async function verlaufBlock(tabelle, id, titel = "Historie") {
   let eintraege = [];
   try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { /* ohne Verlauf darstellen */ }
-  if (!eintraege.length) return null;
+  // 1.0.0 (Sören 27.12.2026): leere Historie sichtbar „Keine." (konsequent zu allen Leerlisten)
+  if (!eintraege.length) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Keine."));
   return h("details", { class: "historie" }, h("summary", {}, `${titel} (${eintraege.length})`),
     h("div", { class: "liste" }, eintraege.map((v) => h("div", { class: "item" },
       h("div", { class: "t" }, v.aktion), h("div", { class: "s" }, [fmtZeit(v.zeit), v.wer, v.grund].filter(Boolean).join(" · "))))));

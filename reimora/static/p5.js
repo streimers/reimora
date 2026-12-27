@@ -254,7 +254,7 @@ function zaehlerBlock(o, neuladen) {
     return el;
   };
   return h("div", {}, h("h2", {}, "Zähler"), h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Zähler anlegen")), form), msg,
-    o.zaehler.length ? h("div", { class: "liste" }, o.zaehler.map(zeile)) : h("p", { class: "muted" }, "Keine Zähler. Die Zählerstände werden im jeweiligen Mietverhältnis erfasst."));
+    o.zaehler.length ? h("div", { class: "liste" }, o.zaehler.map(zeile)) : h("div", {}, leerText(), h("p", { class: "muted" }, "Die Zählerstände werden im jeweiligen Mietverhältnis erfasst.")));
 }
 
 function zaehlerBearbeiten(z, neuladen) {
@@ -296,7 +296,7 @@ function vertragBlock(o, kontakte, neuladen) {
     return el;
   };
   return h("div", {}, h("h2", {}, "Verträge"), h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Vertrag erfassen")), form), msg,
-    o.vertraege.length ? h("div", { class: "liste" }, o.vertraege.map(zeile)) : h("p", { class: "muted" }, "Keine Verträge. Die Liste hält nur fest, welche Verträge bestehen (ohne Erinnerung, ohne Beträge)."));
+    o.vertraege.length ? h("div", { class: "liste" }, o.vertraege.map(zeile)) : h("div", {}, leerText(), h("p", { class: "muted" }, "Die Liste hält nur fest, welche Verträge bestehen (ohne Erinnerung, ohne Beträge).")));
 }
 
 function vertragBearbeiten(v, kontakte, neuladen) {

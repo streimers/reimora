@@ -403,9 +403,9 @@ function mieterKarte(m) {
 }
 
 function ticketBlock(f) {
-  if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine offenen Tickets.");
+  if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine.");
   const zeilen = [...f.ueberfaellig, ...f.bald];
-  return h("div", {}, zeilen.length ? h("div", { class: "liste" }, zeilen.map(ticketZeile)) : h("p", { class: "muted" }, "Keine Frist überfällig oder in den nächsten 7 Tagen."),
+  return h("div", {}, zeilen.length ? h("div", { class: "liste" }, zeilen.map(ticketZeile)) : h("p", { class: "muted" }, "Keine."),
     h("p", {}, h("a", { href: "#/tickets?status=" + encodeURIComponent("neu,in Arbeit,wartet auf Antwort") }, `alle offenen Tickets (${f.offen_gesamt})`)));
 }
 
@@ -454,10 +454,10 @@ async function viewDashboard() {
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
       aktiv.length ? aktiv.map(mieterKarte)
-        : kuenftig.length ? [h("p", { class: "muted" }, "Zurzeit läuft kein Mietverhältnis."), h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
+        : kuenftig.length ? [h("p", { class: "muted" }, "Keine."), h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
           h("div", { class: "t" }, m.mieter || "–"), h("div", { class: "s" }, `${m.objekt} · ab ${fmtD(m.beginn)}`),
           h("div", { class: "b" }, h("span", { class: "tag" }, "künftig")))))]
-        : h("p", { class: "muted" }, u.mietverhaeltnisse.length ? "Zurzeit läuft kein Mietverhältnis." : "Noch kein Mietverhältnis angelegt — unter Daten → Mietverhältnisse anlegen."),
+        : h("p", { class: "muted" }, "Keine."),
       h("h2", {}, `Tickets (${u.vorgaenge.offen_gesamt} offen)`), ticketBlock(u.vorgaenge),
       // 0.13.1 (Q-2): untere Karte — nur aktuelles Jahr, Einnahmen · Ausgaben · Saldo, keine Grafik
       h("section", { class: "year-values-section" },
@@ -648,7 +648,7 @@ async function viewBuchungen(oeffnen = false) {
     const gemischt = [...monate.map((x) => ({ monat: x })), ...zStatus.map((x) => ({ zahlung: x }))];
     const filter = filterListe(gemischt, (x) => x.monat ? monatsvorgangZeile(x.monat) : buchungZeile(x.zahlung),
       (x) => (x.monat ? [x.monat.titel, x.monat.unter] : [x.zahlung.verwendung, x.zahlung.empfaenger, x.zahlung.kategorie, x.zahlung.steuerart, x.zahlung.betrag, x.zahlung.rechnungsnr, x.zahlung.notiz, x.zahlung.datum_zahlung, buchungStatus(x.zahlung)]).filter(Boolean).join(" "),
-      "Keine Buchungen.", undefined, "Suche");
+      undefined, undefined, "Suche");
     // 0.13.0-Fix 4 (Sören 25.12.): alle sechs Filter-Dropdowns im selben Klapp-Look (einfachFeld/
     // mehrfachFeld) — Werte, unten „alle …“; 0.13.1 (L-35/L-87): Jahr „alle“, kurze Labels
     const jahre = (u.jahre && u.jahre.length ? u.jahre : [...jahrSet]).map(String);
@@ -916,7 +916,7 @@ async function viewSuche() {
       box.replaceChildren(h("h2", {}, `Treffer für „${text}“ (${r.length})`), h("div", { class: "liste" }, r.length ? r.map((x) => {
         const t = TREFFER[x.typ] || [x.typ, () => "#/suche"];
         return h("a", { class: "item", href: t[1](x) }, h("div", { class: "t" }, x.titel), h("div", { class: "s" }, [h("span", { class: "tag" }, t[0]), x.auszug.replace(/[\[\]]/g, "")]));
-      }) : h("p", { class: "muted pad" }, "Nichts gefunden.")));
+      }) : h("p", { class: "muted pad" }, "Keine.")));
     } catch (e) { if (mein === nr && e.message !== "Anmeldung erforderlich") meldung(box, e.message); }
     finally { if (mein === nr) box.removeAttribute("aria-busy"); }
   };

@@ -70,7 +70,7 @@ async function datenMietverhaeltnisse(box, neu) {
     h("div", { class: "b" }, h("span", { class: "tag" + (aktiv(m) ? " blau" : "") }, aktiv(m) ? "aktiv" : m.beginn > heute ? "künftig" : "beendet")));
   box.replaceChildren(msg,
     neuPanel("mietverhaeltnisse", "Neues Mietverhältnis", objekte.length && kontakte.length ? mvForm(kontakte, objekte, msg) : h("p", { class: "muted" }, "Zuerst ein Objekt und mindestens einen Kontakt (Rolle Mieter) anlegen."), { neu, leer: !mvs.length }),
-    filterListe(mvs, zeile, (m) => [m.mieter, ...m.mieter_namen, m.objekt, ...m.personen.map((p) => p.name), m.beginn, m.ende, m.notiz].filter(Boolean).join(" "), "Keine Mietverhältnisse.", undefined, "Suche"));
+    filterListe(mvs, zeile, (m) => [m.mieter, ...m.mieter_namen, m.objekt, ...m.personen.map((p) => p.name), m.beginn, m.ende, m.notiz].filter(Boolean).join(" "), undefined, undefined, "Suche"));
 }
 
 // ---------------------------------------------------------------- Objekte
@@ -111,7 +111,7 @@ async function datenObjekte(box, neu) {
   const zeile = (o) => h("a", { class: "item mit-av", href: "#/objekt/" + o.id }, avatar(o.bezeichnung), h("div", { class: "t" }, o.bezeichnung),
     h("div", { class: "s" }, [o.einheit, o.adresse, o.stellplatz && "Stellplatz " + o.stellplatz, o.keller && "Keller " + o.keller].filter(Boolean).join(" · ")), h("div", { class: "b" }, h("span", { class: "tag" }, o.typ)));
   box.replaceChildren(neuPanel("objekte", "Neues Objekt", form, { neu, leer: !objekte.length }),
-    filterListe(objekte, zeile, (o) => [o.bezeichnung, o.einheit, o.adresse, o.stellplatz, o.keller, o.notiz, o.typ].filter(Boolean).join(" "), "Keine Objekte.", undefined, "Suche"));
+    filterListe(objekte, zeile, (o) => [o.bezeichnung, o.einheit, o.adresse, o.stellplatz, o.keller, o.notiz, o.typ].filter(Boolean).join(" "), undefined, undefined, "Suche"));
 }
 
 async function viewObjekt(id) {
@@ -198,7 +198,7 @@ async function datenKontakte(box, neu) {
     const rolleSet = new Set();
     const platz = h("div");
     const baue = () => platz.replaceChildren(filterListe(rolleSet.size ? daten.filter((k) => rolleSet.has(k.rolle)) : daten, zeile,
-      (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Kontakte.", undefined, "Suche"));
+      (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), undefined, undefined, "Suche"));
     liste = h("div", {}, h("div", { class: "row" }, mehrfachFeld("alle Rollen", rollenTexte().map((r) => [r, r]), rolleSet, baue)), platz);
     baue();
   }
@@ -590,7 +590,7 @@ function darlehenBlock(o, kontakte, neuladen) {
   };
   return h("div", {}, h("h2", {}, "Finanzierung"), anlegen, msg,
     o.darlehen && o.darlehen.length ? h("div", { class: "liste" }, o.darlehen.map(zeile))
-      : h("p", { class: "muted" }, "Keine Darlehen. Je Kredit entsteht monatlich ein Eintrag „Kreditrate …“ unter „Zu bestätigen“."));
+       : h("div", {}, leerText(), h("p", { class: "muted" }, "Je Kredit entsteht monatlich ein Eintrag „Kreditrate …“ unter „Zu bestätigen“.")));
 }
 
 function darlehenBearbeiten(d, kontakte, neuladen) {
