@@ -306,7 +306,7 @@ def _rolle_id(conn, rolle) -> int:
             return treffer[0]                     # bei mehreren Treffern der älteste (ORDER BY id)
     if not zeilen:
         raise Fehler("Werteliste Kontakt-Rolle ist leer")
-    return conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()["id"]
+    return conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text, id LIMIT 1").fetchone()["id"]
 
 
 def _kontakt_sicherstellen(conn, name, rolle_text) -> int:
