@@ -424,27 +424,33 @@ async function viewMietverhaeltnis(id) {
               await api("/kontakte/" + p.kontakt_id, { method: "PUT", json: { ...kNeu, grund: grund.value } });
             const nameGeaendert = !!kNeu && kNeu.name !== (p.kontaktBasis || {}).name;
             if ((p.aenderung.verhaeltnis || "") !== (o.verhaeltnis || "")) felder.verhaeltnis = p.aenderung.verhaeltnis;
-            if (nameGeaendert) { felder.verhaeltnis = p.aenderung.verhaeltnis; felder.name = kNeu.name; }   // Namen der Personenzeile mitziehen
+            if (nameGeaendert) felder.name = kNeu.name;   // Namen der Personenzeile mitziehen (Backend übernimmt den Kontaktnamen)
             if (p.rolle === "Mitbewohner") {
               if ((p.aenderung.einzug || "") !== (o.einzug || "")) felder.einzug = p.aenderung.einzug;
               if ((p.aenderung.auszug || "") !== (o.auszug || "")) felder.auszug = p.aenderung.auszug;
               if ((p.aenderung.notiz || "") !== (o.notiz || "")) felder.notiz = p.aenderung.notiz;
             }
           } else {
-            felder.name = p.aenderung.name ?? p.name;
-            felder.verhaeltnis = p.aenderung.verhaeltnis;
-            if (p.rolle === "Mitbewohner") { felder.einzug = p.aenderung.einzug; felder.auszug = p.aenderung.auszug; felder.notiz = p.aenderung.notiz; }
+            const nameNeu = p.aenderung.name ?? p.name;
+            if (nameNeu !== (o.name || "")) felder.name = nameNeu;             // nur echte Änderungen senden (ein Name legt Kontakte an)
+            if ((p.aenderung.verhaeltnis || "") !== (o.verhaeltnis || "")) felder.verhaeltnis = p.aenderung.verhaeltnis;
+            if (p.rolle === "Mitbewohner") {
+              if ((p.aenderung.einzug || "") !== (o.einzug || "")) felder.einzug = p.aenderung.einzug;
+              if ((p.aenderung.auszug || "") !== (o.auszug || "")) felder.auszug = p.aenderung.auszug;
+              if ((p.aenderung.notiz || "") !== (o.notiz || "")) felder.notiz = p.aenderung.notiz;
+            }
           }
           if (Object.keys(felder).length) await api(`/mietverhaeltnisse/${id}/personen/${p.id}`, { method: "PUT", json: felder });
         }
-        // Neue Personen rückwärts anlegen und sofort aus der Liste nehmen — ein Teilfehler erzeugt keine Doppelten
-        while (neuPersonen.length) {
-          const np = neuPersonen[neuPersonen.length - 1];
+        // Neue Personen in sichtbarer Reihenfolge anlegen; jede erfolgreiche sofort aus der Liste nehmen,
+        // damit ein Teilfehler beim nächsten Speichern keine Doppelten erzeugt
+        for (let k = 0; k < neuPersonen.length;) {
+          const np = neuPersonen[k];
           const body = { rolle: np.rolle };
           if (np.kontakt_id) body.kontakt_id = np.kontakt_id; else body.name = np.name;
           if (np.rolle === "Mitbewohner") body.verhaeltnis = np.verhaeltnis;
           await api(`/mietverhaeltnisse/${id}/personen`, { json: body });
-          neuPersonen.pop();
+          neuPersonen.splice(k, 1);
         }
         viewMietverhaeltnis(id);
       }
