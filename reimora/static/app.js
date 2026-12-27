@@ -737,7 +737,7 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
       h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
         z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Monatsvorgang") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
         z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
-      h("span", { class: "booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, z.betrag + " €"), h("small", {}, z.richtung || "Buchung"))),
+      h("span", { class: "booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, z.betrag + " €"), z.steueranteil_prozent !== 100 ? h("small", { class: "anteil" }, z.steueranteil_prozent + " %") : null, h("small", {}, z.richtung || "Buchung"))),
     aktion === "bezahlen"
       ? h("button", { class: "again", type: "button", "aria-label": `Buchung „${z.verwendung}“ als bezahlt markieren`, onclick: () => alsBezahltMarkieren(z, msg, danach) }, icon("check"), h("span", {}, "Als bezahlt"))
       : h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Neu aus Buchung „${z.verwendung}“`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "neu aus Buchung")));
@@ -772,8 +772,9 @@ async function viewBuchung(id) {
     const mieteRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung],
       ["Kategorie", z.kategorie], ["Jahr", z.jahr], ["von", z.empfaenger], ["Datum Rechnung", fmtD(z.datum_rechnung)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle (Import)", z.quelle],
-      ["Kommentar", z.notiz], ["Herkunft", z.herkunft]];
-    const andereRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart], ["Jahr", z.jahr],
+      ["Kommentar", z.notiz], ["Herkunft", z.herkunft]].concat(z.steueranteil_prozent !== 100 ? [["Steueranteil", z.steueranteil_prozent + " %"]] : []);
+    const andereRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart],
+      ...(z.steueranteil_prozent !== 100 ? [["Steueranteil", z.steueranteil_prozent + " %"]] : []), ["Jahr", z.jahr],
       ["von", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", fmtD(z.datum_rechnung)], ["Fälligkeit", fmtD(z.faellig)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle (Import)", z.quelle], ["Kommentar", z.notiz],
       ["WEG-Topf", z.weg_topf ? "mindert den Topf — ja" : null], ["Herkunft", z.herkunft]];
@@ -793,6 +794,16 @@ async function viewBuchung(id) {
     const eDr = h("input", { type: "date", value: z.datum_rechnung || "" }), eFa = h("input", { type: "date", value: z.faellig || "" });
     const eBez = h("select", {}, opts(["ja", "nein"], z.bezahlt)), eDz = h("input", { type: "date", value: z.datum_zahlung || "" });
     const eKat = h("select", {}, opts(kategorienTexte(), z.kategorie)), eSt = h("select", {}, opts(STEUER, z.steuerart));
+    // 0.15.0 (A-215): Steueranteil im Bearbeiten — Wert übernehmen, Sichtbarkeit je nach Richtung/Steuerart
+    const eAnteil = h("input", { type: "number", min: "1", max: "100", step: "1", inputmode: "numeric", value: String(z.steueranteil_prozent ?? 100) });
+    const eAnteilFeld = fld("Steueranteil %", eAnteil, "steueranteil");
+    const eAnteilZeigen = () => {
+      const relevant = (z.richtung === "Ausgabe" && (eSt.value === "Sofort" || eSt.value === "Finanzierung"))
+        || (z.richtung === "Einnahme" && !!z.kategorie_steuerrelevant);
+      eAnteilFeld.hidden = !relevant;
+    };
+    eSt.addEventListener("change", eAnteilZeigen);
+    eAnteilZeigen();
     if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }
     const eBetrag = (z.vorgangsbuchung || z.storno_von_id || z.storniert_durch_id)
       ? null : h("input", { inputmode: "decimal", value: cents(Math.abs(z.betrag_cent)) });
@@ -804,13 +815,13 @@ async function viewBuchung(id) {
     const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
-        bezahlt: eBez.value, datum_zahlung: eDz.value, kategorie: eKat.value, steuerart: eSt.value, notiz: eNotiz.value, grund: eGrund.value };
+        bezahlt: eBez.value, datum_zahlung: eDz.value, kategorie: eKat.value, steuerart: eSt.value, steueranteil_prozent: +eAnteil.value || 100, notiz: eNotiz.value, grund: eGrund.value };
       if (eBetrag && eBetrag.value.trim()) body.betrag = eBetrag.value;      // 0.13.1 (Q-11): Betrag senden
       if (eJahr.value) body.jahr = +eJahr.value;
       body.weg_topf = eWeg.checked ? 1 : 0;
       try { await api("/zahlungen/" + id, { method: "PUT", json: body }); viewBuchung(id); } catch (err) { meldung(msg, err.message); }
     } }, fld("Verwendung", eVw, "voll"), eBetrag ? fld("Betrag (€)", eBetrag) : null, fld("Empfänger", eEmp), fld("Rechnungsnr.", eRnr), fld("Datum Rechnung", eDr), fld("Fälligkeit", eFa),
-      fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt), fld("Buchungsjahr", eJahr),
+      fld("bezahlt", eBez), fld("Datum Zahlung", eDz), fld("Kategorie", eKat), fld("Steuerart", eSt), eAnteilFeld, fld("Buchungsjahr", eJahr),
       h("label", { class: "check voll" }, eWeg, " mindert WEG-Topf (Ausgaben und Einnahmen gleich)"),
       fld("Notiz", eNotiz, "voll"), fld("Begründung", eGrund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",

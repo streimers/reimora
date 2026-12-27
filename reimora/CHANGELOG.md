@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.15.0 — Steueranteil je Buchung (A-215) (27.12.2026)
+
+- **Neu:** je Buchung `steueranteil_prozent` (Ganzzahl 1–100, Default 100) — Migration 019
+  (Bestandsbuchungen bleiben 100 %, Golden-Zahlen 2026 unverändert).
+- **Rechenkern:** kaufmännische Cent-Rundung je Buchung (`steuer_cent`); nur die
+  Steuersummen der Auswertung rechnen anteilig (AfA, Finanzierung, Sofort, Zinsen,
+  Einnahmen je Kategorie) — alle Voll-Summen (bezahlt, WEG-Topf, alle Jahre) bleiben unverändert.
+  **AfA-Buchungen haben immer 100 %** (mitgeschickter Wert ≠ 100 wird abgewiesen, Wechsel
+  auf AfA setzt den Anteil still auf 100 zurück).
+- **Export:** Blatt Jahr bekommt Spalten O „Steueranteil %" und P „steuerrelevant €" (nur bei
+  Anteil ≠ 100 gefüllt); Einnahmen-Blatt Spalten I/J plus Zeile „Summe steuerrelevant:";
+  Vollexport-Blatt „Zahlungen" die Spalte „Steueranteil %". Reimport liest Spalte O mit
+  (Anteil ist Teil des Import-Schlüssels — geänderter Anteil erzeugt eine neue Fassung).
+- **Storno/Vorlagen:** Storno übernimmt den Anteil der Ursprungsbuchung; Vorlagen, „letzte
+  Buchung", „letzte Einnahme" und „Neu aus Buchung" übernehmen ihn ins Formular.
+- **Oberfläche:** Feld „Steueranteil %" im Ausgabeformular (sichtbar bei Sofort/Finanzierung),
+  Einnahmeformular (sichtbar bei steuerrelevanter Kategorie) und im Bearbeiten; Liste zeigt
+  bei Anteil ≠ 100 eine dezente „98 %"-Markierung, Detail eine Zeile „Steueranteil".
+- Version 0.15.0, SW-Cache v49; Tests `test_0150.py` (Runde 1 + UI/String-Checks).
+
 ## 0.14.13 — Favicon, PWA aktualisiert sich, Herunterziehen zum Neuladen (A-213)
 
 - **Favicon:** `index.html` hat jetzt das PNG-Icon (180 px) als `rel="icon"` vor dem SVG —

@@ -395,6 +395,10 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const AKAT = vs.kategorien_ausgabe.length ? vs.kategorien_ausgabe : ["Sonstiges"];
     const kat = h("select", { required: true }, opts(AKAT, "", "– bitte wählen –"));
     const st = h("select", {}, opts(["Sofort", "AfA Wohnung", "AfA Küche", "Finanzierung", "keine"], "Sofort"));   // U-26/A4: Dropdown gilt, kein Bestätigungshäkchen
+    // 0.15.0 (A-215): Steueranteil je Buchung — nur sichtbar bei Sofort/Finanzierung (AfA bleibt fest 100 %)
+    const anteil = h("input", { type: "number", min: "1", max: "100", step: "1", inputmode: "numeric", value: "100" });
+    const anteilFeld = fld("Steueranteil %", anteil, "steueranteil");
+    const anteilZeigen = () => { anteilFeld.hidden = !(st.value === "Sofort" || st.value === "Finanzierung"); };
     // WEG-Topf: Sören markiert selbst (kein Automatismus); Vorschuss WEG ist Zufluss und braucht keine Markierung
     const wegTopf = h("input", { type: "checkbox" });
     const wegZeile = h("label", { class: "voll check" }, wegTopf, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)");
@@ -415,8 +419,10 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         if (kat.dataset.vorher === verbrauchText && bez.value === "ja") bez.value = "nein";   // ja gilt nur für den Verbrauch (automatisch gesetzt)
       }
       kat.dataset.vorher = kat.value;
+      anteilZeigen();
     };
     kat.addEventListener("change", katPruefen);
+    st.addEventListener("change", anteilZeigen);
     const emp = h("input", { list: "emplist", autocomplete: "off" }), rnr = h("input"), vg = h("select", {}, opts(tickets.map((v) => [v.id, `${v.nummer} ${v.titel}`]), "", "– ohne Ticket –"));
     const an = h("input", { placeholder: "optional" });   // 0.13.0-Fix 6: Notizfeld der Ausgabe (Vorlagen-Notiz landete vorher im Einnahme-Feld)
     const beleg = h("input", { type: "file", accept: "image/*,.pdf" });
@@ -425,7 +431,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // Felder, die von Hand geändert wurden: werden von Vorlagen nicht ungefragt überschrieben (programmatische Änderungen lösen kein Ereignis aus)
     // 0.13.1 (L-59): auch Betrag, Rechnungsnr. und WEG-Topf zählen als „angefasst“
     const angefasst = new Set();
-    for (const [name, el] of [["Verwendung", vw], ["Kategorie", kat], ["Steuerart", st], ["Empfänger", emp], ["Notiz", an], ["Betrag", ab], ["Rechnungsnr.", rnr], ["WEG-Topf", wegTopf]]) { const merke = () => angefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
+    for (const [name, el] of [["Verwendung", vw], ["Kategorie", kat], ["Steuerart", st], ["Steueranteil", anteil], ["Empfänger", emp], ["Notiz", an], ["Betrag", ab], ["Rechnungsnr.", rnr], ["WEG-Topf", wegTopf]]) { const merke = () => angefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
     // 0.13.1 (L-59): Vorlagenliste nur Ausgaben — Einnahmen haben ihren eigenen Select im Tab „Einnahme“ (L-58)
     const ausgabeVorlagen = vs.verwendungen.filter((v) => !vs.vorlagen[v] || vs.vorlagen[v].richtung === "Ausgabe");
     const vorlagenSelect = h("select", { "aria-label": "Vorlage: bestehende Buchung wählen" }, opts(ausgabeVorlagen, "", "– keine Vorlage –"));
@@ -434,6 +440,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       if (x.verwendung && !schonend) vw.value = x.verwendung;
       if (frei("Kategorie")) setze(kat, x.kategorie);
       if (frei("Steuerart")) setze(st, x.steuerart);
+      if (x.steueranteil_prozent && frei("Steueranteil")) anteil.value = x.steueranteil_prozent;
       if (x.empfaenger && frei("Empfänger")) emp.value = x.empfaenger;
       // 0.13.0: Vorlagen belegen alle Details vor — auch Betrag, Rechnungsnr., WEG-Topf und Notiz
       // (nie Datum/bezahlt/Fälligkeit/Zahlungsdatum)
@@ -444,7 +451,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       katPruefen();      // 0.13.1 (L-59): Hinweise/Häkchen-Zustand nach jeder Übernahme prüfen
       if (text) { vorlage.hidden = false; vorlage.replaceChildren(text, " ", h("button", { type: "button", class: "sek", onclick: () => {
         // 0.13.0: „Vorlage leeren“ leert alles — Kategorie zurück auf „– bitte wählen –“, Steuerart bleibt Default „Sofort“
-        vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; an.value = ""; kat.value = ""; st.value = "Sofort";
+        vw.value = ""; emp.value = ""; ab.value = ""; rnr.value = ""; an.value = ""; kat.value = ""; st.value = "Sofort"; anteil.value = "100";
         wegTopf.checked = false; katPruefen(); angefasst.clear(); vorlagenSelect.value = ""; vorlage.hidden = true;   // L-59: Select ebenfalls zurücksetzen
       } }, "Vorlage leeren")); }
     };
@@ -464,7 +471,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       knopf.disabled = true;
       try {
         const body = { verwendung: vw.value, betrag: ab.value, datum_rechnung: dr.value, bezahlt: bez.value, datum_zahlung: dz.value, faellig: fa.value,
-          kategorie: kat.value, steuerart: st.value, empfaenger: emp.value, rechnungsnr: rnr.value, notiz: an.value };
+          kategorie: kat.value, steuerart: st.value, steueranteil_prozent: +anteil.value || 100, empfaenger: emp.value, rechnungsnr: rnr.value, notiz: an.value };
         if (wegTopf.checked && kat.value !== vorschussText) body.weg_topf = true;
         if (vg.value) body.vorgang_id = +vg.value;
         const z = await api("/ausgaben", { json: body });
@@ -487,7 +494,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       } catch (err) { meldung(ergebnis, err.message); }
       finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, vorlage, fld("Vorlage: bestehende Buchung wählen", vorlagenSelect, "voll"), fld("Verwendung", vw, "voll"), fld("Betrag (€)", ab), fld("Datum Rechnung", dr), fld("bezahlt?", bez), fld("Zahlungsdatum (bei bezahlt)", dz), fld("Fälligkeit (bei offen)", fa),
-      fld("Kategorie", kat), fld("Steuerart", st, "steuer"), vorschussHinweis, verbrauchHinweis, wegZeile,
+      fld("Kategorie", kat), fld("Steuerart", st, "steuer"), anteilFeld, vorschussHinweis, verbrauchHinweis, wegZeile,
       fld("Empfänger", emp), fld("Rechnungsnr.", rnr), fld("Notiz", an, "voll"), fld("Ticket (optional)", vg, "voll"), dateiFeld("Beleg (PDF/Foto, optional)", beleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Ausgabe buchen")));
 
@@ -502,6 +509,9 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const ekatRaus = new Set([...ekatRausTexte, ...ekatRausSchluessel]);
     const EKAT = vs.kategorien_einnahme.filter((k) => !ekatRaus.has(k));
     const ekat = h("select", { required: true }, opts(EKAT.length ? EKAT : vs.kategorien_einnahme, "", "– bitte wählen –"));   // Fix 9: Kategorie Pflichtfeld wie bei der Ausgabe
+    // 0.15.0 (A-215): Steueranteil auch bei Einnahmen — sichtbar nur bei steuerrelevanter Kategorie
+    const eanteil = h("input", { type: "number", min: "1", max: "100", step: "1", inputmode: "numeric", value: "100" });
+    const eanteilFeld = fld("Steueranteil %", eanteil, "steueranteil");
     const eemp = h("input", { placeholder: "optional: wer gezahlt hat", list: "emplist", autocomplete: "off" });   // 0.13.1 (L-06/Q-3): „von“ statt Quelle
     const en2 = h("input", { placeholder: "optional" });
     const eweg = h("input", { type: "checkbox" });
@@ -515,19 +525,25 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     };
     const ehinweis = h("div", { class: "hinweis voll", hidden: true }, "Rückzahlung des Vorschusses WEG: Häkchen „mindert WEG-Topf“ setzen, dann sinkt der Topf um den Betrag.");
     const ekatHinweis = h("div", { class: "hinweis voll", hidden: true });
+    // 0.15.0 (A-215): Anteil-Feld nur bei steuerrelevanter Kategorie zeigen (gleiche Quelle wie ekatInfo)
+    const eanteilZeigen = () => {
+      const eintrag = (state.wertelisten?.zahlung_kategorie || []).find((x) => x.text === ekat.value);
+      eanteilFeld.hidden = !eintrag || eintrag.steuerrelevant === 0;
+    };
     const ekatPruefen = () => {
       const vorschuss = ekat.value === vorschussText;
       ehinweis.hidden = !vorschuss;
       const info = ekatInfo(ekat.value);
       ekatHinweis.hidden = !info;
       if (info) ekatHinweis.replaceChildren(info);
+      eanteilZeigen();
     };
     ekat.addEventListener("change", ekatPruefen);
     // 0.13.1 (L-58): Vorlagen für Einnahmen — eigener Select, gefiltert auf Richtung „Einnahme“
     const einnahmeVorlagen = vs.verwendungen.filter((v) => vs.vorlagen[v] && vs.vorlagen[v].richtung === "Einnahme");
     const evorlagenSelect = h("select", { "aria-label": "Vorlage: bestehende Einnahme wählen" }, opts(einnahmeVorlagen, "", "– keine Vorlage –"));
     const eangefasst = new Set();
-    for (const [name, el] of [["Verwendung", ev], ["Kategorie", ekat], ["von", eemp], ["Notiz", en2], ["Betrag", eb], ["WEG-Topf", eweg]]) { const merke = () => eangefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
+    for (const [name, el] of [["Verwendung", ev], ["Kategorie", ekat], ["von", eemp], ["Notiz", en2], ["Betrag", eb], ["Steueranteil", eanteil], ["WEG-Topf", eweg]]) { const merke = () => eangefasst.add(name); el.addEventListener("input", merke); el.addEventListener("change", merke); }
     const euebernehmen = (x, text, schonend = false) => {
       const frei = (name) => !schonend || !eangefasst.has(name);
       if (x.verwendung && !schonend) ev.value = x.verwendung;
@@ -535,6 +551,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       if (x.empfaenger && frei("von")) eemp.value = x.empfaenger;
       if (x.notiz && frei("Notiz")) en2.value = x.notiz;
       if (x.betrag && frei("Betrag")) eb.value = x.betrag;
+      if (x.steueranteil_prozent && frei("Steueranteil")) eanteil.value = x.steueranteil_prozent;
       if (frei("WEG-Topf")) eweg.checked = !!x.weg_topf;
       ekatPruefen();
       if (text) { evorlage.hidden = false; evorlage.replaceChildren(text); }
@@ -552,7 +569,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       knopf.disabled = true;
       try {
         // 0.13.1 (Q-3/L-06): „von“ geht in empfaenger; quelle bleibt Import-Wert und wird hier nie gesetzt
-        const body = { richtung: "Einnahme", verwendung: ev.value, betrag: eb.value, datum_zahlung: ed.value, bezahlt: "ja", kategorie: ekat.value, empfaenger: eemp.value, notiz: en2.value };
+        const body = { richtung: "Einnahme", verwendung: ev.value, betrag: eb.value, datum_zahlung: ed.value, bezahlt: "ja", kategorie: ekat.value, steueranteil_prozent: +eanteil.value || 100, empfaenger: eemp.value, notiz: en2.value };
         if (eweg.checked) body.weg_topf = true;
         if (evg.value) body.vorgang_id = +evg.value;
         const z = await api("/zahlungen", { json: body });
@@ -573,13 +590,14 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
       } catch (err) { meldung(ergebnis, err.message); }
       finally { if (!ergebnis.textContent.includes("Beleg fehlgeschlagen")) knopf.disabled = false; }
     } }, fld("Vorlage: bestehende Einnahme wählen", evorlagenSelect, "voll"), evorlage,
-      fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), ekatHinweis, ehinweis,
+      fld("Verwendung", ev, "voll"), fld("Betrag (€)", eb), fld("Datum", ed), fld("Kategorie", ekat), eanteilFeld, ekatHinweis, ehinweis,
       fld("von (wer gezahlt hat)", eemp), h("label", { class: "check voll" }, eweg, " mindert WEG-Topf (z. B. Vorschuss-Rückzahlung)"),
       dateiFeld("Beleg (PDF/Foto, optional)", ebeleg, "voll", { knopf: "Beleg wählen", leer: "kein Beleg gewählt" }),
       fld("Ticket (optional)", evg, "voll"), fld("Notiz", en2, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Einnahme buchen")));
 
-    const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhältnis anlegen."), einnahme: eform };
+    const formen = { ausgabe: aform, mieteingang: mvs.length ? mform : h("p", { class: "muted" }, "Zuerst unter Daten Objekt, Kontakt und Mietverhaeltnis anlegen."), einnahme: eform };
+    anteilZeigen(); eanteilZeigen();   // 0.15.0 (A-215): Anfangszustand der Anteil-Felder
     if (letzteVorlage) uebernehmen(letzteVorlage, `Vorbelegt aus der letzten Ausgabe „${letzteVorlage.verwendung}“ (${letzteVorlage.betrag} €) — Datum und Zahlungsstatus prüfen.`);
     // 0.13.1 (L-58): „letzte Einnahme“ (ohne Miete) belegt den Einnahme-Tab vor — Fix (Luna 10):
     // unabhängig von der Ausgabe-Vorbelegung (kein else), sonst bliebe der Einnahme-Tab im Regelfall leer
@@ -598,11 +616,11 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
         typ.value = "mieteingang"; setze(mv, String(quelle.mietverhaeltnis_id)); mdatum.value = lokalHeute(); mnotiz.value = quelle.notiz || "";
       } else if (quelle.richtung === "Einnahme") {
         typ.value = "einnahme"; ev.value = quelle.verwendung || ""; eb.value = betrag; ed.value = lokalHeute();
-        setze(ekat, quelle.kategorie); eemp.value = quelle.empfaenger || ""; en2.value = quelle.notiz || ""; ekatPruefen();   // 0.13.1 (Q-3): „von“ statt Quelle
+        setze(ekat, quelle.kategorie); eemp.value = quelle.empfaenger || ""; en2.value = quelle.notiz || ""; eanteil.value = quelle.steueranteil_prozent || 100; ekatPruefen();   // 0.13.1 (Q-3): „von“ statt Quelle
       } else {
         typ.value = "ausgabe"; vw.value = quelle.verwendung || ""; ab.value = betrag; dr.value = lokalHeute();
         bez.value = "nein"; dz.value = ""; fa.value = quelle.faellig || "";
-        setze(kat, quelle.kategorie); setze(st, quelle.steuerart); katPruefen(); emp.value = quelle.empfaenger || ""; rnr.value = quelle.rechnungsnr || "";
+        setze(kat, quelle.kategorie); setze(st, quelle.steuerart); anteil.value = quelle.steueranteil_prozent || 100; katPruefen(); emp.value = quelle.empfaenger || ""; rnr.value = quelle.rechnungsnr || "";
       }
       vorlage.hidden = false;
       vorlage.replaceChildren(`Vorbelegt aus „${quelle.verwendung || quelle.kategorie}“. Datum und Zahlungsstatus bitte prüfen.`);

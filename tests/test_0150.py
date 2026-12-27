@@ -1,4 +1,5 @@
-"""0.15.0 (A-215) — Steueranteil je Buchung: Migration, Rechenkern, Buchung, Export/Import, MCP."""
+"""0.15.0 (A-215) — Steueranteil je Buchung: Migration, Rechenkern, Buchung, Export/Import, MCP, Oberfläche."""
+import pathlib
 import sqlite3
 
 import pytest
@@ -230,3 +231,33 @@ def test_mcp_toolzahl_und_schemas(mcp_client):
     for name in ("ausgabe_neu", "zahlung_neu", "zahlung_aendern"):
         assert by_name[name]["inputSchema"]["properties"].get("steueranteil_prozent") == {"type": "integer"}
         assert "steueranteil_prozent" in by_name[name]["description"]
+
+
+# ---------------------------------------------------------------- 11. Runde 2: Oberfläche, Version, Cache, CHANGELOG
+def _lies(datei):
+    return (pathlib.Path(__file__).resolve().parent.parent / "reimora" / datei).read_text()
+
+
+def test_runde2_version_und_cache():
+    assert 'version: "0.15.0"' in _lies("config.yaml")
+    from app.config import VERSION
+    assert VERSION == "0.15.0"
+    assert 'const SHELL = "reimora-shell-v49";' in _lies("static/sw.js")
+
+
+def test_runde2_ui_strings():
+    p2 = _lies("static/p2.js")
+    assert 'fld("Steueranteil %", anteil, "steueranteil")' in p2
+    assert 'fld("Steueranteil %", eanteil, "steueranteil")' in p2
+    assert "steueranteil_prozent: +anteil.value || 100" in p2
+    assert "steueranteil_prozent: +eanteil.value || 100" in p2
+    app = _lies("static/app.js")
+    assert 'fld("Steueranteil %", eAnteil, "steueranteil")' in app
+    assert "steueranteil_prozent: +eAnteil.value || 100" in app
+    assert 'class: "anteil"' in app
+    assert ".booking-amount .anteil" in _lies("static/style.css")
+
+
+def test_runde2_changelog():
+    text = _lies("CHANGELOG.md")
+    assert "## 0.15.0 — Steueranteil je Buchung (A-215) (27.12.2026)" in text

@@ -47,5 +47,5 @@ def test_submarke_kleinschreibung_und_groesse():
 
 def test_version_und_cache():
     from reimora.app import config
-    assert config.VERSION == "0.14.13"
-    assert 'reimora-shell-v48' in lies("sw.js")
+    assert config.VERSION == "0.15.0"
+    assert 'reimora-shell-v49' in lies("sw.js")

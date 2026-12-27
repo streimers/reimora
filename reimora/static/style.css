@@ -284,6 +284,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-amount.ausgabe strong { color:var(--ausgabe); }
 .todos-mehr { width:100%; margin-top:10px; min-height:44px; }   /* 0.14.6: Aufklapper in voller Breite, Touch-Höhe */
 .booking-amount small { color:var(--mut); font-size:12px; }
+.booking-amount .anteil { color:var(--mut); font-size:11px; }
 .tag.paid { background:var(--paid-bg); color:var(--paid); }
 .tag.openT { background:var(--open-bg); color:var(--open); }
 .again { display:flex; align-items:center; justify-content:center; gap:7px; min-width:112px; padding:0 12px; border-left:1px solid var(--line-2); color:var(--accent-ink); font-size:12px; font-weight:700; text-align:left; line-height:1.25; }
