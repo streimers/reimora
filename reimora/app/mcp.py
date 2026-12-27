@@ -94,7 +94,8 @@ TOOLS = [
                               "steuerjahr": INTEGER, "quelle": STRING, "weg_topf": BOOLEAN,
                               "steueranteil_prozent": INTEGER},
                              ("verwendung", "betrag", "kategorie", "steuerart"))},
-    {"name": "soll_aendern", "description": "Eine Sollstellung mit Grund als Betrag oder Prozent anpassen.",
+    {"name": "soll_aendern", "description": "Eine Sollstellung mit Grund als Betrag oder Prozent anpassen. "
+     "Nur unbezahlte Zeilen ohne Zuordnung ab dem laufenden Monat; bezahlte/abgeschlossene Zeilen werden abgewiesen.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "betrag": STRING, "prozent": STRING},
                              ("id", "grund"))},
     {"name": "finanz_export", "description": "Finanz-Export (Excel „Bücher“, für die Steuer) erzeugen; von/bis als JJJJ-MM-TT, "
@@ -125,7 +126,7 @@ TOOLS = [
                               "bodenwert_cent": INTEGER, "afa_beginn": STRING, "afa_methode": STRING,
                               "afa_wechsel_jahr": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "mietverhaeltnis_neu", "description": "Mietverhältnis anlegen; Sollstellungen entstehen automatisch. "
-     "Pflicht: objekt_id, beginn, mieter_kontakt_ids (mindestens ein Kontakt). mitbewohner: Liste aus {name, verhaeltnis}. "
+     "Pflicht: objekt_id, beginn, mieter_kontakt_ids (mindestens ein Kontakt). Mitbewohner: Liste aus {name, verhaeltnis}. "
      "Beträge (grundmiete, stellplatz, kueche, nebenkosten_vz, kaution) als Text.",
      "inputSchema": _schema({"objekt_id": INTEGER, "beginn": STRING, "ende": STRING, "mieter_kontakt_ids": INTEGERS,
                               "mitbewohner": OBJEKTE, "grundmiete": STRING, "stellplatz": STRING, "kueche": STRING,
@@ -135,12 +136,15 @@ TOOLS = [
      "kaution_anlage, faellig_tag (1–28), notiz. Mietbeträge ändert mietanpassung_neu. grund (Pflicht).",
      "inputSchema": _schema({"id": INTEGER, "beginn": STRING, "ende": STRING, "kaution": STRING, "kaution_anlage": STRING,
                               "faellig_tag": INTEGER, "notiz": STRING, "grund": STRING}, ("id", "grund"))},
-    {"name": "person_neu", "description": "Person an ein Mietverhältnis hängen. rolle=Mieter braucht kontakt_id; "
-     "rolle=Mitbewohner braucht name und verhaeltnis (z. B. Partner, Kind).",
+    {"name": "person_neu", "description": "Person an ein Mietverhältnis hängen. rolle=Mieter: kontakt_id ODER name "
+     "(legt den Kontakt mit Rolle Mieter an); rolle=Mitbewohner braucht verhaeltnis und name (ohne kontakt_id) — "
+     "mit kontakt_id kommt der Name aus dem Kontakt (Rolle Sonstiges beim Anlegen).",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "rolle": STRING, "kontakt_id": INTEGER, "name": STRING,
                               "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING},
                              ("mietverhaeltnis_id", "rolle"))},
-    {"name": "person_aendern", "description": "Person eines Mietverhältnisses ändern (nur angegebene Felder; grund Pflicht).",
+    {"name": "person_aendern", "description": "Person eines Mietverhaeltnisses ändern (nur angegebene Felder; grund Pflicht). "
+     "name ohne kontakt_id legt bei Mietern einen Kontakt an; Kontaktdaten (Name, E-Mail, Telefon, Adresse, Notiz) "
+     "ändert kontakt_aendern.",
      "inputSchema": _schema({"mietverhaeltnis_id": INTEGER, "person_id": INTEGER, "kontakt_id": INTEGER, "name": STRING,
                               "verhaeltnis": STRING, "einzug": STRING, "auszug": STRING, "notiz": STRING, "grund": STRING},
                              ("mietverhaeltnis_id", "person_id", "grund"))},

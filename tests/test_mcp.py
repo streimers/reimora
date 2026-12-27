@@ -225,10 +225,19 @@ def test_mcp_alle_werkzeuge_ueber_gepruefte_backendfunktionen(mcp_client, data_d
     assert any(v["id"] == vorgang["id"] for v in call("vorgaenge", {})["daten"])
     assert call("suche", {"q": "MCP"})["daten"]
 
-    from app import db
+    from app import config, db
     c = db.connect()
     try:
-        soll_id = c.execute("SELECT id FROM sollstellung WHERE mietverhaeltnis_id=? ORDER BY id LIMIT 1", (mv["id"],)).fetchone()[0]
+        # WP4a: laufender Monat (zeitunabhängig); ist der bezahlt oder fehlt er, die späteste
+        # offene Zeile ab heute — der Soll-Guard weist bezahlte/vergangene Zeilen ab.
+        jetzt = config.heute().strftime("%Y-%m")
+        r = c.execute(
+            "SELECT s.id FROM sollstellung s LEFT JOIN (SELECT sollstellung_id, SUM(betrag_cent) AS summe "
+            "FROM zuordnung GROUP BY sollstellung_id) z ON z.sollstellung_id=s.id "
+            "WHERE s.mietverhaeltnis_id=? AND s.periode>=? AND COALESCE(z.summe,0)=0 "
+            "ORDER BY s.periode, s.id LIMIT 1", (mv["id"], jetzt)).fetchone()
+        assert r, "keine offene Soll-Zeile ab dem laufenden Monat"
+        soll_id = r[0]
     finally:
         c.close()
     fin = call("finanz_export", {})

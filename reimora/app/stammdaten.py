@@ -37,19 +37,25 @@ def personen(conn, mv_id):
 
 def _person_pruefen(conn, p: dict, rolle: str) -> dict:
     if rolle == "Mieter":
-        kid = p.get("kontakt_id")
+        kid = p.get("kontakt_id") or None
+        if not kid and (p.get("name") or "").strip():
+            kid = _kontakt_sicherstellen(conn, p.get("name"), "Mieter")     # WP4a: Name statt kontakt_id
         k = conn.execute("SELECT id, name FROM kontakt WHERE id=?", (kid,)).fetchone() if kid else None
         if not k:
-            raise Fehler("Mieter braucht einen Kontakt (kontakt_id)")
+            raise Fehler("Mieter braucht einen Kontakt (kontakt_id) oder einen Namen (name)")
         return {"rolle": "Mieter", "kontakt_id": k["id"], "name": k["name"], "verhaeltnis": p.get("verhaeltnis"),
                 "einzug": _iso(p.get("einzug"), "einzug"), "auszug": _iso(p.get("auszug"), "auszug"), "notiz": p.get("notiz")}
-    name = (p.get("name") or "").strip()
     verh = (p.get("verhaeltnis") or "").strip()
+    kid = p.get("kontakt_id") or None
+    if kid:
+        k = conn.execute("SELECT id, name FROM kontakt WHERE id=?", (kid,)).fetchone()
+        if not k:
+            raise Fehler("kontakt_id: Kontakt nicht gefunden")
+        name = k["name"]                    # WP4a: Name kommt aus dem Kontakt, Payload-Name wird ignoriert
+    else:
+        name = (p.get("name") or "").strip()
     if not name or not verh:
         raise Fehler("Mitbewohner: Name und Verhältnis (z. B. Partner, Kind) sind Pflicht")
-    kid = p.get("kontakt_id") or None
-    if kid and not conn.execute("SELECT 1 FROM kontakt WHERE id=?", (kid,)).fetchone():
-        raise Fehler("kontakt_id: Kontakt nicht gefunden")
     return {"rolle": "Mitbewohner", "kontakt_id": kid, "name": name, "verhaeltnis": verh,
             "einzug": _iso(p.get("einzug"), "einzug"), "auszug": _iso(p.get("auszug"), "auszug"), "notiz": p.get("notiz")}
 
@@ -91,14 +97,15 @@ def anlegen(conn, w: dict, mieter: list, mitbewohner: list, wer="App") -> dict:
         raise Fehler("Mindestens ein Mieter (Kontakt) ist Pflicht")
     if not conn.execute("SELECT 1 FROM objekt WHERE id=?", (w.get("objekt_id"),)).fetchone():
         raise Fehler("objekt_id: Objekt nicht gefunden")
-    ps = [_person_pruefen(conn, p, "Mieter") for p in mieter] + [_person_pruefen(conn, p, "Mitbewohner") for p in mitbewohner]
-    ids = [p["kontakt_id"] for p in ps if p["rolle"] == "Mieter"]
-    if len(set(ids)) != len(ids):
-        raise Fehler("Derselbe Kontakt ist mehrfach als Mieter eingetragen")
     _ueberlappung(conn, w["objekt_id"], w["beginn"], w.get("ende"))
-    w = {**w, "mieter_kontakt_id": ids[0]}                    # Altspalte: erster Mieter (Kompatibilität)
-    w.setdefault("faellig_tag", FAELLIGKEIT_STANDARD)         # W0: Vorbelegung 1; der Tag steht am Mietverhältnis
+    w.setdefault("faellig_tag", FAELLIGKEIT_STANDARD)         # W0: Vorbelegung 1; der Tag steht am Mietverhaeltnis
     with tx(conn):
+        # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
+        ps = [_person_pruefen(conn, p, "Mieter") for p in mieter] + [_person_pruefen(conn, p, "Mitbewohner") for p in mitbewohner]
+        ids = [p["kontakt_id"] for p in ps if p["rolle"] == "Mieter"]
+        if len(set(ids)) != len(ids):
+            raise Fehler("Derselbe Kontakt ist mehrfach als Mieter eingetragen")
+        w = {**w, "mieter_kontakt_id": ids[0]}               # Altspalte: erster Mieter (Kompatibilität)
         cur = conn.execute(f"INSERT INTO mietverhaeltnis({','.join(w)}) VALUES ({','.join('?' * len(w))})", tuple(w.values()))
         mid = cur.lastrowid
         for i, p in enumerate(ps):
@@ -145,12 +152,13 @@ def person_neu(conn, mid, rolle, p: dict, wer="App") -> dict:
     if rolle not in ("Mieter", "Mitbewohner"):
         raise Fehler("rolle: Mieter|Mitbewohner")
     if not conn.execute("SELECT 1 FROM mietverhaeltnis WHERE id=?", (mid,)).fetchone():
-        raise Fehler("Mietverhältnis nicht gefunden")
-    q = _person_pruefen(conn, p, rolle)
-    if rolle == "Mieter" and conn.execute("SELECT 1 FROM mietverhaeltnis_person WHERE mietverhaeltnis_id=? AND rolle='Mieter' "
-                                          "AND kontakt_id=?", (mid, q["kontakt_id"])).fetchone():
-        raise Fehler("Dieser Kontakt ist schon Mieter")
+        raise Fehler("Mietverhaeltnis nicht gefunden")
     with tx(conn):
+        # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
+        q = _person_pruefen(conn, p, rolle)
+        if rolle == "Mieter" and conn.execute("SELECT 1 FROM mietverhaeltnis_person WHERE mietverhaeltnis_id=? AND rolle='Mieter' "
+                                              "AND kontakt_id=?", (mid, q["kontakt_id"])).fetchone():
+            raise Fehler("Dieser Kontakt ist schon Mieter")
         n = conn.execute("SELECT COALESCE(MAX(sortierung),-1)+1 FROM mietverhaeltnis_person WHERE mietverhaeltnis_id=?", (mid,)).fetchone()[0]
         cur = conn.execute("INSERT INTO mietverhaeltnis_person(mietverhaeltnis_id,rolle,kontakt_id,name,verhaeltnis,einzug,auszug,"
                            "notiz,sortierung) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -164,8 +172,9 @@ def person_aendern(conn, mid, pid, felder: dict, wer="App") -> dict:
     alt = conn.execute("SELECT * FROM mietverhaeltnis_person WHERE id=? AND mietverhaeltnis_id=?", (pid, mid)).fetchone()
     if not alt:
         raise Fehler("Person nicht gefunden")
-    q = _person_pruefen(conn, {**dict(alt), **felder}, alt["rolle"])
     with tx(conn):
+        # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
+        q = _person_pruefen(conn, {**dict(alt), **felder}, alt["rolle"])
         conn.execute("UPDATE mietverhaeltnis_person SET kontakt_id=?, name=?, verhaeltnis=?, einzug=?, auszug=?, notiz=? WHERE id=?",
                      (q["kontakt_id"], q["name"], q["verhaeltnis"], q["einzug"], q["auszug"], q["notiz"], pid))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person geändert", alt["name"], dict(alt))
@@ -223,6 +232,12 @@ def soll_aendern(conn, sid, grund, betrag=None, prozent=None, wer="App", differe
             log_aenderung(conn, "sollstellung", sid, wer, aktion, grund, {"soll_cent": z["soll_cent"], "manuell": z["manuell"]})
         suche.reindex_sollstellung(conn, sid)     # 0.13.1 (L-46): Suchindex aktuell halten
         return dict(conn.execute("SELECT * FROM sollstellung WHERE id=?", (sid,)).fetchone())
+    # WP4a: Guard nur im Betrag/Prozent-Zweig — unbezahlt (keine Zuordnung) und ab dem laufenden Monat;
+    # bezahlte/abgeschlossene Zeilen bleiben unverändert (Differenz-Zweige und Monatsvorgänge oben).
+    zugeordnet = conn.execute("SELECT COALESCE(SUM(betrag_cent),0) FROM zuordnung WHERE sollstellung_id=?",
+                              (sid,)).fetchone()[0]
+    if zugeordnet != 0 or z["periode"] < config.heute().strftime("%Y-%m"):
+        raise Fehler("Soll-Zeile ist bezahlt/abgeschlossen und kann nicht mehr geändert werden")
     if (betrag in (None, "")) == (prozent in (None, "")):
         raise Fehler("Entweder betrag oder prozent angeben")
     if betrag not in (None, ""):
@@ -275,9 +290,29 @@ def _holen(conn, tabelle, rid):
 
 
 def _rolle_id(conn, rolle) -> int:
-    """Rolle (Text, Groß/Klein egal) → id; Vorgabe „Sonstiges“, fehlt sie → erster Eintrag alphabetisch."""
-    from . import wertelisten
-    return wertelisten.aus_text_oder_standard(conn, "kontakt_rolle", rolle if rolle not in (None, "") else "Sonstiges")
+    """Rolle (Text, Groß/Klein egal) → id; unbekannt/leer → „Sonstiges“, fehlt sie → erster Eintrag alphabetisch."""
+    text = str(rolle).strip() if rolle not in (None, "") else "Sonstiges"
+    for kandidat in (text, "Sonstiges"):
+        r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text=?", (kandidat,)).fetchone()
+        if r:
+            return r["id"]
+    r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()
+    if not r:
+        raise Fehler("Werteliste Kontakt-Rolle ist leer")
+    return r["id"]
+
+
+def _kontakt_sicherstellen(conn, name, rolle_text) -> int:
+    """Kontakt per exaktem Namen (trim) finden oder anlegen; Rolle über _rolle_id.
+    Läuft in der Transaktion des Aufrufers (tx verschachtelt nicht)."""
+    name = (name or "").strip()
+    if not name:
+        raise Fehler("name fehlt (Kontakt)")
+    r = conn.execute("SELECT id FROM kontakt WHERE name=? ORDER BY id LIMIT 1", (name,)).fetchone()
+    if r:
+        return r["id"]
+    cur = conn.execute("INSERT INTO kontakt(name, rolle_id) VALUES (?,?)", (name, _rolle_id(conn, rolle_text)))
+    return cur.lastrowid
 
 
 def _stamm_anlegen(conn, tabelle, werte, wer, reindex):
@@ -505,16 +540,18 @@ def mietanpassung_neu(conn, mid: int, body: dict, wer="App") -> dict:
     ab = (body.get("ab_monat") or "")[:7]
     if not re.fullmatch(r"\d{4}-\d{2}", ab):
         raise Fehler("ab_monat: YYYY-MM")
+    anp = conn.execute("SELECT * FROM mietanpassung WHERE mietverhaeltnis_id=? ORDER BY ab_monat", (mid,)).fetchall()
+    basis = core._betraege_fuer(mv, anp, ab)     # WP4a: Basis ist die letzte Anpassung, nicht der Ursprungswert
     with tx(conn):
         try:
             conn.execute(
                 "INSERT INTO mietanpassung(mietverhaeltnis_id,ab_monat,grundmiete_cent,stellplatz_cent,kueche_cent,"
                 "nebenkosten_vz_cent,grund) VALUES (?,?,?,?,?,?,?)",
                 (mid, ab,
-                 _cent_feld(body, "grundmiete") if "grundmiete" in body else mv["grundmiete_cent"],
-                 _cent_feld(body, "stellplatz") if "stellplatz" in body else mv["stellplatz_cent"],
-                 _cent_feld(body, "kueche") if "kueche" in body else mv["kueche_cent"],
-                 _cent_feld(body, "nebenkosten_vz") if "nebenkosten_vz" in body else mv["nebenkosten_vz_cent"],
+                 _cent_feld(body, "grundmiete") if "grundmiete" in body else basis["Miete"],
+                 _cent_feld(body, "stellplatz") if "stellplatz" in body else basis["Stellplatz"],
+                 _cent_feld(body, "kueche") if "kueche" in body else basis["Küche"],
+                 _cent_feld(body, "nebenkosten_vz") if "nebenkosten_vz" in body else basis["Nebenkosten"],
                  body.get("grund")))
         except sqlite3.IntegrityError:                 # B1: klare Meldung statt roher Fehler
             raise Fehler(f"Für {ab} gibt es schon eine Mietanpassung")
