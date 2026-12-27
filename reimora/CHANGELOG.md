@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0 — Design-Guide: Oberflächen-Einheit (27.12.2026)
+
+- **Version 1.0.0**, SW-Cache v50. Funktional keine Änderung an Geld-/Summenlogik (Golden-Zahlen
+  unverändert), keine DB-Migration (Schema 19).
+- **Listen-Regel:** alle Daten-Listen und Tickets haben denselben Kopf (Filter → „Suche“ + Zähler
+  rechts → Suchfeld → Liste); Erfassen-Knopf `.title-action` einheitlich 230 px.
+- **Detailseiten** (Mietverhältnis, Objekt, Kontakt, WEG) nach `DESIGN-GUIDE-1.0.0.md`:
+  Eckdaten, Bearbeiten direkt darunter, Chronik nur Ereignisse, Tickets eigener `h2`-Bereich
+  (Klappzeile „Ticket erfassen“), leere Listen überall „Keine.“, leere Historie sichtbar „Keine.“.
+- **Mietverhältnis:** Eckdaten mit aktuell gültiger Miete; Bearbeiten mit Personen
+  (Select + „+ Neuer Kontakt …“); Bereich „Mietanpassungen“ alleiniger Ort für Mietänderungen
+  (rückwirkende Soll-Änderung im Backend gesperrt); Monatszeilen nur lesend; „Bisherige
+  Anpassungen“ ohne Löschen; fehlende Beträge erben von der letzten Anpassung.
+- **Objekt:** Steuerangaben in Eckdaten, Wechseljahr Pflicht bei degressiver AfA.
+- **WEG:** Anlegen mit Verwaltung-Auswahl + IBAN/BIC, kein Kontoinhaber-Feld, Empfänger =
+  WEG-Bezeichnung, kein Block „Offene WEG-Zahlungen“, Einheiten/Ereignisse mit ändern/löschen.
+- **Handwerker-Seite** entfernt (Rolle „Handwerker“ bleibt in der Werteliste).
+- **Admin:** Betrieb/Einstellungen im Guide-Stil, DB-Abzüge und Exporte klappbar in h3-Größe.
+- Tests `test_1000*.py`.
+
 ## 0.15.0 — Steueranteil je Buchung (A-215) (27.12.2026)
 
 - **Neu:** je Buchung `steueranteil_prozent` (Ganzzahl 1–100, Default 100) — Migration 019

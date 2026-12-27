@@ -279,10 +279,10 @@ def _lies(datei):
 
 
 def test_runde2_version_und_cache():
-    assert 'version: "0.15.0"' in _lies("config.yaml")
+    assert 'version: "1.0.0"' in _lies("config.yaml")
     from app.config import VERSION
-    assert VERSION == "0.15.0"
-    assert 'const SHELL = "reimora-shell-v49";' in _lies("static/sw.js")
+    assert VERSION == "1.0.0"
+    assert 'const SHELL = "reimora-shell-v50";' in _lies("static/sw.js")
 
 
 def test_runde2_ui_strings():
