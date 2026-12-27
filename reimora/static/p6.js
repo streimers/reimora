@@ -102,15 +102,19 @@ const WEG_ARTEN = ["Jahresversammlung", "Verwalterwechsel", "Wirtschaftsplan", "
 
 // 1.0.0 (WP7): Verwaltung-Select wie mvForm — Kontakte, „– kein Verwalter –“, „+ Neuer Kontakt …“ mit Namensfeld.
 // werte() liefert verwaltung_kontakt_id ODER verwaltung_name (Backend legt den Kontakt per Name an, Rolle Verwalter).
-function verwaltungsFeld(kontakte, aktuell) {
+// neuErlaubt=false: nur bestehende Kontakte (Ereignis-Formulare — dort legt das Backend keinen Kontakt an)
+function verwaltungsFeld(kontakte, aktuell, neuErlaubt = true) {
   const sel = h("select", {}, opts(kontakte.map((k) => [k.id, `${k.name} (${k.rolle})`]), aktuell ?? "", "– kein Verwalter –"));
-  sel.append(h("option", { value: "neu" }, "+", " Neuer Kontakt …"));
-  const name = h("input", { placeholder: "Neuer Kontakt Name" });
-  const feld = fld("Neuer Kontakt Name", name);
-  feld.hidden = true;   // ganze Zeile ausblenden, nicht nur das Eingabefeld
-  sel.addEventListener("change", () => { feld.hidden = sel.value !== "neu"; if (sel.value !== "neu") name.value = ""; });
+  let name = null, feld = null;
+  if (neuErlaubt) {
+    sel.append(h("option", { value: "neu" }, "+", " Neuer Kontakt …"));
+    name = h("input", { placeholder: "Neuer Kontakt Name" });
+    feld = fld("Neuer Kontakt Name", name);
+    feld.hidden = true;   // ganze Zeile ausblenden, nicht nur das Eingabefeld
+    sel.addEventListener("change", () => { feld.hidden = sel.value !== "neu"; if (sel.value !== "neu") name.value = ""; });
+  }
   return { sel, feld, werte: () => {
-    if (sel.value === "neu") {
+    if (name && sel.value === "neu") {
       if (!name.value.trim()) throw new Error("Name des neuen Kontakts fehlt.");
       return { verwaltung_name: name.value.trim() };
     }
@@ -306,7 +310,7 @@ function ereignisBearbeiten(e, neu, msg, kontakte) {
     value: e.betrag_cent !== null && e.betrag_cent !== undefined ? cents(e.betrag_cent) : "" });
   const jahrFeld = fld("Jahr", jahr), betragFeld = fld("Betrag € (+ Nachzahlung, − Guthaben)", betrag);
   jahrFeld.hidden = betragFeld.hidden = !abrechnung;                 // Wirtschaftsplan: Plan-Wirkung nur beim Anlegen
-  const vf = wechsel ? verwaltungsFeld(kontakte) : null;             // Verwalterwechsel: ohne kto-Feld
+  const vf = wechsel ? verwaltungsFeld(kontakte, e.verwaltung_kontakt_id, false) : null;   // Verwalterwechsel: ohne kto-Feld, nur bestehende Kontakte (PUT /ereignisse legt keinen an)
   const iban = h("input", { placeholder: "IBAN" }), bic = h("input", { placeholder: "BIC" });
   const form = h("form", { class: "grid ereignis-form", onsubmit: async (ev) => {
     ev.preventDefault();
