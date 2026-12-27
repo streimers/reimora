@@ -291,7 +291,7 @@ async function viewMietverhaeltnis(id) {
     if (unterEl) unterEl.textContent = m.objekt || "";   // 0.13.0: Titel = Mietername(n), Untertitel = Objekt
     const objekt = await api("/objekte/" + m.objekt_id);          // Zähler des Objekts für die Zählerstände
     const msg = h("div");
-    aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("mietverhältnis", id, `Mietverhältnis ${m.mieter} · ${m.objekt}`, () => { location.hash = "#/daten/mietverhaeltnisse"; }, msg) }, "Mietverhältnis löschen"));
+    aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("mietverhaeltnis", id, `Mietverhältnis ${m.mieter} · ${m.objekt}`, () => { location.hash = "#/daten/mietverhaeltnisse"; }, msg) }, "Mietverhältnis löschen"));
     const neu = () => viewMietverhaeltnis(id);
     const ersterMieter = (m.personen.find((p) => p.rolle === "Mieter") || {}).kontakt_id;
     // 0.13.1 (Q-5/L-01): Statusbegriffe wie in den Buchungen — Beglichen / Unbezahlt (teilweise bezahlt) / Unbezahlt
@@ -388,24 +388,26 @@ async function viewMietverhaeltnis(id) {
       s.append(h("option", { value: "neu" }, "+", " Neuer Kontakt …"));
       return s;
     };
-    const mkSel = kontaktSelect(), mkName = h("input", { placeholder: "Neuer Kontakt Name", hidden: true });
-    mkSel.addEventListener("change", () => { mkName.hidden = mkSel.value !== "neu"; if (mkSel.value !== "neu") mkName.value = ""; });
-    const mbSel = kontaktSelect(), mbName = h("input", { placeholder: "Neuer Kontakt Name", hidden: true });
-    mbSel.addEventListener("change", () => { mbName.hidden = mbSel.value !== "neu"; if (mbSel.value !== "neu") mbName.value = ""; });
+    const mkSel = kontaktSelect(), mkName = h("input", { placeholder: "Neuer Kontakt Name" });
+    const mkFeld = fld("Neuer Kontakt Name", mkName); mkFeld.hidden = true;   // ganze Zeile ausblenden, nicht nur das Eingabefeld
+    mkSel.addEventListener("change", () => { mkFeld.hidden = mkSel.value !== "neu"; if (mkSel.value !== "neu") mkName.value = ""; });
+    const mbSel = kontaktSelect(), mbName = h("input", { placeholder: "Neuer Kontakt Name" });
+    const mbFeld = fld("Neuer Kontakt Name", mbName); mbFeld.hidden = true;
+    mbSel.addEventListener("change", () => { mbFeld.hidden = mbSel.value !== "neu"; if (mbSel.value !== "neu") mbName.value = ""; });
     const mbVerh = h("input", { placeholder: "z. B. Kind, Partner" });
     const anzeige = (sel, nameFeld) => sel === "neu" ? nameFeld.trim() : kontakte.find((k) => k.id === +sel).name;
     const addMieter = () => {
       if (!mkSel.value) { meldung(msg, "Bitte einen Kontakt wählen."); return; }
       if (mkSel.value === "neu" && !mkName.value.trim()) { meldung(msg, "Name des neuen Kontakts fehlt."); return; }
       neuPersonen.push({ rolle: "Mieter", kontakt_id: mkSel.value === "neu" ? null : +mkSel.value, name: mkSel.value === "neu" ? mkName.value.trim() : null, anzeige: anzeige(mkSel.value, mkName.value) });
-      mkSel.value = ""; mkName.value = ""; mkName.hidden = true; zeichnePersonen();
+      mkSel.value = ""; mkName.value = ""; mkFeld.hidden = true; zeichnePersonen();
     };
     const addMit = () => {
       if (!mbSel.value) { meldung(msg, "Bitte einen Kontakt wählen."); return; }
       if (mbSel.value === "neu" && !mbName.value.trim()) { meldung(msg, "Name des neuen Kontakts fehlt."); return; }
       if (!mbVerh.value.trim()) { meldung(msg, "Verhältnis fehlt (z. B. Kind, Partner)."); return; }
       neuPersonen.push({ rolle: "Mitbewohner", kontakt_id: mbSel.value === "neu" ? null : +mbSel.value, name: mbSel.value === "neu" ? mbName.value.trim() : null, verhaeltnis: mbVerh.value.trim(), anzeige: anzeige(mbSel.value, mbName.value) + " (" + mbVerh.value.trim() + ")" });
-      mbSel.value = ""; mbName.value = ""; mbName.hidden = true; mbVerh.value = ""; zeichnePersonen();
+      mbSel.value = ""; mbName.value = ""; mbFeld.hidden = true; mbVerh.value = ""; zeichnePersonen();
     };
     // Speichern: erst Vertragsdaten, dann geänderte Personen, dann neue Personen — danach neu laden
     const aform = h("form", { class: "grid", onsubmit: async (e) => {
@@ -449,9 +451,9 @@ async function viewMietverhaeltnis(id) {
             .flatMap(([l, c]) => c ? [h("span", { class: "muted" }, l), h("span", {}, euro(c))] : [])),
         h("div", { class: "hinweis" }, "Die Mieten werden im Bereich ", h("b", {}, "Mietanpassungen"), " geändert.")),
       h("div", { class: "voll" }, h("strong", { class: "block-kopf" }, "Personen"), platz,
-        h("div", { class: "grid-innen" }, fld("Weiterer Mieter", mkSel), fld("Neuer Kontakt Name", mkName),
+        h("div", { class: "grid-innen" }, fld("Weiterer Mieter", mkSel), mkFeld,
           h("button", { class: "sek", type: "button", onclick: addMieter }, "Mieter hinzufügen"),
-          fld("Mitbewohner", mbSel), fld("Neuer Kontakt Name", mbName), fld("Verhältnis", mbVerh),
+          fld("Mitbewohner", mbSel), mbFeld, fld("Verhältnis", mbVerh),
           h("button", { class: "sek", type: "button", onclick: addMit }, "Mitbewohner hinzufügen")),
         h("p", { class: "muted" }, "Neue Kontakte werden beim Speichern angelegt (Rolle Mieter bzw. Sonstiges).")),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
@@ -502,7 +504,7 @@ async function viewMietverhaeltnis(id) {
       });
       return h("div", {}, kopf, h("div", { class: "liste" }, zeilen));
     })();
-    box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhaeltnisse"),
+    box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhältnisse"),
       eckdaten, msg,
       (bearb = bearbeitenKlapp("Bearbeiten", aform), bearb.setAttribute("open", ""), bearb),
       chronikBlock(m.ereignisse, { mv: m }, neu),
