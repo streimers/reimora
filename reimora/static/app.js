@@ -951,10 +951,14 @@ async function start() {
 window.addEventListener("hashchange", route);
 
 // 0.14.13 (A-213): Die PWA lädt sich selbst neu, wenn eine neue Fassung da ist.
-// controllerchange feuert auch beim allerersten SW-Install (clients.claim) — dann nicht neu laden.
+// controllerchange feuert auch beim allerersten SW-Install (clients.claim) — dieser erste Wechsel
+// wird übersprungen, jeder spätere lädt neu (Luna-Befund 0.14.13: Flag nicht auf den Startwert einfrieren).
 if ("serviceWorker" in navigator) {
-  const hatteController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hatteController) location.reload(); });
+  let ersterWechsel = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (ersterWechsel) { ersterWechsel = false; return; }
+    location.reload();
+  });
   navigator.serviceWorker.register("/sw.js").catch(() => {});
   // iOS-PWA bleibt beim Zurückkehren im alten DOM: beim Sichtbarwerden nach einem SW-Update fragen
   document.addEventListener("visibilitychange", () => {
@@ -988,7 +992,7 @@ function herunterziehen() {
   document.addEventListener("touchmove", (e) => {
     if (startY === null) return;
     const dy = e.touches[0].clientY - startY;
-    if (dy <= 0 || window.scrollY > 0) return;
+    if (dy <= 0 || window.scrollY > 0) { zurueck(); return; }   // Luna-Befund: zurück über den Startpunkt → Zug verwerfen
     if (e.cancelable) e.preventDefault();          // Safari soll nicht mitscrollen
     if (zeiger.classList.contains("laedt")) return;
     zug = Math.min(MAX, dy);

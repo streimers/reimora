@@ -30,9 +30,10 @@ def test_sw_uebernimmt_sofort():
 
 def test_app_laedt_bei_controllerchange_neu():
     app = lies("app.js")
-    assert 'navigator.serviceWorker.addEventListener("controllerchange", () => { if (hatteController) location.reload(); });' in app
-    # erster Install (clients.claim) darf nicht neu laden
-    assert "const hatteController = !!navigator.serviceWorker.controller;" in app
+    # erster controllerchange (clients.claim beim ersten Install) wird übersprungen, jeder spätere lädt neu
+    assert 'let ersterWechsel = !navigator.serviceWorker.controller;' in app
+    assert 'if (ersterWechsel) { ersterWechsel = false; return; }' in app
+    assert "    location.reload();\n  });" in app
     assert 'if (document.visibilityState !== "visible") return;' in app
     assert 'navigator.serviceWorker.getRegistration().then((r) => r && r.update())' in app
 
@@ -44,6 +45,7 @@ def test_herunterziehen_geste():
     assert "navigator.standalone === true" in app
     assert "const SCHWELLE = 80, MAX = 110;" in app
     assert "if (e.cancelable) e.preventDefault();" in app
+    assert "if (dy <= 0 || window.scrollY > 0) { zurueck(); return; }" in app
     assert 'text.textContent = zug >= SCHWELLE ? "Loslassen zum Aktualisieren" : "Ziehen zum Aktualisieren";' in app
     assert 'text.textContent = "Aktualisiere …";' in app
     assert "herunterziehen();\nstart();" in app

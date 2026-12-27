@@ -6,7 +6,8 @@
   Safari zeigt das SVG-Favicon nicht, daher blieb der Tab leer.
 - **PWA übernimmt Updates sofort (A-213):** `sw.js` mit `self.skipWaiting()` im `install`
   und `self.clients.claim()` im `activate`, Cache v48. `app.js` lädt neu, sobald ein neuer
-  Service Worker die Kontrolle übernimmt (`controllerchange`, nicht beim ersten Install),
+  Service Worker die Kontrolle übernimmt (`controllerchange`; erster Wechsel nach
+  Erstinstallation übersprungen, spätere laden neu),
   und fragt beim Sichtbarwerden der App (`visibilitychange`) nach einem SW-Update —
   die iOS-PWA bleibt sonst im alten DOM stehen.
 - **Herunterziehen zum Aktualisieren:** eigene Pull-to-Refresh-Geste in der installierten
