@@ -21,7 +21,10 @@ def test_ticketliste_ohne_statusfilter_laedt_alle():
     # kein offen=true mehr in der Ticketliste: leerer Statusfilter = alle Tickets (wie Buchungen)
     assert "offen=true" not in view
     assert "OFFENE_STATUS" not in view
-    assert 'h("h2", {}, "Alle Tickets")' in view
+    assert 'h("h2", {}, "Alle Tickets")' not in view
+    assert 'h("h2", {}, "Suche"), zaehler' in view
+    assert 'h("form", { class: "row ticket-search"' in view
+    assert '"Suche läuft' not in view
     # weiterhin vorhanden: Status-, Kategorie-, Tag- und Kontaktfilter
     assert 'mehrfachFeld("alle Status",' in view
     assert 'mehrfachFeld("alle Kategorien",' in view

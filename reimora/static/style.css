@@ -213,7 +213,7 @@ html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .theme
 .item .b button { margin-top:2px; }
 .title-group { min-width:0; }
 .page-date { margin:7px 0 0; color:var(--mut); font-size:13px; }
-.title-action { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 18px; background:var(--dark); color:var(--sidebar-text); border-radius:10px; font-size:15px; font-weight:700; line-height:1; white-space:nowrap; }
+.title-action { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 18px; min-width:230px; background:var(--dark); color:var(--sidebar-text); border-radius:10px; font-size:15px; font-weight:700; line-height:1; white-space:nowrap; }
 .title-action svg { width:18px; height:18px; }
 .open-numbers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--card); border:1px solid var(--line); border-radius:18px; overflow:hidden; margin:0 0 20px; }
 .number-cell { min-width:0; padding:18px 20px; border-right:1px solid var(--line); }

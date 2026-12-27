@@ -130,7 +130,7 @@ async function datenWege(box, neu) {
     h("div", { class: "s" }, `${w.einheiten} Einheit${w.einheiten === 1 ? "" : "en"}${w.offene_monate ? ` · ${zaehlText(w.offene_monate, "Monat", "Monate")} zu bestätigen` : ""}`),
     h("div", { class: "b" }, w.offene_monate ? h("span", { class: "tag gelb" }, "Zu bestätigen") : ""));   // 0.13.1 (Q-5/L-01): Monatsvorgang = „Zu bestätigen“
   box.replaceChildren(neuPanel("wege", "WEG erfassen", form, { neu, leer: !wege.length }),
-    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.iban, w.kontoinhaber, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge."));
+    filterListe(wege, zeile, (w) => [w.bezeichnung, w.anschrift, w.iban, w.kontoinhaber, w.notiz].filter(Boolean).join(" "), "Keine WEG-Einträge.", undefined, "Suche"));
 }
 
 async function viewWeg(id) {

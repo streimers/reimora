@@ -69,7 +69,7 @@ async function datenMietverhaeltnisse(box, neu) {
     h("div", { class: "b" }, h("span", { class: "tag" + (aktiv(m) ? " blau" : "") }, aktiv(m) ? "aktiv" : m.beginn > heute ? "künftig" : "beendet")));
   box.replaceChildren(msg,
     neuPanel("mietverhaeltnisse", "Neues Mietverhältnis", objekte.length && kontakte.length ? mvForm(kontakte, objekte, msg) : h("p", { class: "muted" }, "Zuerst ein Objekt und mindestens einen Kontakt (Rolle Mieter) anlegen."), { neu, leer: !mvs.length }),
-    filterListe(mvs, zeile, (m) => [m.mieter, ...m.mieter_namen, m.objekt, ...m.personen.map((p) => p.name), m.beginn, m.ende, m.notiz].filter(Boolean).join(" "), "Keine Mietverhältnisse."));
+    filterListe(mvs, zeile, (m) => [m.mieter, ...m.mieter_namen, m.objekt, ...m.personen.map((p) => p.name), m.beginn, m.ende, m.notiz].filter(Boolean).join(" "), "Keine Mietverhältnisse.", undefined, "Suche"));
 }
 
 // ---------------------------------------------------------------- Objekte
@@ -100,7 +100,7 @@ async function datenObjekte(box, neu) {
   const zeile = (o) => h("a", { class: "item mit-av", href: "#/objekt/" + o.id }, avatar(o.bezeichnung), h("div", { class: "t" }, o.bezeichnung),
     h("div", { class: "s" }, [o.einheit, o.adresse, o.stellplatz && "Stellplatz " + o.stellplatz, o.keller && "Keller " + o.keller].filter(Boolean).join(" · ")), h("div", { class: "b" }, h("span", { class: "tag" }, o.typ)));
   box.replaceChildren(neuPanel("objekte", "Neues Objekt", form, { neu, leer: !objekte.length }),
-    filterListe(objekte, zeile, (o) => [o.bezeichnung, o.einheit, o.adresse, o.stellplatz, o.keller, o.notiz, o.typ].filter(Boolean).join(" "), "Keine Objekte."));
+    filterListe(objekte, zeile, (o) => [o.bezeichnung, o.einheit, o.adresse, o.stellplatz, o.keller, o.notiz, o.typ].filter(Boolean).join(" "), "Keine Objekte.", undefined, "Suche"));
 }
 
 async function viewObjekt(id) {
@@ -186,13 +186,13 @@ async function datenKontakte(box, nurHandwerker, neu) {
     h("div", { class: "s" }, [h("span", { class: "tag" }, k.rolle), [k.email, k.telefon].filter(Boolean).join(" · ")]), h("div", { class: "b" }, ""));
   // Kontakte: zusätzlich Rollenfilter
   let liste;
-  if (nurHandwerker) liste = filterListe(daten, zeile, (k) => [k.name, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Handwerker.");
+  if (nurHandwerker) liste = filterListe(daten, zeile, (k) => [k.name, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Handwerker.", undefined, "Suche");
   else {
     // Mehrfachfilter Rolle (U-22/A8): Häkchen-Liste, ODER innerhalb der Auswahl
     const rolleSet = new Set();
     const platz = h("div");
     const baue = () => platz.replaceChildren(filterListe(rolleSet.size ? daten.filter((k) => rolleSet.has(k.rolle)) : daten, zeile,
-      (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Kontakte."));
+      (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Kontakte.", undefined, "Suche"));
     liste = h("div", {}, h("div", { class: "row" }, mehrfachFeld("alle Rollen", rollenTexte().map((r) => [r, r]), rolleSet, baue)), platz);
     baue();
   }

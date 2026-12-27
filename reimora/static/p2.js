@@ -135,7 +135,7 @@ async function viewTickets() {
     const zaehler = h("span", {}, zaehlText(liste.length, "Eintrag", "Einträge"));
     const listeBox = h("div", { class: "liste" });
     const zeige = (l) => { const f = l.filter(istGefiltert);
-      listeBox.replaceChildren(f.length ? f.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine Tickets.")); zaehler.textContent = zaehlText(f.length, "Eintrag", "Einträge"); };
+      listeBox.replaceChildren(f.length ? f.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine.")); zaehler.textContent = zaehlText(f.length, "Eintrag", "Einträge"); };
     zeige(liste);
     // Live-Suche: 300 ms nach dem letzten Tastendruck; nur die jüngste Antwort zählt (0.13.0: kein Suchknopf mehr)
     let nr = 0, timer = null;
@@ -144,7 +144,7 @@ async function viewTickets() {
       if (!listeBox.isConnected) return;
       suchtext = qf.value.trim(); const mein = ++nr;
       history.replaceState(null, "", "#/tickets" + (params().size ? "?" + params() : ""));
-      listeBox.setAttribute("aria-busy", "true"); zaehler.textContent = "Suche läuft …";
+      listeBox.setAttribute("aria-busy", "true");
       try { const l = await api(listeUrl(suchtext)); if (mein === nr) zeige(l); }
       catch (e) { if (mein === nr && e.message !== "Anmeldung erforderlich") { listeBox.replaceChildren(h("div", { class: "err" }, e.message)); zaehler.textContent = "Fehler"; } }
       finally { if (mein === nr) listeBox.removeAttribute("aria-busy"); }
@@ -166,10 +166,8 @@ async function viewTickets() {
         mehrfachFeld("alle Tags", o.tags.map((t) => [t.tag, `#${t.tag} (${t.anzahl})`]), tagSet, () => go()),
         einfachFeld("alle Kontakte", [["mit", "mit Kontakt"], ["ohne", "ohne Kontakt"]], kontakt, (v) => go({ kontakt: v }))),
       h("section", { class: "ticket-section" },
-        h("div", { class: "listHead" }, h("h2", {}, "Suche")),
-        h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); suche(); } }, qf)),
-      h("section", { class: "ticket-section" },
-        h("div", { class: "listHead" }, h("h2", {}, "Alle Tickets"), zaehler),
+        h("div", { class: "listHead" }, h("h2", {}, "Suche"), zaehler),
+        h("form", { class: "row ticket-search", onsubmit: (e) => { e.preventDefault(); suche(); } }, qf),
         listeBox));
     if (neu) panel?.querySelector("input,select,textarea")?.focus();
   });

@@ -541,13 +541,13 @@ async function viewAuswertungen() {
 // ---------------------------------------------------------------- Buchungen
 // Filterfeld + Liste: wer suchen will, tippt; wer nur blättern will, scrollt (Listen statt nur Suche)
 // 0.13.1 (L-03/L-04): Zähler rechts in der listHead (Singular/Plural), optional mit eigenem Titel
-function filterListe(daten, zeile, suchtext, leer, vorbelegt, titel = null) {
+function filterListe(daten, zeile, suchtext, leer = null, vorbelegt, titel = null) {
   const q = h("input", { type: "search", class: "breit", placeholder: "Filtern …", autocomplete: "off", value: vorbelegt || "" });
   const liste = h("div", { class: "liste" }), zaehler = h("span", { class: "muted" });
   const zeige = () => {
     const t = q.value.trim().toLowerCase();
     const r = daten.filter((d) => !t || suchtext(d).toLowerCase().includes(t));
-    liste.replaceChildren(...(r.length ? r.map(zeile) : [h("p", { class: "muted pad" }, leer)]));
+    liste.replaceChildren(...(r.length ? r.map(zeile) : [h("p", { class: "muted pad" }, leer || "Keine.")]));
     zaehler.textContent = t ? `${r.length} von ${zaehlText(daten.length, "Eintrag", "Einträge")}` : zaehlText(daten.length, "Eintrag", "Einträge");
   };
   q.addEventListener("input", zeige); zeige();
