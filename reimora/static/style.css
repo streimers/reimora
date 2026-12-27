@@ -94,7 +94,7 @@ dl.kv dd { margin:0; overflow-wrap:anywhere; }
 .login-brand .login-mark { width:48px; height:52px; flex:0 0 48px; }
 .login-brand>span { display:flex; flex-direction:column; gap:5px; }
 .login-brand strong { color:var(--logo-light); font-size:25px; line-height:1; letter-spacing:-.04em; }
-.login-brand small { color:var(--sidebar-muted); font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+.login-brand small { color:var(--sidebar-muted); font-size:12px; font-weight:600; letter-spacing:0; white-space:nowrap; }   /* 0.14.12: Submarke in Kleinbuchstaben, Punkte in Logo-Gold */
 .login input,.login button { width:100%; margin-top:10px; }
 .kontaktbox { background:var(--card); border:2px solid var(--accent); border-radius:14px; padding:12px 14px; font-size:18px; font-weight:600; margin:8px 0; }
 .kontaktbox.leer { border-color:var(--line); color:var(--mut); font-weight:400; border-style:dashed; }
@@ -148,7 +148,7 @@ input.breit,textarea { width:100%; }
 .logoMark { width:44px; height:48px; flex:0 0 44px; }
 .brand { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .brand>span { color:var(--logo-light); font-size:24px; line-height:1; font-weight:800; letter-spacing:-.04em; }
-.brand small,.obj { color:var(--sidebar-muted); font-size:12px; letter-spacing:.08em; text-transform:uppercase; font-weight:600; }
+.brand small,.obj { color:var(--sidebar-muted); font-size:12px; letter-spacing:0; font-weight:600; white-space:nowrap; }   /* 0.14.12: Submarke in Kleinbuchstaben, Punkte in Logo-Gold */
 .obj { display:block; margin-top:2px; white-space:nowrap; }
 .nav { padding:18px 14px 10px; flex:1; }
 .nav a,.sideFoot>a { display:flex; align-items:center; gap:14px; min-height:48px; padding:0 14px; border-radius:10px; font-size:15px; font-weight:600; color:var(--sidebar-muted); position:relative; margin-bottom:2px; text-decoration:none; }
@@ -443,7 +443,7 @@ html[data-theme="light"] .tIcon-sonne { display: none; }  /* hell → Mond (Ziel
 .mKopf-brand .logoMark { width: 28px; height: 30px; flex: 0 0 28px; }
 .mKopf-brand > span { display: flex; flex-direction: column; gap: 2px; }
 .mKopf-brand b { font-size: 18px; line-height: 1; letter-spacing: -.03em; }
-.mKopf-brand small { color: var(--sidebar-muted); font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.mKopf-brand small { color: var(--sidebar-muted); font-size: 10px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }   /* 0.14.12: Submarke 10 px (Goldpunkt sichtbar), Kleinbuchstaben */
 .aktionen { margin-left: auto; display: flex; gap: 8px; align-items: center; }           /* L-10: zerstörende Aktionen oben rechts */
 details.historie { margin: 20px 0 10px; }                                                 /* L-09: „Historie“ klappbar, h2-Optik */
 details.historie > summary { padding: 0; font-weight: 700; font-size: 22px; line-height: 1.2; color: var(--ink); }

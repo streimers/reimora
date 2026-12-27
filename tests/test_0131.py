@@ -303,8 +303,8 @@ def test_frontend_q5_statusbegriffe_in_soll_ist():
 def test_frontend_theme_und_marke():
     app, css = lies("app.js"), lies("style.css")
     # L-18/L-19: Gold-Punkt + feste Submarke an allen drei Marken
-    assert app.count('h("span", { class: "punkt" }, ".")') == 3
-    assert '"Meine Immobilien"' in app
+    assert app.count('h("span", { class: "punkt" }, ".")') == 4   # 0.14.12: +1 im Submarken-Helfer
+    assert '"Meine Immobilien"' not in app and 'SUBMARKE = ["einfach", "vermieten"]' in app
     # L-20: Ziel-Theme-Icons
     assert "tIcon-sonne" in app and "tIcon-mond" in app
     assert 'html[data-theme="dark"] .tIcon-mond { display: none; }' in css

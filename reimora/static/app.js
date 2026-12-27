@@ -134,7 +134,7 @@ function showLogin() {
     try { await api("/login", { json: { passwort: pw.value } }); location.hash = "#/dashboard"; start(); }
     catch (err) { meldung(out, err.message); }
   }  }, h("h1", { class: "login-brand" }, logoMark("login-mark"), h("span", {},
-    h("strong", {}, "Reimora", h("span", { class: "punkt" }, ".")), h("small", {}, "Meine Immobilien"))),   // 0.13.1 (L-18/L-19)
+    h("strong", {}, "Reimora", h("span", { class: "punkt" }, ".")), submarke())),   // 0.13.1 (L-18/L-19); 0.14.12: Submarke „einfach. vermieten."
     pw, h("button", { type: "submit" }, "Anmelden"), out);
   document.body.classList.remove("menu-offen", "hat-unter", "dialog-open");
   $app.replaceChildren(form);
@@ -180,13 +180,18 @@ function logoMark(cls = "logoMark") {
     h("path", { d: "M 141.75,167 L 255.75,92 L 369.75,168 C 415.75,199 415.75,263 369.75,294 L 255.75,370 L 207.75,338 L 207.75,278 L 255.75,310 L 331.75,259 C 353.75,244 353.75,218 331.75,203 L 255.75,152 L 141.75,227 Z", fill: "var(--accent)" }),
     h("polygon", { points: "267.75,378 312.75,348 404.25,409 404.25,424 336.75,424", fill: "var(--logo-light)" }));
 }
+// 0.14.12 (Sören 27.12.2026): Submarke „einfach. vermieten." — Kleinbuchstaben, beide Punkte in Logo-Gold.
+const SUBMARKE = ["einfach", "vermieten"];
+function submarke(tag = "small", attrs = {}) {
+  return h(tag, attrs, SUBMARKE.flatMap((wort, i) => [i ? " " : null, wort, h("span", { class: "punkt" }, ".")]));
+}
 const BEREICHE = [["dashboard", "Dashboard", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertungen", "auswertungen"], ["daten", "Daten", "daten"]];
 const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["handwerker", "Handwerker", "tool"], ["wege", "WEG", "card"]];
 const ADMIN_SEITEN = [["betrieb", "Betrieb", "admin"], ["einstellungen", "Einstellungen", "key"]];   // W0: #/admin = Betrieb
 const NUTZER = "Sören Reimers";
 const NAV_DATEN_KEY = "reimora-nav-daten";
 const NAV_ADMIN_KEY = "reimora-nav-admin";
-let objektLabelPromise = null;      // 0.13.1 (L-19): Submarke ist fest „Meine Immobilien“ — dynamisches Label entfällt;
+let objektLabelPromise = null;      // 0.13.1 (L-19): Submarke ist fest (seit 0.14.12 „einfach. vermieten.") — dynamisches Label entfällt;
                                      // die Variable bleibt, p4/p5 setzen sie nach Objekt-/MV-Änderungen zurück (unkritisch).
 function aktualisiereThemeKnopf() {
   const dunkel = document.documentElement.dataset.theme === "dark";
@@ -213,8 +218,8 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, 
     class: aktuell(id) ? "active" : "",
     "aria-current": (aktuell(id) && !datenSeite) ? "page" : null,
   }, icon(ico), h("span", {}, name));
-  // 0.13.1 (L-19): feste Submarke „Meine Immobilien“ (Desktop, Login und mobil) statt dynamischem Objektnamen
-  const objekt = h("div", { class: "obj" }, "Meine Immobilien");
+  // 0.13.1 (L-19): feste Submarke (Desktop, Login und mobil) statt dynamischem Objektnamen; 0.14.12: „einfach. vermieten."
+  const objekt = submarke("div", { class: "obj" });
   // 0.13.1 (L-20): Label-Icon zeigt das Ziel-Thema — Sonne im dunklen, Mond im hellen Theme
   const themeDesktop = h("button", { class: "themeSwitch", type: "button", "data-theme-toggle": "", "aria-pressed": "false", onclick: themeWechseln },
     h("span", {}, h("i", { class: "tIcon tIcon-sonne" }, icon("sun")), h("i", { class: "tIcon tIcon-mond" }, icon("moon")), "Darstellung"),
@@ -264,10 +269,10 @@ function rahmen(bereich, inhalt, titel, datenSeite, aktion = null, meta = null, 
       adminSub,
       h("div", { class: "user" }, h("span", { class: "avatar" }, initiale(NUTZER)), h("span", {}, h("b", {}, NUTZER), h("small", {}, "Vermieter")))));
   // W9: mobil Lupe (Suche) und Zahnrad (Admin) in den Kopf, gleicher Stil wie der Theme-Knopf
-  // 0.13.1 (L-17/L-18/L-19): Logo ist auch mobil ein Link auf die Startseite, Punkt in Logo-Gold, Submarke „Meine Immobilien“
+  // 0.13.1 (L-17/L-18/L-19): Logo ist auch mobil ein Link auf die Startseite, Punkt in Logo-Gold, Submarke „einfach. vermieten." (0.14.12)
   const mobileHead = h("header", { class: "mHead" },
     h("a", { class: "mKopf-brand", href: "#/dashboard", "aria-label": "Reimora Startseite" }, logoMark(),
-      h("span", {}, h("b", {}, "Reimora", h("span", { class: "punkt" }, ".")), h("small", {}, "Meine Immobilien"))),
+      h("span", {}, h("b", {}, "Reimora", h("span", { class: "punkt" }, ".")), submarke())),
     h("a", { class: "mKopf mKopf-suche", href: "#/suche", "aria-label": "Suche" }, icon("suche")),
     h("a", { class: "mKopf", href: "#/admin", "aria-label": "Einstellungen" }, icon("admin")),
     h("button", { class: "mobileTheme", type: "button", "data-theme-toggle": "", "aria-pressed": "false", onclick: themeWechseln }, icon("sun"), icon("moon")));

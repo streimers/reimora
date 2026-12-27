@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.12 — Submarke „einfach. vermieten."
+
+- **Submarke neu (A-212):** „Meine Immobilien" ist überall „einfach. vermieten." —
+  Login-Kopf, Desktop-Sidebar (`.obj`) und mobiler Kopf. Beide Punkte stehen in
+  Logo-Gold (`span.punkt`), die Submarke bleibt kleingeschrieben (kein
+  `text-transform:uppercase`, keine Sperrung), mobil 10 px statt 9 px.
+- Text kommt aus einer Stelle: Helfer `submarke()` + `SUBMARKE = ["einfach", "vermieten"]`
+  in `app.js` (statt dreier Literale).
+- Tests: `test_01412.py` neu, `test_0131.py` (Punkt-Zähler 3 → 4, Submarken-Assert),
+  Versions-/Cache-Asserts, Version 0.14.12, SW-Cache v47.
+
 ## 0.14.11 — Bezahldatum in der Buchungsliste vorn, Euro-Beträge bündig
 
 - **Bezahldatum mobil sichtbar (A-211 a):** die Kleinzeile der Buchungsliste beginnt mit dem
