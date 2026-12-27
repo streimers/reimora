@@ -369,7 +369,7 @@ body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: 
   .booking-row .ic svg { width:20px; height:20px; }
   .booking-copy>strong { font-size:12px; }
   /* 0.14.11 (A-211 a): Kleinzeile bricht mobil um statt Ellipse — Datum und Empfänger beide lesbar */
-  .booking-copy>small { font-size:12px; white-space:normal; line-height:1.35; text-overflow:clip; }
+  .booking-copy>small { font-size:12px; white-space:normal; overflow-wrap:anywhere; line-height:1.35; text-overflow:clip; }
   .booking-copy .tag { padding:3px 7px; font-size:12px; }
   .booking-amount strong { font-size:12px; }
   .booking-amount small { font-size:12px; }

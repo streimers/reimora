@@ -44,7 +44,7 @@ def test_kleinzeile_bricht_mobil_um():
     # Desktop bleibt einzeilig mit Ellipse
     assert ".booking-copy>small { max-width:100%; overflow:hidden; color:var(--mut); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }" in css
     # Mobil: Umbruch, keine Ellipse (Sören 27.12.2026: Datum und Empfänger beide vollständig)
-    regel = ".booking-copy>small { font-size:12px; white-space:normal; line-height:1.35; text-overflow:clip; }"
+    regel = ".booking-copy>small { font-size:12px; white-space:normal; overflow-wrap:anywhere; line-height:1.35; text-overflow:clip; }"
     assert regel in css
     block = mobiler_block(css, css.index(regel))
     assert regel in block
