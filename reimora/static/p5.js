@@ -73,14 +73,11 @@ function ereignisZeile(e, neuladen, msg, ctx) {
   return el;
 }
 
-function chronikListe(ereignisse, tickets, neuladen, msg, ctx) {
-  const eintraege = [...ereignisse.map((e) => ({ datum: e.datum, rang: 1, id: e.id, e })), ...tickets.map((t) => ({ datum: t.datum, rang: 0, id: t.id, t }))]
-    .sort((a, b) => b.datum.localeCompare(a.datum) || b.rang - a.rang || b.id - a.id);
-  if (!eintraege.length) return h("p", { class: "muted" }, "Noch keine Einträge.");
-  return h("div", { class: "liste" }, eintraege.map((x) => x.e ? ereignisZeile(x.e, neuladen, msg, ctx)
-    : h("a", { class: "item", href: "#/ticket/" + x.t.id },
-      h("div", { class: "t" }, [h("span", { class: "tag gelb" }, "Ticket"), h("span", { class: "muted" }, x.t.nummer + " "), x.t.titel]),
-      h("div", { class: "s" }, [fmtD(x.t.datum), " · ", h("span", { class: "tag" }, x.t.status), x.t.frist ? ` Frist ${fmtD(x.t.frist)}` : null]))));
+// 1.0.0 (WP3): Chronik zeigt nur Ereignisse — Tickets stehen in ihrem eigenen Bereich (ticketBereich)
+function chronikListe(ereignisse, neuladen, msg, ctx) {
+  const eintraege = [...ereignisse].sort((a, b) => b.datum.localeCompare(a.datum) || b.id - a.id);
+  if (!eintraege.length) return leerText();
+  return h("div", { class: "liste" }, eintraege.map((e) => ereignisZeile(e, neuladen, msg, ctx)));
 }
 
 // Formular zum Anlegen (e = null) oder Ändern. ctx: { mv } (Mietverhältnis-Detail) oder { objekt_id }.
@@ -162,12 +159,20 @@ function ereignisFormular(ctx, e, fertig) {
   return form;
 }
 
-function chronikBlock(ereignisse, tickets, ctx, neuladen, neuesTicketLink) {
+function chronikBlock(ereignisse, ctx, neuladen) {
   const msg = h("div");
   return h("div", {}, h("h2", {}, "Chronik"),
-    h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Ereignis erfassen")), ereignisFormular(ctx, null, neuladen)), msg,
-    chronikListe(ereignisse, tickets, neuladen, msg, ctx),
-    h("p", {}, h("a", { href: neuesTicketLink, class: "text-action" }, "Ticket erfassen")));
+    bearbeitenKlapp("Ereignis erfassen", ereignisFormular(ctx, null, neuladen)), msg,
+    chronikListe(ereignisse, neuladen, msg, ctx));
+}
+
+// 1.0.0 (WP3): Tickets sind überall ein eigener h2-Bereich — Klappzeile „Ticket erfassen“ (gleicher
+// Look wie „Ereignis erfassen“, kein Textlink), darunter die Tickets als Links (ohne ändern/löschen)
+function ticketBereich(tickets, form) {
+  return h("div", {}, h("h2", {}, "Tickets"), bearbeitenKlapp("Ticket erfassen", form),
+    tickets.length ? h("div", { class: "liste" }, tickets.map((t) => h("a", { class: "item", href: "#/ticket/" + t.id },
+      h("div", { class: "t" }, [h("span", { class: "muted" }, t.nummer + " "), t.titel]),
+      h("div", { class: "s" }, [h("span", { class: "tag" }, t.status), t.frist ? `Frist ${fmtD(t.frist)}` : null])))) : leerText());
 }
 
 // ---------------------------------------------------------------- Zählerstände (am Mietverhältnis)
