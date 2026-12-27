@@ -398,7 +398,11 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     // 0.15.0 (A-215): Steueranteil je Buchung — nur sichtbar bei Sofort/Finanzierung (AfA bleibt fest 100 %)
     const anteil = h("input", { type: "number", min: "1", max: "100", step: "1", inputmode: "numeric", value: "100" });
     const anteilFeld = fld("Steueranteil %", anteil, "steueranteil");
-    const anteilZeigen = () => { anteilFeld.hidden = !(st.value === "Sofort" || st.value === "Finanzierung"); };
+    const anteilZeigen = () => {
+      const afa = st.value === "AfA Wohnung" || st.value === "AfA Küche";
+      if (afa) anteil.value = "100";
+      anteilFeld.hidden = !(st.value === "Sofort" || st.value === "Finanzierung");
+    };
     // WEG-Topf: Sören markiert selbst (kein Automatismus); Vorschuss WEG ist Zufluss und braucht keine Markierung
     const wegTopf = h("input", { type: "checkbox" });
     const wegZeile = h("label", { class: "voll check" }, wegTopf, " mindert WEG-Topf (Betrag = Ihr Anteil, den die WEG mitteilt)");

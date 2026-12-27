@@ -7,6 +7,7 @@ zählt nicht. Steuerrelevanz von Einnahmen hängt am Flag `steuerrelevant` der B
 (wirkt nur auf Einnahmen): `einnahmen_cent` zählt nur steuerrelevante Einnahmen, `einnahmen_alle_cent`
 alle. Anzeige-Auswahl steht weiter in der Einstellung `auswertung_anzeige` (JSON-Array)."""
 import json
+import sqlite3
 
 from . import config
 from .core import Fehler
@@ -130,10 +131,20 @@ def jahreswerte(conn, jahr: int) -> dict:
     # einnahmen_je_kategorie genauso; einnahmen_alle_je_kategorie zählt alle Einnahmen (Kachel-Aufschlüsselung).
     # 0.15.0 (A-215): auf Python umgestellt — SQL SUM(-betrag_cent) kann nicht je Zeile kaufmännisch runden;
     # der Anteil (steueranteil_prozent) fließt je Buchung über steuer_cent ein.
-    ein_steuer = [r for r in alle
-                  if r["richtung"] == "Einnahme" and r["kategorie_steuerrelevant"]
-                  and (r["steuerjahr"] if r["steuerjahr"] is not None
-                       else (int(r["datum_zahlung"][:4]) if r["datum_zahlung"] else None)) == jahr]
+    try:
+        ein_steuer = conn.execute(
+            "SELECT z.betrag_cent, z.steueranteil_prozent, wk.text AS kategorie "
+            "FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id "
+            "WHERE z.status='aktiv' AND z.richtung='Einnahme' AND wk.steuerrelevant=1 "
+            "AND COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER))=?",
+            (jahr,)).fetchall()
+    except sqlite3.OperationalError:
+        # Schema < 19 (Migrationstest ruft jahreswerte vor der Migration auf): Spalte fehlt,
+        # alter Python-Filter über alle (z.jahr<=jahr) — Anteil greift erst mit Schema 19.
+        ein_steuer = [r for r in alle
+                      if r["richtung"] == "Einnahme" and r["kategorie_steuerrelevant"]
+                      and (r["steuerjahr"] if r["steuerjahr"] is not None
+                           else (int(r["datum_zahlung"][:4]) if r["datum_zahlung"] else None)) == jahr]
     w["einnahmen_cent"] = -sum(steuer_cent(r["betrag_cent"], r["steueranteil_prozent"]) for r in ein_steuer)
     gruppen = {}
     for r in ein_steuer:

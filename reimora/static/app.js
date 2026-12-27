@@ -798,11 +798,15 @@ async function viewBuchung(id) {
     const eAnteil = h("input", { type: "number", min: "1", max: "100", step: "1", inputmode: "numeric", value: String(z.steueranteil_prozent ?? 100) });
     const eAnteilFeld = fld("Steueranteil %", eAnteil, "steueranteil");
     const eAnteilZeigen = () => {
+      const afa = z.richtung === "Ausgabe" && (eSt.value === "AfA Wohnung" || eSt.value === "AfA Küche");
+      if (afa) eAnteil.value = "100";
+      const eintrag = (state.wertelisten?.zahlung_kategorie || []).find((x) => x.text === eKat.value);
       const relevant = (z.richtung === "Ausgabe" && (eSt.value === "Sofort" || eSt.value === "Finanzierung"))
-        || (z.richtung === "Einnahme" && !!z.kategorie_steuerrelevant);
+        || (z.richtung === "Einnahme" && !!eintrag && eintrag.steuerrelevant !== 0);
       eAnteilFeld.hidden = !relevant;
     };
     eSt.addEventListener("change", eAnteilZeigen);
+    eKat.addEventListener("change", eAnteilZeigen);
     eAnteilZeigen();
     if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }
     const eBetrag = (z.vorgangsbuchung || z.storno_von_id || z.storniert_durch_id)

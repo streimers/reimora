@@ -113,6 +113,29 @@ def test_jahreswerte_anteilig(conn):
     assert auswertung.jahreswerte(conn, 2027)["einnahmen_cent"] == 10000     # nur 2027, anteilig
 
 
+# ---------------------------------------------------------------- 5b. Rundung je Buchung + Zuflussjahr statt Buchungsjahr (Fix Luna-Review)
+def test_rundung_je_buchung_und_zuflussjahr(conn):
+    # Zwei Einnahmen zu je 1 Cent, 50 %: je Buchung kaufmännisch auf 1 Cent → Summe 2
+    for i in (1, 2):
+        core.zahlung_anlegen(conn, {"verwendung": f"Mini {i}", "betrag_cent": -1, "richtung": "Einnahme",
+                                    "kategorie": "Miete", "steueranteil_prozent": 50,
+                                    "datum_zahlung": "2026-01-0" + str(i)})
+    assert auswertung.jahreswerte(conn, 2026)["einnahmen_cent"] == 2
+    # Einzelne Ausgabe 2 Cent, Sofort, 50 %: 0,5 kaufmännisch auf → 1 Cent
+    core.zahlung_anlegen(conn, {"verwendung": "Mini Sofort", "betrag_cent": 2, "kategorie": "Sonstiges",
+                                "steuerart": "Sofort", "steueranteil_prozent": 50,
+                                "datum_zahlung": "2026-02-01"})
+    assert auswertung.jahreswerte(conn, 2026)["sofort_cent"] == 1
+    # Einnahme mit Zufluss 2026, aber manuellem Buchungsjahr 2027: zählt anteilig in 2026
+    core.zahlung_anlegen(conn, {"verwendung": "Miete folgt Steuerjahr", "betrag_cent": -10000,
+                                "richtung": "Einnahme", "kategorie": "Miete",
+                                "steueranteil_prozent": 50, "jahr": 2027,
+                                "datum_zahlung": "2026-12-28"})
+    w = auswertung.jahreswerte(conn, 2026)
+    assert w["einnahmen_cent"] == 5002                    # 2 Cent-Rundung + 100 € zu 50 %
+
+
+
 # ---------------------------------------------------------------- 6. Golden: test_import_golden.py unverändert (Suite)
 
 
