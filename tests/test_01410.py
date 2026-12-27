@@ -48,9 +48,9 @@ def test_link_pfeil_in_der_auswertung():
     # Icon und Markup
     assert 'pfeil: [["path", { d: "m9 6 6 6-6 6" }]]' in app
     assert 'h("a", { href: link, class: "zahl-link" }, betrag + " €", icon("pfeil"))' in app
-    # Link-Zahl in Textfarbe, Pfeil gold, kein Unterstrich
-    assert ".year-values dd a.zahl-link { color: inherit; display: inline-flex; align-items: center; gap: 4px; }" in css
-    assert ".zahl-link svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--accent); }" in css
+    # Link-Zahl in Textfarbe, Pfeil gold, kein Unterstrich (0.14.11: Pfeil im festen Gutter, s. test_01411)
+    assert ".year-values dd a.zahl-link { color: inherit; }" in css
+    assert ".zahl-link svg { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--accent); }" in css
     # nur die Auswertungstabelle (viewAuswertungen), nicht die Dashboard-Kacheln
     ausw = app.split("async function viewAuswertungen()")[1].split("async function ")[0]
     assert ausw.count('class: "zahl-link"') == 1

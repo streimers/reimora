@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.11 — Bezahldatum in der Buchungsliste vorn, Euro-Beträge bündig
+
+- **Bezahldatum mobil sichtbar (A-211 a):** die Kleinzeile der Buchungsliste beginnt mit dem
+  Datum (`30.11.2026 · Kategorie · Empfänger`) — Bezahldatum (`datum_zahlung`, ersatzweise
+  Rechnungsdatum), bisher stand es hinten und wurde mobil abgeschnitten. Mobil bricht die
+  Kleinzeile jetzt um (zwei Zeilen, keine Ellipse) statt weitere Angaben abzuschneiden.
+- **Euro-Beträge bündig (A-211 b):** in allen `.year-values`-Tabellen enden alle Beträge an
+  derselben Kante; der Pfeil der Link-Zahlen steht in einem festen Gutter (`.year-values dd`
+  `padding-right:36px`, `position:relative`; `.zahl-link svg` absolut, `right:16px`, 14 px).
+- Tests: `test_01411.py` neu, `test_01410.py`-CSS-Asserts angepasst, Versions-/Cache-Asserts,
+  Version 0.14.11, SW-Cache v46.
+
 ## 0.14.10 — Kachel-Optik mobil, Fälligkeitstag zieht nach, WEG in einer Transaktion
 
 - **Kachelzahlen mobil (A-208 b):** 15 px, `white-space:nowrap` — die Zahl bricht nie um. Nach

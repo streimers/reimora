@@ -344,7 +344,7 @@ button.again { background:transparent; color:var(--accent-ink); border:0; border
 .year-values dt,.year-values dd { margin:0; padding:11px 16px; border-top:1px solid var(--line-2); }
 .year-values dt:nth-of-type(1),.year-values dd:nth-of-type(1) { border-top:0; }
 .year-values dt { color:var(--mut); overflow-wrap:anywhere; }
-.year-values dd { text-align:right; font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
+.year-values dd { position:relative; text-align:right; font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; padding-right:36px; }   /* 0.14.11 (A-211 b): fester Gutter für den Pfeil, alle € enden an derselben Kante */
 .admin-section { margin:16px 0 20px; padding:0 18px 18px; border:1px solid var(--line); border-radius:16px; background:var(--card); box-shadow:0 8px 24px var(--shadow-soft); }
 .admin-section h2 { margin:16px 0 12px; }
 .admin-section>.grid { margin:10px 0; }
@@ -368,7 +368,8 @@ body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: 
   .booking-row .ic { width:36px; height:36px; border-radius:11px; }
   .booking-row .ic svg { width:20px; height:20px; }
   .booking-copy>strong { font-size:12px; }
-  .booking-copy>small { font-size:12px; }
+  /* 0.14.11 (A-211 a): Kleinzeile bricht mobil um statt Ellipse — Datum und Empfänger beide lesbar */
+  .booking-copy>small { font-size:12px; white-space:normal; line-height:1.35; text-overflow:clip; }
   .booking-copy .tag { padding:3px 7px; font-size:12px; }
   .booking-amount strong { font-size:12px; }
   .booking-amount small { font-size:12px; }
@@ -464,8 +465,9 @@ input.frist-feld.frist-gelb { border-color: var(--accent); }
 .filter-zeile > label.filter-von input, .filter-zeile > label.filter-bis input { width: 138px; font-size: 15px; }
 .year-values dd.negativ { color: var(--open); }                                           /* Q-2: negativer Saldo rot */
 /* 0.14.10 (A-208 d): Link-Zahlen in normaler Textfarbe, goldener Rechtspfeil als „antippbar“-Zeichen, kein Unterstrich */
-.year-values dd a.zahl-link { color: inherit; display: inline-flex; align-items: center; gap: 4px; }
-.zahl-link svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--accent); }
+.year-values dd a.zahl-link { color: inherit; }
+/* 0.14.11 (A-211 b): Pfeil aus dem Textfluss, 14 px in 6 px Abstand vom 16-px-Kartenrand */
+.zahl-link svg { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--accent); }
 /* 0.13.1 (L-66/Q-8): AfA-Tabelle bleibt mobil im viewport — breite Tabelle scrollt in sich */
 @media (max-width: 880px) {
   table.afa-tabelle { display: block; overflow-x: auto; }

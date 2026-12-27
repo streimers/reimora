@@ -725,7 +725,7 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
   const statusClass = z.bezahlt === "ja" && !z.storno_von_id && !z.storniert_durch_id ? "paid" : "openT";
   const inaktiv = z.status !== "aktiv" || !!z.storniert_durch_id || !!z.storno_von_id;
   const ico = z.kategorie_schluessel === "reparatur" ? "tool" : z.kategorie_schluessel === "miete" || z.richtung === "Einnahme" ? "card" : "trend";   // A-124: Schlüssel statt Text
-  const metadata = [z.kategorie, z.empfaenger, fmtD(z.datum_zahlung || z.datum_rechnung)].filter(Boolean).join(" · ");
+  const metadata = [fmtD(z.datum_zahlung || z.datum_rechnung), z.kategorie, z.empfaenger].filter(Boolean).join(" · ");   // 0.14.11 (A-211 a): Datum vorn, mobil sonst abgeschnitten
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
