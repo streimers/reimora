@@ -20,7 +20,7 @@ def test_tickets_ein_kopf():
 
 
 def test_filterliste_aufrufe_mit_titel_suche():
-    for name, erwartet in (("p4.js", 4), ("p6.js", 1)):
+    for name, erwartet in (("p4.js", 3), ("p6.js", 1)):   # 1.0.0 (WP6): Handwerker-Liste entfällt
         text = lies(name)
         assert text.count("filterListe(") == erwartet, (name, text.count("filterListe("))
         assert text.count('undefined, "Suche")') == erwartet, name

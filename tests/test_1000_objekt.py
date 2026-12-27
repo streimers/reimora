@@ -93,8 +93,8 @@ def test_ui_titel_untertitel_eckdaten():
     assert 'if (unterEl) unterEl.textContent = o.typ || "";' in o    # Untertitel = Art
     assert '["Bezeichnung", o.bezeichnung]' not in o                 # Titel ist die Bezeichnung
     assert '["Bodenwert", s?.bodenwert_cent != null ? euro(s.bodenwert_cent) : null]' in o
-    assert '["AfA-Beginn", s?.afa_beginn || null]' in o
-    assert '["AfA-Methode", s?.afa_methode === "linear" ? "linear (3 %)"' in o
+    assert '["AfA-Beginn", s?.afa_beginn ? fmtP(s.afa_beginn) : null]' in o   # 1.0.0 (WP6): wie Entwurf „01.2027“
+    assert '["AfA-Methode", s?.afa_methode || null]' in o                     # 1.0.0 (WP6): wie Entwurf „degressiv“
     assert '["Wechseljahr linear", s?.afa_wechsel_jahr ? String(s.afa_wechsel_jahr) : null]' in o
     assert 'bearbeitenKlapp("Bearbeiten", form)' in o
 

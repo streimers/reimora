@@ -293,7 +293,7 @@ def routen_aus_db(db: Path) -> list[tuple[str, str, str | None]]:
         ("daten-mietverhaeltnisse", "#/daten/mietverhaeltnisse", "Mietverhältnisse"),
         ("daten-objekte", "#/daten/objekte", "Objekte"),
         ("daten-kontakte", "#/daten/kontakte", "Kontakte"),
-        ("daten-handwerker", "#/daten/handwerker", "Handwerker"),
+        ("daten-handwerker", "#/daten/handwerker", "Kontakte"),
         ("daten-wege", "#/daten/wege", "WEG"),
         ("mietverhaeltnis-detail", f"#/mietverhaeltnis/{mv_id}", None),
         ("objekt-detail", f"#/objekt/{objekt_id}", None),

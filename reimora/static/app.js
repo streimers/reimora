@@ -186,7 +186,7 @@ function submarke(tag = "small", attrs = {}) {
   return h(tag, attrs, SUBMARKE.flatMap((wort, i) => [i ? " " : null, wort, h("span", { class: "punkt" }, ".")]));
 }
 const BEREICHE = [["dashboard", "Dashboard", "dashboard"], ["tickets", "Tickets", "tickets"], ["buchungen", "Buchungen", "buchungen"], ["auswertungen", "Auswertungen", "auswertungen"], ["daten", "Daten", "daten"]];
-const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["handwerker", "Handwerker", "tool"], ["wege", "WEG", "card"]];
+const DATEN_SEITEN = [["mietverhaeltnisse", "Mietverhältnisse", "key"], ["objekte", "Objekte", "home"], ["kontakte", "Kontakte", "person"], ["wege", "WEG", "card"]];
 const ADMIN_SEITEN = [["betrieb", "Betrieb", "admin"], ["einstellungen", "Einstellungen", "key"]];   // W0: #/admin = Betrieb
 const NUTZER = "Sören Reimers";
 const NAV_DATEN_KEY = "reimora-nav-daten";

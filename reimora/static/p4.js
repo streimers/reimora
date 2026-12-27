@@ -1,9 +1,7 @@
 "use strict";
-// Reimora P4 — Daten: Mietverhältnisse, Objekte, Kontakte, Handwerker (Listen mit Filter, Detailseiten, Anlegen/Pflegen).
-// Handwerker sind Kontakte mit der Rolle „Handwerker“ (gleiche Datensätze, eigene Ansicht).
+// Reimora P4 — Daten: Mietverhältnisse, Objekte, Kontakte (Listen mit Filter, Detailseiten, Anlegen/Pflegen).
 // A-106 (0.11.0): Rollen kommen aus der Werteliste (alphabetisch); verglichen wird der Schlüssel
 const rollenTexte = () => (state.wertelisten?.kontakt_rolle || []).map((x) => x.text);
-const istHandwerker = (k) => k.rolle_schluessel === "handwerker";
 const euro = (cent) => (cent / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + " €";
 const initiale = (s) => {
   const teile = String(s || "").trim().split(/[\s,]+/).filter(Boolean);
@@ -19,12 +17,12 @@ const leer = (s) => { s = (s || "").trim(); return s === "" ? null : s; };
 const leerText = () => h("p", { class: "muted" }, "Keine.");
 const bearbeitenKlapp = (titel, formular) => h("details", { class: "aktion" }, h("summary", {}, titel), formular);
 
-const DATEN_TITEL = { mietverhaeltnisse: "Mietverhältnisse", objekte: "Objekte", kontakte: "Kontakte", handwerker: "Handwerker", wege: "WEG" };
+const DATEN_TITEL = { mietverhaeltnisse: "Mietverhältnisse", objekte: "Objekte", kontakte: "Kontakte", wege: "WEG" };
 // 0.13.1 (L-02): jede Unterseite bekommt ihre eigene kurze Unterzeile statt fünfmal „Stammdaten der Vermietung“
 const DATEN_UNTERZEILE = { mietverhaeltnisse: "Mietverträge, Mieter und Soll-Zeilen", objekte: "Wohnung, Stellplatz, Küche — Stammdaten und AfA",
-  kontakte: "Ansprechpartner und Rollen", handwerker: "Kontakte mit Rolle Handwerker", wege: "WEG-Abrechnungen und Rücklagen" };
+  kontakte: "Ansprechpartner und Rollen", wege: "WEG-Abrechnungen und Rücklagen" };
 
-const NEU_TEXT = { mietverhaeltnisse: "Mietverhältnis erfassen", objekte: "Objekt erfassen", kontakte: "Kontakt erfassen", handwerker: "Handwerker erfassen", wege: "WEG erfassen" };   // 0.13.1 (L-13): einheitlich „… erfassen“
+const NEU_TEXT = { mietverhaeltnisse: "Mietverhältnis erfassen", objekte: "Objekt erfassen", kontakte: "Kontakt erfassen", wege: "WEG erfassen" };   // 0.13.1 (L-13): einheitlich „… erfassen“
 
 // Anlegeformular auf den Daten-Listen: öffnet über die Titel-Aktion (`?neu=1`), „Abbrechen“ setzt den Parameter zurück;
 // ohne Datensätze steht das Formular von selbst da. W3 (A-107): Abbrechen fragt nach, wenn Felder geändert wurden.
@@ -47,14 +45,14 @@ async function datenUebersicht() {
 
 async function viewDaten(seite) {
   if (!seite) return datenUebersicht();               // #/daten ohne Unterseite → Übersicht (U-19/A1)
-  if (!DATEN_TITEL[seite]) { location.replace("#/daten/mietverhaeltnisse"); return; }
+  if (!DATEN_TITEL[seite]) { location.replace("#/daten/kontakte"); return; }   // 1.0.0 (WP6): alte Links #/daten/handwerker landen bei Kontakte
   const box = h("div"); const neu = hashQuery().get("neu") === "1";
   rahmen("daten", box, DATEN_TITEL[seite], seite, h("a", { class: "title-action", href: `#/daten/${seite}?neu=1` }, NEU_TEXT[seite]), DATEN_UNTERZEILE[seite]);   // 0.13.1 (L-02)
   await guard(box, async () => {
     if (seite === "mietverhaeltnisse") await datenMietverhaeltnisse(box, neu);
     else if (seite === "objekte") await datenObjekte(box, neu);
     else if (seite === "wege") await datenWege(box, neu);
-    else await datenKontakte(box, seite === "handwerker", neu);
+    else await datenKontakte(box, neu);
     if (neu) fokusErstesFeld(box.querySelector(".neu-panel"));
   });
 }
@@ -155,8 +153,8 @@ async function viewObjekt(id) {
       kv([["Art", o.typ], ["Einheit", o.einheit], ["Adresse", o.adresse],
         ["Stellplatz", o.stellplatz], ["Keller", o.keller], ["Notiz", o.notiz],
         ["Bodenwert", s?.bodenwert_cent != null ? euro(s.bodenwert_cent) : null],
-        ["AfA-Beginn", s?.afa_beginn || null],
-        ["AfA-Methode", s?.afa_methode === "linear" ? "linear (3 %)" : s?.afa_methode === "degressiv" ? "degressiv (5 % Restwert)" : null],
+        ["AfA-Beginn", s?.afa_beginn ? fmtP(s.afa_beginn) : null],
+        ["AfA-Methode", s?.afa_methode || null],
         ["Wechseljahr linear", s?.afa_wechsel_jahr ? String(s.afa_wechsel_jahr) : null]]),
       bearbeitenKlapp("Bearbeiten", form),
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
@@ -172,7 +170,7 @@ async function viewObjekt(id) {
   });
 }
 
-// ---------------------------------------------------------------- Kontakte / Handwerker
+// ---------------------------------------------------------------- Kontakte
 function kontaktFelder(k, rolleVor) {
   k = k || {};
   const rollen = rollenTexte().length ? rollenTexte() : ["Sonstiges"];
@@ -182,21 +180,20 @@ function kontaktFelder(k, rolleVor) {
   return { werte, felder: [fld("Name", n), fld("Rolle", r), fld("E-Mail", em), fld("Telefon", te), fld("Adresse", ad, "voll"), fld("Notiz", no, "voll")] };
 }
 
-async function datenKontakte(box, nurHandwerker, neu) {
+async function datenKontakte(box, neu) {
   await ladeWertelisten();
   const alle = await api("/kontakte"); const msg = h("div");
-  const daten = nurHandwerker ? alle.filter(istHandwerker) : alle;       // A-106: Schlüssel, nicht der Text
-  const f = kontaktFelder(null, nurHandwerker ? "Handwerker" : null);
+  const daten = alle;
+  const f = kontaktFelder(null);
   const form = h("form", { class: "grid", onsubmit: async (e) => {
     e.preventDefault();
-    try { const k = await api("/kontakte", { json: f.werte() }); location.hash = "#/kontakt/" + k.id + (nurHandwerker ? "?von=handwerker" : ""); } catch (err) { meldung(msg, err.message); }
-  } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, nurHandwerker ? "Handwerker anlegen" : "Kontakt anlegen")), msg);
-  const zeile = (k) => h("a", { class: "item mit-av", href: `#/kontakt/${k.id}${nurHandwerker ? "?von=handwerker" : ""}` }, avatar(k.name), h("div", { class: "t" }, k.name),
+    try { const k = await api("/kontakte", { json: f.werte() }); location.hash = "#/kontakt/" + k.id; } catch (err) { meldung(msg, err.message); }
+  } }, ...f.felder, h("div", { class: "voll" }, h("button", { type: "submit" }, "Kontakt anlegen")), msg);
+  const zeile = (k) => h("a", { class: "item mit-av", href: `#/kontakt/${k.id}` }, avatar(k.name), h("div", { class: "t" }, k.name),
     h("div", { class: "s" }, [h("span", { class: "tag" }, k.rolle), [k.email, k.telefon].filter(Boolean).join(" · ")]), h("div", { class: "b" }, ""));
   // Kontakte: zusätzlich Rollenfilter
   let liste;
-  if (nurHandwerker) liste = filterListe(daten, zeile, (k) => [k.name, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), "Keine Handwerker.", undefined, "Suche");
-  else {
+  {
     // Mehrfachfilter Rolle (U-22/A8): Häkchen-Liste, ODER innerhalb der Auswahl
     const rolleSet = new Set();
     const platz = h("div");
@@ -205,20 +202,19 @@ async function datenKontakte(box, nurHandwerker, neu) {
     liste = h("div", {}, h("div", { class: "row" }, mehrfachFeld("alle Rollen", rollenTexte().map((r) => [r, r]), rolleSet, baue)), platz);
     baue();
   }
-  box.replaceChildren(neuPanel(nurHandwerker ? "handwerker" : "kontakte", nurHandwerker ? "Neuer Handwerker" : "Neuer Kontakt", form, { neu, leer: !daten.length }), liste);
+  box.replaceChildren(neuPanel("kontakte", "Neuer Kontakt", form, { neu, leer: !daten.length }), liste);
 }
 
 async function viewKontakt(id) {
-  const von = hashQuery().get("von") === "handwerker" ? "handwerker" : "kontakte";
   // 0.13.1 (L-10): „Kontakt löschen“ oben rechts in der Titelzeile
   const aktionen = h("div", { class: "row aktionen" });
-  const box = h("div"); rahmen("daten", box, "Kontakt", von, aktionen, "…", "");   // 0.13.0: Titel/Untertitel kommen unten
+  const box = h("div"); rahmen("daten", box, "Kontakt", "kontakte", aktionen, "…", "");   // 0.13.0: Titel/Untertitel kommen unten
   await guard(box, async () => {
     const [k, vopt, kontakte] = await Promise.all([api("/kontakte/" + id), api("/vorgaenge/optionen"), api("/kontakte")]); const msg = h("div");
     const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
     if (titelEl) titelEl.textContent = k.name;
     if (unterEl) unterEl.textContent = k.rolle || "";   // 0.13.0: Titel = Name, Untertitel = Rolle
-    aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("kontakt", id, `Kontakt „${k.name}“`, () => { location.hash = "#/daten/" + von; }, msg) }, "Kontakt löschen"));
+    aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("kontakt", id, `Kontakt „${k.name}“`, () => { location.hash = "#/daten/kontakte"; }, msg) }, "Kontakt löschen"));
     const f = kontaktFelder(k);
     const grund = h("input", { placeholder: "optional: Begründung" });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -226,7 +222,7 @@ async function viewKontakt(id) {
       try { await api("/kontakte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); viewKontakt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Begründung", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
       abbrechenPlatz(() => form, () => form.closest("details")?.removeAttribute("open"))), msg);   // W3 (0.12.0: TDZ-Fix)
-    box.replaceChildren(h("a", { href: "#/daten/" + von }, "← " + DATEN_TITEL[von]),
+    box.replaceChildren(h("a", { href: "#/daten/kontakte" }, "← Kontakte"),
       kv([["Rolle", k.rolle], ["E-Mail", k.email], ["Telefon", k.telefon], ["Adresse", k.adresse], ["Notiz", k.notiz]]),   // 0.13.1 (L-11/L-69): Info-Karte vor dem Bearbeiten
       bearbeitenKlapp("Bearbeiten", form),
       h("h2", {}, "Mietverhältnisse"), k.mietverhaeltnisse.length ? h("div", { class: "liste" }, k.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },

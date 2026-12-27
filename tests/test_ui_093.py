@@ -43,7 +43,7 @@ def test_a2_fab_kontextbezogen():
                     'rahmen("tickets", box, "Ticket", null, aktionen, "…", "")',
                     'rahmen("daten", box, "Mietverhältnis", "mietverhaeltnisse", aktionen, "…", "")',
                     'rahmen("daten", box, "Objekt", "objekte", aktionen, "…", "")',
-                    'rahmen("daten", box, "Kontakt", von, aktionen, "…", "")'):
+                    'rahmen("daten", box, "Kontakt", "kontakte", aktionen, "…", "")'):   # 1.0.0 (WP6): ohne ?von=handwerker
         assert any(snippet in t for t in alles.values()), snippet
     assert 'rahmen("daten", box, "Daten", null, null, "Stammdaten der Vermietung");' in lies("p4.js")  # Übersicht: kein FAB
 
