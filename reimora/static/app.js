@@ -949,5 +949,65 @@ async function start() {
 }
 
 window.addEventListener("hashchange", route);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// 0.14.13 (A-213): Die PWA lädt sich selbst neu, wenn eine neue Fassung da ist.
+// controllerchange feuert auch beim allerersten SW-Install (clients.claim) — dann nicht neu laden.
+if ("serviceWorker" in navigator) {
+  const hatteController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hatteController) location.reload(); });
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // iOS-PWA bleibt beim Zurückkehren im alten DOM: beim Sichtbarwerden nach einem SW-Update fragen
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+  });
+}
+
+// 0.14.13 (A-213, Sören 27.12.2026): Herunterziehen zum Aktualisieren — nur in der installierten PWA
+// (im Browser-Tab gibt es die native Geste), kein eigener Button. Auslösen ab 80 px Zug.
+// Optik nur über Klassen (CSP style-src 'self': keine Inline-Styles im Skript).
+function herunterziehen() {
+  const pwa = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  if (!pwa) return;
+  document.documentElement.classList.add("pwa");
+  const SCHWELLE = 80, MAX = 110;
+  const text = h("span", {}, "Ziehen zum Aktualisieren");
+  const zeiger = h("div", { class: "ptr", "aria-hidden": "true" }, text);
+  document.body.append(zeiger);
+  let startY = null, zug = 0;
+  const zurueck = () => {
+    startY = null; zug = 0;
+    zeiger.classList.remove("an", "bereit", "laedt");
+    text.textContent = "Ziehen zum Aktualisieren";
+  };
+  document.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || window.scrollY > 0) return;
+    if (e.target.closest && e.target.closest("input, textarea, select")) return;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0 || window.scrollY > 0) return;
+    if (e.cancelable) e.preventDefault();          // Safari soll nicht mitscrollen
+    if (zeiger.classList.contains("laedt")) return;
+    zug = Math.min(MAX, dy);
+    zeiger.classList.add("an");
+    zeiger.classList.toggle("bereit", zug >= SCHWELLE);
+    text.textContent = zug >= SCHWELLE ? "Loslassen zum Aktualisieren" : "Ziehen zum Aktualisieren";
+  }, { passive: false });
+  document.addEventListener("touchend", () => {
+    if (startY === null) return;
+    if (zug >= SCHWELLE) {
+      zeiger.classList.add("laedt");
+      text.textContent = "Aktualisiere …";
+      location.reload();
+      return;
+    }
+    zurueck();
+  });
+  document.addEventListener("touchcancel", zurueck);
+}
+
+herunterziehen();
 start();

@@ -84,8 +84,8 @@ async def sicherheit(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("Content-Security-Policy",
                             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
-    if request.url.path.startswith("/api/") or request.url.path in ("/sw.js", "/"):
-        resp.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+    # 0.14.13 (A-213): auch die statischen Dateien (style.css, app.js …) ohne Heuristik-Cache ausliefern
+    resp.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
     return resp
 
 

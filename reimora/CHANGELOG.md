@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.13 — Favicon, PWA aktualisiert sich, Herunterziehen zum Neuladen (A-213)
+
+- **Favicon:** `index.html` hat jetzt das PNG-Icon (180 px) als `rel="icon"` vor dem SVG —
+  Safari zeigt das SVG-Favicon nicht, daher blieb der Tab leer.
+- **PWA übernimmt Updates sofort (A-213):** `sw.js` mit `self.skipWaiting()` im `install`
+  und `self.clients.claim()` im `activate`, Cache v48. `app.js` lädt neu, sobald ein neuer
+  Service Worker die Kontrolle übernimmt (`controllerchange`, nicht beim ersten Install),
+  und fragt beim Sichtbarwerden der App (`visibilitychange`) nach einem SW-Update —
+  die iOS-PWA bleibt sonst im alten DOM stehen.
+- **Herunterziehen zum Aktualisieren:** eigene Pull-to-Refresh-Geste in der installierten
+  PWA (`display-mode: standalone`), Schwelle 80 px, Hinweis-Pille oben; kein Button.
+  Im Browser-Tab bleibt die native Geste (`overscroll-behavior-y: contain` nur unter `html.pwa`).
+- **Cache-Header:** alle Nicht-API-Antworten `Cache-Control: no-cache` (vorher nur `/` und `/sw.js`).
+- Tests: `test_01413.py` neu, Versions-/Cache-Asserts, Version 0.14.13, SW-Cache v48.
+
 ## 0.14.12 — Submarke „einfach. vermieten."
 
 - **Submarke neu (A-212):** „Meine Immobilien" ist überall „einfach. vermieten." —
