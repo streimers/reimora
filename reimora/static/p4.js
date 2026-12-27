@@ -336,45 +336,44 @@ async function viewMietverhaeltnis(id) {
     const personZeile = (p) => h("div", { class: "item" },
       h("div", { class: "t" }, [h("span", { class: "tag" }, p.rolle), " ", p.kontakt_id ? h("a", { href: "#/kontakt/" + p.kontakt_id }, p.name) : p.name]),
       h("div", { class: "s" }, [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · ")),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: async (e) => e.target.closest(".item").replaceWith(await personFormular(p)) }, "ändern"), " ", entfernKnopf(p)));
+      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: async (e) => { const f = await personFormular(p); if (f) e.target.closest(".item").replaceWith(f); } }, "ändern"), " ", entfernKnopf(p)));
     const neuZeile = (np, i) => h("div", { class: "item" },
       h("div", { class: "t" }, [h("span", { class: "tag" }, np.rolle), " ", np.anzeige, " ", h("span", { class: "muted" }, "(wird mit Speichern angelegt)")]),
       h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => { neuPersonen.splice(i, 1); zeichnePersonen(); } }, "entfernen")));
     const zeichnePersonen = () => platz.replaceChildren(...personen.map(personZeile), ...neuPersonen.map(neuZeile));
-    // Inline-„ändern“ (Muster standBearbeiten): Felder füllen, Speichern schreibt zurück in die Arbeitskopie
+    // Inline-„ändern“ (Muster standBearbeiten): Felder füllen, Speichern schreibt zurück in die Arbeitskopie.
+    // Kontaktfelder gelten für Mieter UND Mitbewohner mit verknüpftem Kontakt (der Name kommt aus dem Kontakt).
     const personFormular = async (p) => {
       const fmsg = h("div");
+      const hatKontakt = !!p.kontakt_id;
+      if (hatKontakt && !p.kontaktBasis) {
+        const k = await api("/kontakte/" + p.kontakt_id).catch(() => null);   // Adresse/Notiz stehen nur am Kontakt
+        if (!k) { meldung(msg, `Kontakt #${p.kontakt_id} konnte nicht geladen werden.`); return null; }
+        p.kontaktBasis = { name: k.name, email: k.email || "", telefon: k.telefon || "", adresse: k.adresse || "", notiz: k.notiz || "" };
+      }
+      const kq = (p.aenderung && p.aenderung.kontakt) || p.kontaktBasis || null;   // offene Änderung zuerst zeigen
       const verh = h("input", { value: p.verhaeltnis || "", required: p.rolle === "Mitbewohner" });
       const felder = [];
-      let kname = null, kemail = null, ktel = null, kadr = null, knotiz = null;
-      let einzug = null, auszug = null, pnotiz = null;
-      if (p.rolle === "Mieter" && p.kontakt_id) {
-        const k = await api("/kontakte/" + p.kontakt_id).catch(() => null);   // Adresse/Notiz stehen nur am Kontakt
-        if (k) p.kontaktBasis = { name: k.name, email: k.email || "", telefon: k.telefon || "", adresse: k.adresse || "", notiz: k.notiz || "" };
-        kname = h("input", { required: true, value: k?.name ?? p.name });
-        kemail = h("input", { type: "email", value: k?.email || "" }); ktel = h("input", { type: "tel", value: k?.telefon || "" });
-        kadr = h("input", { value: k?.adresse || "" }); knotiz = h("textarea", { rows: 2 }, k?.notiz || "");
-        felder.push(fld("Name", kname), fld("E-Mail", kemail), fld("Telefon", ktel), fld("Adresse", kadr, "voll"), fld("Notiz (Kontakt)", knotiz, "voll"), fld("Verhältnis", verh));
-      } else if (p.rolle === "Mieter") {
-        kname = h("input", { required: true, value: p.name || "" });
-        felder.push(fld("Name", kname), fld("Verhältnis", verh));
-      } else {
-        einzug = h("input", { type: "date", value: p.einzug || "" }); auszug = h("input", { type: "date", value: p.auszug || "" }); pnotiz = h("textarea", { rows: 2 }, p.notiz || "");
-        if (!p.kontakt_id) { kname = h("input", { required: true, value: p.name || "" }); felder.push(fld("Name", kname)); }
-        felder.push(fld("Verhältnis", verh), fld("Einzug", einzug), fld("Auszug", auszug), fld("Notiz", pnotiz, "voll"));
-      }
-      const form = h("form", { class: "grid", onsubmit: async (e) => {
+      const kname = h("input", { required: true, value: kq ? kq.name : (p.name || "") });
+      const kemail = hatKontakt ? h("input", { type: "email", value: kq?.email || "" }) : null;
+      const ktel = hatKontakt ? h("input", { type: "tel", value: kq?.telefon || "" }) : null;
+      const kadr = hatKontakt ? h("input", { value: kq?.adresse || "" }) : null;
+      const knotiz = hatKontakt ? h("textarea", { rows: 2 }, kq?.notiz || "") : null;
+      const einzug = p.rolle === "Mitbewohner" ? h("input", { type: "date", value: p.aenderung?.einzug ?? (p.einzug || "") }) : null;
+      const auszug = p.rolle === "Mitbewohner" ? h("input", { type: "date", value: p.aenderung?.auszug ?? (p.auszug || "") }) : null;
+      const pnotiz = p.rolle === "Mitbewohner" ? h("textarea", { rows: 2 }, p.aenderung?.notiz ?? (p.notiz || "")) : null;
+      felder.push(fld("Name", kname));
+      if (hatKontakt) felder.push(fld("E-Mail", kemail), fld("Telefon", ktel), fld("Adresse", kadr, "voll"), fld("Notiz (Kontakt)", knotiz, "voll"));
+      felder.push(fld("Verhältnis", verh));
+      if (p.rolle === "Mitbewohner") felder.push(fld("Einzug", einzug), fld("Auszug", auszug), fld("Notiz", pnotiz, "voll"));
+      const form = h("form", { class: "grid", onsubmit: (e) => {
         e.preventDefault();
-        if (p.rolle === "Mieter" && p.kontakt_id) {
-          p.aenderung = { kontakt: { name: kname.value, email: leer(kemail.value), telefon: leer(ktel.value), adresse: leer(kadr.value), notiz: leer(knotiz.value) }, verhaeltnis: verh.value };
-          p.email = p.aenderung.kontakt.email; p.telefon = p.aenderung.kontakt.telefon;
-        } else if (p.rolle === "Mieter") {
-          p.aenderung = { name: kname.value, verhaeltnis: verh.value };
-        } else {
-          p.aenderung = { ...(kname ? { name: kname.value } : {}), verhaeltnis: verh.value, einzug: einzug.value, auszug: auszug.value, notiz: pnotiz.value };
-        }
-        p.name = p.aenderung.kontakt?.name ?? p.aenderung.name ?? p.name;
-        p.verhaeltnis = p.aenderung.verhaeltnis;
+        const kontakt = hatKontakt ? { name: kname.value, email: leer(kemail.value), telefon: leer(ktel.value), adresse: leer(kadr.value), notiz: leer(knotiz.value) } : null;
+        p.aenderung = { ...(kontakt ? { kontakt } : { name: kname.value }), verhaeltnis: verh.value,
+          ...(p.rolle === "Mitbewohner" ? { einzug: einzug.value, auszug: auszug.value, notiz: pnotiz.value } : {}) };
+        p.name = kontakt ? kontakt.name : kname.value;
+        p.verhaeltnis = verh.value; p.email = kontakt ? kontakt.email : p.email; p.telefon = kontakt ? kontakt.telefon : p.telefon;
+        if (p.rolle === "Mitbewohner") { p.einzug = einzug.value; p.auszug = auszug.value; p.notiz = pnotiz.value; }
         zeichnePersonen();
       } }, h("div", { class: "voll" }, h("strong", {}, `${p.name} ändern`)), ...felder);
       form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
@@ -417,28 +416,35 @@ async function viewMietverhaeltnis(id) {
         objektLabelPromise = null;
         for (const p of personen) {
           if (!p.aenderung) continue;
-          if (p.rolle === "Mieter" && p.kontakt_id) {
-            if (JSON.stringify(p.aenderung.kontakt) !== JSON.stringify(p.kontaktBasis))
-              await api("/kontakte/" + p.kontakt_id, { method: "PUT", json: { ...p.aenderung.kontakt, grund: grund.value } });
-            if ((p.aenderung.verhaeltnis || "") !== (original.get(p.id).verhaeltnis || ""))
-              await api(`/mietverhaeltnisse/${id}/personen/${p.id}`, { method: "PUT", json: { verhaeltnis: p.aenderung.verhaeltnis } });
-          } else if (p.rolle === "Mieter") {
-            await api(`/mietverhaeltnisse/${id}/personen/${p.id}`, { method: "PUT", json: { name: p.aenderung.name, verhaeltnis: p.aenderung.verhaeltnis } });
+          const o = original.get(p.id), felder = {};
+          if (p.kontakt_id) {
+            // verknüpfter Kontakt: Kontaktdaten (inkl. Name) über die Kontakt-Route, Person-Felder über die Person-Route
+            const kNeu = p.aenderung.kontakt || null;
+            if (kNeu && JSON.stringify(kNeu) !== JSON.stringify(p.kontaktBasis))
+              await api("/kontakte/" + p.kontakt_id, { method: "PUT", json: { ...kNeu, grund: grund.value } });
+            const nameGeaendert = !!kNeu && kNeu.name !== (p.kontaktBasis || {}).name;
+            if ((p.aenderung.verhaeltnis || "") !== (o.verhaeltnis || "")) felder.verhaeltnis = p.aenderung.verhaeltnis;
+            if (nameGeaendert) { felder.verhaeltnis = p.aenderung.verhaeltnis; felder.name = kNeu.name; }   // Namen der Personenzeile mitziehen
+            if (p.rolle === "Mitbewohner") {
+              if ((p.aenderung.einzug || "") !== (o.einzug || "")) felder.einzug = p.aenderung.einzug;
+              if ((p.aenderung.auszug || "") !== (o.auszug || "")) felder.auszug = p.aenderung.auszug;
+              if ((p.aenderung.notiz || "") !== (o.notiz || "")) felder.notiz = p.aenderung.notiz;
+            }
           } else {
-            const o = original.get(p.id), felder = {};
-            if (p.aenderung.name !== undefined && p.aenderung.name !== o.name) felder.name = p.aenderung.name;
-            if (p.aenderung.verhaeltnis !== (o.verhaeltnis || "")) felder.verhaeltnis = p.aenderung.verhaeltnis;
-            if (p.aenderung.einzug !== (o.einzug || "")) felder.einzug = p.aenderung.einzug;
-            if (p.aenderung.auszug !== (o.auszug || "")) felder.auszug = p.aenderung.auszug;
-            if (p.aenderung.notiz !== (o.notiz || "")) felder.notiz = p.aenderung.notiz;
-            if (Object.keys(felder).length) await api(`/mietverhaeltnisse/${id}/personen/${p.id}`, { method: "PUT", json: felder });
+            felder.name = p.aenderung.name ?? p.name;
+            felder.verhaeltnis = p.aenderung.verhaeltnis;
+            if (p.rolle === "Mitbewohner") { felder.einzug = p.aenderung.einzug; felder.auszug = p.aenderung.auszug; felder.notiz = p.aenderung.notiz; }
           }
+          if (Object.keys(felder).length) await api(`/mietverhaeltnisse/${id}/personen/${p.id}`, { method: "PUT", json: felder });
         }
-        for (const np of neuPersonen) {
+        // Neue Personen rückwärts anlegen und sofort aus der Liste nehmen — ein Teilfehler erzeugt keine Doppelten
+        while (neuPersonen.length) {
+          const np = neuPersonen[neuPersonen.length - 1];
           const body = { rolle: np.rolle };
           if (np.kontakt_id) body.kontakt_id = np.kontakt_id; else body.name = np.name;
           if (np.rolle === "Mitbewohner") body.verhaeltnis = np.verhaeltnis;
           await api(`/mietverhaeltnisse/${id}/personen`, { json: body });
+          neuPersonen.pop();
         }
         viewMietverhaeltnis(id);
       }
