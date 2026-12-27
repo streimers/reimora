@@ -140,8 +140,10 @@ def jahreswerte(conn, jahr: int) -> dict:
             (jahr,)).fetchall()
     except sqlite3.OperationalError:
         # Schema < 19 (Migrationstest ruft jahreswerte vor der Migration auf): Spalte fehlt,
-        # alter Python-Filter über alle (z.jahr<=jahr) — Anteil greift erst mit Schema 19.
-        ein_steuer = [r for r in alle
+        # alter Python-Filter über alle (z.jahr<=jahr) — Anteil greift erst mit Schema 19 (100 %).
+        # dict statt sqlite3.Row: der Fallback liefert keinen steueranteil_prozent-Schlüssel.
+        ein_steuer = [{"betrag_cent": r["betrag_cent"], "steueranteil_prozent": 100, "kategorie": r["kategorie"]}
+                      for r in alle
                       if r["richtung"] == "Einnahme" and r["kategorie_steuerrelevant"]
                       and (r["steuerjahr"] if r["steuerjahr"] is not None
                            else (int(r["datum_zahlung"][:4]) if r["datum_zahlung"] else None)) == jahr]

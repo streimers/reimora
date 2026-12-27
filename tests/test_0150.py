@@ -135,6 +135,23 @@ def test_rundung_je_buchung_und_zuflussjahr(conn):
     assert w["einnahmen_cent"] == 5002                    # 2 Cent-Rundung + 100 € zu 50 %
 
 
+# ---------------------------------------------------------------- 5c. Schema < 19: Fallback ohne Anteilsspalte
+def test_jahreswerte_schema18_ohne_anteilsspalte(data_dir, monkeypatch):
+    # Vor Migration 019 (Migrationstest): die Spalte fehlt, der Fallback muss 100 % annehmen statt zu fallen.
+    from app import db
+    echte = db._migrations()
+    monkeypatch.setattr(db, "_migrations", lambda: [m for m in echte if m[0] <= 18])
+    c = db.connect()
+    try:
+        assert db.migrate(c) == 18
+        c.execute("INSERT INTO zahlung(jahr,verwendung,betrag_cent,richtung,kategorie_id,steuerjahr,status) "
+                  "VALUES (2026,'Alt-Miete',-10000,'Einnahme',"
+                  "(SELECT id FROM werteliste WHERE liste='zahlung_kategorie' AND schluessel='miete'),2026,'aktiv')")
+        assert auswertung.jahreswerte(c, 2026)["einnahmen_cent"] == 10000
+    finally:
+        c.close()
+
+
 
 # ---------------------------------------------------------------- 6. Golden: test_import_golden.py unverändert (Suite)
 
