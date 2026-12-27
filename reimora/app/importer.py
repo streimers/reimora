@@ -14,7 +14,7 @@ from .money import parse_cent
 
 STOP_MARKER = "Gesamt bezahlt:"
 FELDER = ("nr", "verwendung", "empfaenger", "betrag", "e", "f", "g", "datum_rechnung", "rechnungsnr",
-          "faellig", "bezahlt", "datum_zahlung", "quelle", "kommentar")
+          "faellig", "bezahlt", "datum_zahlung", "quelle", "kommentar", "steueranteil")   # O = Export-Kopf „Steueranteil %“
 
 
 def sha256_file(p: Path) -> str:
@@ -96,7 +96,7 @@ def zeilen_lesen(path: Path):
             continue
         blatt = int(ws.title)
         for r in range(3, ws.max_row + 1):
-            row = [ws.cell(r, c).value for c in range(1, 15)]
+            row = [ws.cell(r, c).value for c in range(1, 16)]   # 0.15.0 (A-215): Spalte O (Steueranteil) mitlesen
             if row[2] == STOP_MARKER:
                 break
             d = dict(zip(FELDER, row))
@@ -124,6 +124,26 @@ def _normalisieren(blatt, zeile, d):
     if len(arten) > 1:
         hinweise.append(f"Mehrfach-Steuerzuordnung {arten}, erste gilt")
     steuerart = arten[0] if arten else "keine"
+    # 0.15.0 (A-215): Spalte O — Ganzzahl 1–100 (float mit is_integer()/Text ok), sonst 100 mit Hinweis;
+    # AfA-Zeilen sind immer 100.
+    a = d.get("steueranteil")
+    anteil = None
+    if a not in (None, ""):
+        if isinstance(a, bool):
+            anteil = None
+        elif isinstance(a, float):
+            anteil = int(a) if a.is_integer() else None
+        elif isinstance(a, int):
+            anteil = a
+        elif isinstance(a, str) and a.strip().lstrip("+-").isdigit():
+            anteil = int(a.strip())
+    if anteil is None or not 1 <= anteil <= 100:
+        if a not in (None, ""):
+            hinweise.append(f"Steueranteil ungültig: {a!r} → 100")
+        anteil = 100
+    if steuerart in ("AfA Wohnung", "AfA Küche") and anteil != 100:
+        hinweise.append(f"Steueranteil {anteil} bei AfA → 100 (AfA bleibt immer 100 %)")
+        anteil = 100
     # Betrag
     betrag_fehlt = 0
     try:
@@ -154,6 +174,7 @@ def _normalisieren(blatt, zeile, d):
         "steuerart": steuerart, "datum_rechnung": daten["datum_rechnung"], "rechnungsnr": _text(d["rechnungsnr"]),
         "faellig": daten["faellig"], "bezahlt": bz, "datum_zahlung": daten["datum_zahlung"],
         "quelle": _text(d["quelle"]), "notiz": _text(d["kommentar"]), "import_ident": ident,
+        "steueranteil_prozent": anteil,
         "steuerjahr": (core.steuerjahr_aus(bz, daten["datum_zahlung"]) or (blatt if bz == "ja" else None)),
         "steuerjahr_herkunft": "auto" if bz == "ja" else None,
     }
@@ -165,7 +186,8 @@ def _normalisieren(blatt, zeile, d):
 
 def import_key(r) -> str:
     teile = [r["jahr"], r["nr"], r["betrag_cent"], r["datum_rechnung"], r["rechnungsnr"], r["bezahlt"],
-             r["datum_zahlung"], r["steuerart"], r["quelle"], r["verwendung"], r["faellig"], r["empfaenger"], r["notiz"]]
+             r["datum_zahlung"], r["steuerart"], r["quelle"], r["verwendung"], r["faellig"], r["empfaenger"], r["notiz"],
+             r["steueranteil_prozent"]]   # 0.15.0 (A-215): geänderter Anteil → neue Fassung
     return hashlib.sha256("|".join("" if t is None else str(t) for t in teile).encode()).hexdigest()
 
 

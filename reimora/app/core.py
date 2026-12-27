@@ -26,6 +26,42 @@ ARTEN = ("Miete", "Stellplatz", "Küche", "Nebenkosten")
 WARN_TAG = 15      # Rückstandswarnung ab Monatsmitte (Sören 21.12.)
 
 
+AFA_ARTEN = ("AfA Wohnung", "AfA Küche")     # 0.15.0 (A-215): AfA bleibt serverseitig immer 100 %
+
+
+def _steueranteil_wert(wert) -> int:
+    """1–100 oder Default 100; nur echte Ganzzahlen (float 98.0 / Text '98' ok, 98.5 nicht)."""
+    if wert in (None, ""):
+        return 100
+    if isinstance(wert, bool):
+        raise Fehler("steueranteil_prozent: Ganzzahl 1–100")
+    if isinstance(wert, float):
+        if not wert.is_integer():
+            raise Fehler("steueranteil_prozent: Ganzzahl 1–100")
+        p = int(wert)
+    elif isinstance(wert, str):
+        t = wert.strip()
+        if not t.lstrip("+-").isdigit():
+            raise Fehler("steueranteil_prozent: Ganzzahl 1–100")
+        p = int(t)
+    else:
+        try:
+            p = int(wert)
+        except (TypeError, ValueError):
+            raise Fehler("steueranteil_prozent: Ganzzahl 1–100")
+    if not 1 <= p <= 100:
+        raise Fehler("steueranteil_prozent: 1–100")
+    return p
+
+
+def _steueranteil_mit_art(steuerart: str, wert) -> int:
+    """AfA-Buchungen immer 100: ein mitgeschickter Wert ≠ 100 wird abgewiesen."""
+    p = _steueranteil_wert(wert)
+    if steuerart in AFA_ARTEN and p != 100:
+        raise Fehler("AfA-Buchungen haben immer Steueranteil 100 %")
+    return 100 if steuerart in AFA_ARTEN else p
+
+
 class Fehler(ValueError):
     """Fachlicher Eingabefehler → HTTP 422/409 im API-Layer."""
 
@@ -327,6 +363,7 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
     steuerart = d.get("steuerart", "keine")
     if steuerart not in STEUERARTEN:
         raise Fehler(f"steuerart: {STEUERARTEN}")
+    prozent = _steueranteil_mit_art(steuerart, d.get("steueranteil_prozent"))
     try:
         cent = int(d["betrag_cent"]) if d.get("betrag_cent") is not None else parse_cent(d.get("betrag"))
     except ValueError as e:
@@ -390,12 +427,12 @@ def _zahlung_einfuegen(conn, d: dict, wer="App", heute: date | None = None, ohne
     cur = conn.execute(
         """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie_id,steuerart,datum_rechnung,
            rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,mietverhaeltnis_id,vorgang_id,herkunft,
-           steuerjahr,steuerjahr_herkunft,weg_topf,vorgangsbuchung)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           steuerjahr,steuerjahr_herkunft,weg_topf,vorgangsbuchung,steueranteil_prozent)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (_jahr({"jahr": d.get("jahr"), "steuerjahr": sj, "datum_zahlung": dz, "datum_rechnung": dr}), d.get("nr"), verw,
          d.get("empfaenger"), cent, richtung, kategorie_id, steuerart, dr, d.get("rechnungsnr"),
          _iso(d.get("faellig"), "faellig"), bezahlt, dz, d.get("quelle"), d.get("notiz"), mv_id,
-         d.get("vorgang_id"), wer, sj, sj_herk, weg_topf, 1 if d.get("vorgangsbuchung") else 0))
+         d.get("vorgang_id"), wer, sj, sj_herk, weg_topf, 1 if d.get("vorgangsbuchung") else 0, prozent))
     zid = cur.lastrowid
     log_aenderung(conn, "zahlung", zid, wer, "angelegt",
                   "10-Tage-Regel (§ 11 Abs. 1 Satz 2)" if sj_herk == "regel"
@@ -500,7 +537,7 @@ def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
 # ---------------------------------------------------------------- Ändern / Ausblenden / Storno
 AENDERBAR = ("verwendung", "empfaenger", "kategorie", "steuerart", "datum_rechnung", "rechnungsnr", "faellig",
              "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf",
-             "jahr")
+             "jahr", "steueranteil_prozent")
 _GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie")   # B5/A7: Vorgangsbuchungen nur über den Monatsvorgang
 
 
@@ -576,6 +613,9 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             if not 1980 <= hand_jahr <= 2100:
                 raise Fehler("jahr: 1980–2100")
             continue
+        if k == "steueranteil_prozent":   # 0.15.0 (A-215): Prüfung/Endzustand unten (AfA-Wechsel)
+            neu[k] = v
+            continue
         neu[k] = v
     if neu.get("steuerjahr") == "":
         neu["steuerjahr"] = None
@@ -591,6 +631,14 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
     # Vorschuss WEG / WEG-Topf: Endzustand prüfen (weg_topf gilt seit 0.13.0 für Ausgaben und Einnahmen)
     kat_neu = _kategorie_holen(conn, neu.get("kategorie_id", z["kategorie_id"]))
     st_neu, wt_neu = neu.get("steuerart", z["steuerart"]), neu.get("weg_topf", z["weg_topf"])
+    # 0.15.0 (A-215): Endzustand des Steueranteils — ein expliziter Wert wird gegen die (neue) Steuerart geprüft
+    # (AfA + ≠ 100 → Fehler); ein fehlender Wert wird beim Wechsel auf AfA still auf 100 zurückgesetzt.
+    if "steueranteil_prozent" in neu:
+        neu["steueranteil_prozent"] = _steueranteil_mit_art(st_neu, neu["steueranteil_prozent"])
+        vorher["steueranteil_prozent"] = z["steueranteil_prozent"]
+    elif "steuerart" in neu and st_neu in AFA_ARTEN and z["steueranteil_prozent"] != 100:
+        neu["steueranteil_prozent"] = 100
+        vorher["steueranteil_prozent"] = z["steueranteil_prozent"]
     if {"kategorie_id", "steuerart", "weg_topf"} & set(neu):
         _vorschuss_pruefen(kat_neu, z["richtung"], st_neu, wt_neu)
     # 0.12.0 (S3): Endzustand „Erhaltungsrücklage verbraucht“ — Sofort/bezahlt erzwingen (Anlegen wie Ändern)
@@ -698,14 +746,14 @@ def storno(conn, zid, grund, wer="App", datum: str | None = None):
         cur = conn.execute(
             """INSERT INTO zahlung(jahr,nr,verwendung,empfaenger,betrag_cent,richtung,kategorie_id,steuerart,datum_rechnung,
                rechnungsnr,faellig,bezahlt,datum_zahlung,quelle,notiz,mietverhaeltnis_id,storno_von_id,
-               herkunft,weg_topf,vorgangsbuchung,jahr_manuell)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               herkunft,weg_topf,vorgangsbuchung,jahr_manuell,steueranteil_prozent)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (z["jahr"], None, f"STORNO: {z['verwendung']}", z["empfaenger"], -z["betrag_cent"], z["richtung"],
              z["kategorie_id"],
              z["steuerart"], z["datum_rechnung"], z["rechnungsnr"], z["faellig"], z["bezahlt"],
              datum if z["bezahlt"] == "ja" else z["datum_zahlung"], z["quelle"], f"Storno zu #{zid}: {grund}",
              z["mietverhaeltnis_id"], zid, wer, z["weg_topf"],
-             1 if z["vorgangsbuchung"] else 0, z["jahr_manuell"]))
+             1 if z["vorgangsbuchung"] else 0, z["jahr_manuell"], z["steueranteil_prozent"]))
         sid = cur.lastrowid
         conn.execute("UPDATE zahlung SET storniert_durch_id=? WHERE id=?", (sid, zid))
         # B5: Storno einer WEG-Zahlung entfernt die weg_zahlung-Zeile (auch Teilzahlung) — der Monat

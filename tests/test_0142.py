@@ -62,8 +62,8 @@ def test_migration_018_na_wird_nein_summen_bleiben(tmp_path):
     assert c.execute("PRAGMA user_version").fetchone()[0] == 17
     assert c.execute("SELECT COUNT(*) FROM zahlung WHERE bezahlt='n/a'").fetchone()[0] == 2
     vor26, vor27 = auswertung.jahreswerte(c, 2026), auswertung.jahreswerte(c, 2027)
-    assert db.migrate(c) == 18 and c.execute("PRAGMA user_version").fetchone()[0] == 18
-    assert db.migrate(c) == 18                                                     # idempotent
+    assert db.migrate(c) == 19 and c.execute("PRAGMA user_version").fetchone()[0] == 19
+    assert db.migrate(c) == 19                                                     # idempotent
     assert c.execute("SELECT COUNT(*) FROM zahlung WHERE bezahlt='n/a'").fetchone()[0] == 0
     # 0.14.2 (Luna-Befund): „Erhaltungsrücklage verbraucht“ ist bezahlt (ja), alles andere unbezahlt
     assert [r["bezahlt"] for r in c.execute("SELECT bezahlt FROM zahlung ORDER BY id")] == ["ja", "nein"]
@@ -89,7 +89,7 @@ def test_migration_018_na_wird_nein_summen_bleiben(tmp_path):
 def test_frische_db_check_ohne_na(tmp_path):
     """Neuanlage: schema.sql trägt denselben CHECK — frische DB hat kein n/a, Migration 018 überspringt den Neubau."""
     c = db.connect(tmp_path / "frisch.sqlite")
-    assert db.migrate(c) == 18 == db.neueste_version()
+    assert db.migrate(c) == 19 == db.neueste_version()
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='zahlung'").fetchone()[0]
     assert "CHECK (bezahlt IN ('ja','nein'))" in ddl and "n/a" not in ddl
     assert "AUTOINCREMENT" in ddl

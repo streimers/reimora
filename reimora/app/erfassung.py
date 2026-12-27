@@ -40,7 +40,8 @@ def ausgabe(conn, d: dict, wer="App", heute: date | None = None) -> dict:
         vorgaenge.holen(conn, int(d["vorgang_id"]))
     felder = {k: d.get(k) for k in ("verwendung", "betrag", "betrag_cent", "kategorie", "steuerart", "datum_rechnung",
                                     "rechnungsnr", "faellig", "bezahlt", "datum_zahlung", "empfaenger", "notiz",
-                                    "vorgang_id", "steuerjahr", "quelle", "weg_topf") if d.get(k) not in (None, "")}
+                                    "vorgang_id", "steuerjahr", "quelle", "weg_topf", "steueranteil_prozent")
+              if d.get(k) not in (None, "")}
     felder.update(richtung="Ausgabe", bezahlt=bezahlt)
     if not felder.get("kategorie"):
         raise Fehler("kategorie fehlt")
@@ -93,7 +94,7 @@ def vorschlaege(conn, limit=300) -> dict:
              "WHERE z.status='aktiv' AND z.storno_von_id IS NULL AND z.storniert_durch_id IS NULL")
     neueste = " ORDER BY COALESCE(z.datum_zahlung, z.datum_rechnung, '') DESC, z.id DESC"
     zeilen = conn.execute("SELECT z.id, z.verwendung, z.empfaenger, z.rechnungsnr, z.notiz, z.weg_topf, wk.text AS kategorie, "
-                          "z.steuerart, z.richtung, z.betrag_cent " + basis + neueste).fetchall()
+                          "z.steuerart, z.richtung, z.betrag_cent, z.steueranteil_prozent " + basis + neueste).fetchall()
     verwendungen, vorlagen, empf = [], {}, {}
     for r in zeilen:
         v = (r["verwendung"] or "").strip()
@@ -103,7 +104,8 @@ def vorschlaege(conn, limit=300) -> dict:
             # Rechnungsnr., WEG-Topf, Notiz) — nicht Datum/bezahlt/Fälligkeit/Zahlungsdatum
             vorlagen[v] = {"kategorie": r["kategorie"], "steuerart": r["steuerart"], "empfaenger": r["empfaenger"],
                            "richtung": r["richtung"], "betrag": core.fmt_cent(r["betrag_cent"]),
-                           "rechnungsnr": r["rechnungsnr"], "notiz": r["notiz"], "weg_topf": bool(r["weg_topf"])}
+                           "rechnungsnr": r["rechnungsnr"], "notiz": r["notiz"], "weg_topf": bool(r["weg_topf"]),
+                           "steueranteil_prozent": r["steueranteil_prozent"]}
         e = (r["empfaenger"] or "").strip()
         if e:
             empf[e] = empf.get(e, 0) + 1
@@ -111,9 +113,10 @@ def vorschlaege(conn, limit=300) -> dict:
 
     def letzte(richtung, extra="", extra_par=()):
         r = conn.execute("SELECT z.verwendung, wk.text AS kategorie, z.steuerart, z.empfaenger, z.richtung, "
-                         "z.betrag_cent " + basis + " AND z.richtung=?" + extra + neueste + " LIMIT 1",
+                         "z.betrag_cent, z.steueranteil_prozent " + basis + " AND z.richtung=?" + extra + neueste + " LIMIT 1",
                          (richtung, *extra_par)).fetchone()
-        return ({**{k: r[k] for k in ("verwendung", "kategorie", "steuerart", "empfaenger", "richtung")},
+        return ({**{k: r[k] for k in ("verwendung", "kategorie", "steuerart", "empfaenger", "richtung",
+                                      "steueranteil_prozent")},
                  "betrag": core.fmt_cent(r["betrag_cent"])} if r else None)
 
     from . import wertelisten

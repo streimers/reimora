@@ -86,7 +86,7 @@ def _sollstellen(conn, did):
 def test_0140_migration_tabellen_und_version(conn):
     tabs = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"darlehen", "darlehen_sollstellung", "darlehen_zahlung"} <= tabs
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 18
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
 
 
 # ---------------------------------------------------------------- 2. neu: Sollzeilen, UNIQUE, fällig 28.

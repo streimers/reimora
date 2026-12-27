@@ -86,11 +86,13 @@ TOOLS = [
                               "mietverhaeltnis_id": INTEGER}, ("datum", "betrag"))},
     {"name": "ausgabe_neu", "description": "Ausgabe mit Steuerzuordnung erfassen. weg_topf=true markiert die Buchung als Minderung "
      "des WEG-Topfs (Betrag = Anteil, den die WEG mitteilt; nur bewusst setzen). Kategorie 'Vorschuss WEG' ist eine normale "
-     "Ausgabe mit steuerart='keine' (zählt in Ausgaben und Topf, nie in Steuer-Summen).",
+     "Ausgabe mit steuerart='keine' (zählt in Ausgaben und Topf, nie in Steuer-Summen). steueranteil_prozent 1–100 "
+     "(Default 100), AfA immer 100.",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "kategorie": STRING, "steuerart": STRING,
                               "datum_rechnung": STRING, "rechnungsnr": STRING, "faellig": STRING, "bezahlt": STRING,
                               "datum_zahlung": STRING, "empfaenger": STRING, "notiz": STRING, "vorgang_id": INTEGER,
-                              "steuerjahr": INTEGER, "quelle": STRING, "weg_topf": BOOLEAN},
+                              "steuerjahr": INTEGER, "quelle": STRING, "weg_topf": BOOLEAN,
+                              "steueranteil_prozent": INTEGER},
                              ("verwendung", "betrag", "kategorie", "steuerart"))},
     {"name": "soll_aendern", "description": "Eine Sollstellung mit Grund als Betrag oder Prozent anpassen.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "betrag": STRING, "prozent": STRING},
@@ -164,23 +166,25 @@ TOOLS = [
      "(Ausgaben und Einnahmen gleich, betragsrichtig). Kategorie 'Vorschuss WEG' = Zufluss an die WEG "
      "(Ausgabe, steuerart='keine'); ihre Rückzahlung ist eine Einnahme derselben Kategorie MIT weg_topf=true "
      "(mindernd) — steuerrelevante Einnahmen hängen am Flag der Kategorie. Auf Ausgaben der Kategorien "
-     "Erhaltungsrücklage und Vorschuss WEG ist weg_topf verboten (zählen schon über die Kategorie).",
+     "Erhaltungsrücklage und Vorschuss WEG ist weg_topf verboten (zählen schon über die Kategorie). "
+     "steueranteil_prozent 1–100 (Default 100), AfA immer 100.",
      "inputSchema": _schema({"verwendung": STRING, "betrag": STRING, "richtung": STRING, "kategorie": STRING,
                               "steuerart": STRING, "datum_rechnung": STRING, "datum_zahlung": STRING, "faellig": STRING,
                               "bezahlt": STRING, "empfaenger": STRING, "rechnungsnr": STRING, "quelle": STRING,
                               "notiz": STRING, "steuerjahr": INTEGER, "grund": STRING, "mietverhaeltnis_id": INTEGER,
-                              "vorgang_id": INTEGER, "weg_topf": BOOLEAN}, ("verwendung", "betrag"))},
+                              "vorgang_id": INTEGER, "weg_topf": BOOLEAN, "steueranteil_prozent": INTEGER},
+                             ("verwendung", "betrag"))},
     {"name": "zahlung_aendern", "description": "Buchung ändern. Grund Pflicht (Änderungsverlauf). Felder: verwendung, "
      "empfaenger, kategorie, steuerart, datum_rechnung, rechnungsnr, faellig, datum_zahlung, quelle, notiz, "
      "bezahlt, vorgang_id, steuerjahr, weg_topf (Minderung des WEG-Topfs, Ausgaben und Einnahmen), betrag "
      "(Euro-Text wie beim Anlegen, > 0 — das Vorzeichen setzt die Richtung; nur aktive Buchungen, nicht bei "
      "Vorgangsbuchungen Mieteingang/WEG-Zahlung oder Storno-Zeilen). Richtung bleibt gesperrt (Storno + neue "
-     "Buchung), betrag_cent als Eingabe ist abgelehnt.",
+     "Buchung), betrag_cent als Eingabe ist abgelehnt. steueranteil_prozent 1–100 (Default 100), AfA immer 100.",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING, "verwendung": STRING, "empfaenger": STRING,
                               "kategorie": STRING, "steuerart": STRING, "datum_rechnung": STRING, "rechnungsnr": STRING,
                               "faellig": STRING, "datum_zahlung": STRING, "quelle": STRING, "notiz": STRING,
                               "bezahlt": STRING, "vorgang_id": INTEGER, "steuerjahr": INTEGER, "weg_topf": BOOLEAN,
-                              "betrag": STRING}, ("id", "grund"))},
+                              "betrag": STRING, "steueranteil_prozent": INTEGER}, ("id", "grund"))},
     {"name": "zahlung_ausblenden", "description": "Buchung ausblenden (Grund Pflicht; zählt dann nicht mehr, bleibt im Verlauf).",
      "inputSchema": _schema({"id": INTEGER, "grund": STRING}, ("id", "grund"))},
     {"name": "zahlung_wiederherstellen", "description": "Ausgeblendete Buchung wiederherstellen.",

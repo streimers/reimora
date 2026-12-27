@@ -8,7 +8,7 @@ zählt nicht. Steuerrelevanz von Einnahmen hängt am Flag `steuerrelevant` der B
 alle. Anzeige-Auswahl steht weiter in der Einstellung `auswertung_anzeige` (JSON-Array)."""
 import json
 
-from . import config, wertelisten
+from . import config
 from .core import Fehler
 from .db import get_setting, set_setting
 from .money import fmt_cent
@@ -22,6 +22,16 @@ def _zeilen(conn, bis_jahr: int):
         "SELECT z.*, wk.text AS kategorie, wk.schluessel AS kategorie_schluessel, wk.steuerrelevant AS kategorie_steuerrelevant "
         "FROM zahlung z JOIN werteliste wk ON wk.id=z.kategorie_id "
         "WHERE z.status='aktiv' AND z.jahr<=? ORDER BY z.jahr", (bis_jahr,)).fetchall()
+
+
+def steuer_cent(betrag_cent: int, prozent) -> int:
+    """Kaufmännisch gerundeter Steueranteil je Buchung; Vorzeichen bleibt."""
+    p = 100 if prozent is None else int(prozent)
+    if p == 100:
+        return int(betrag_cent)
+    b = abs(int(betrag_cent))
+    v = (b * p + 50) // 100
+    return v if betrag_cent >= 0 else -v
 
 
 # ---------------------------------------------------------------- WEG-Topf (ein Topf, 0.13.0)
@@ -66,6 +76,13 @@ def jahreswerte(conn, jahr: int) -> dict:
                 t += r["betrag_cent"]
         return t
 
+    def s_st(rows, **cond):
+        t = 0
+        for r in rows:
+            if all((r[k] == v if not isinstance(v, (tuple, list)) else r[k] in v) for k, v in cond.items()):
+                t += steuer_cent(r["betrag_cent"], r["steueranteil_prozent"])
+        return t
+
     # Restauszahlung (Einnahme Darlehensrückfluss) bleibt über die alte D34-Logik vom 100K-Kredit
     # abgezogen (Auflage 2, NOTES-0.13.0) — sonst verschiebt sich der Kredit-Rest um 5.334 €.
     # 0.14.2: unabhängig vom Zahlungsstatus — die Bank hat den Kredit schon gemindert.
@@ -77,15 +94,15 @@ def jahreswerte(conn, jahr: int) -> dict:
         "offen_cent": s(j, richtung="Ausgabe", bezahlt="nein"),   # Excel D „noch offen“ — 0.14.2: gesamt = bezahlt + offen
         "einnahmen_alle_cent": -s(j, richtung="Einnahme"),     # alle Einnahmen (Dashboard/Kachel/Aufschlüsselung)
         "hausgeld_cent": s(j, richtung="Ausgabe", kategorie_schluessel="hausgeld"),
-        "afa_wohnung_jahr_cent": s(j, steuerart="AfA Wohnung", bezahlt="ja"),
-        "afa_wohnung_kumuliert_cent": s(alle, steuerart="AfA Wohnung", bezahlt="ja"),   # Sollzahl, siehe lokale Notizen
-        "afa_wohnung_kumuliert_inkl_offen_cent": s(alle, steuerart="AfA Wohnung"),      # Excel-Zelle E (zählt offene Raten mit)
-        "afa_kueche_jahr_cent": s(j, steuerart="AfA Küche", bezahlt="ja"),
-        "afa_kueche_kumuliert_cent": s(alle, steuerart="AfA Küche", bezahlt="ja"),
-        "afa_kueche_kumuliert_inkl_offen_cent": s(alle, steuerart="AfA Küche"),
-        "finanzierung_cent": s(j, steuerart="Finanzierung", bezahlt="ja"),
-        "sofort_cent": s(j, steuerart="Sofort", bezahlt="ja"),   # 0.14.2: nur Beglichen (kein n/a mehr)
-        "zinsen_cent": s(j, kategorie_schluessel="zinsen", bezahlt="ja"),
+        "afa_wohnung_jahr_cent": s_st(j, steuerart="AfA Wohnung", bezahlt="ja"),
+        "afa_wohnung_kumuliert_cent": s_st(alle, steuerart="AfA Wohnung", bezahlt="ja"),   # Sollzahl, siehe lokale Notizen
+        "afa_wohnung_kumuliert_inkl_offen_cent": s_st(alle, steuerart="AfA Wohnung"),      # Excel-Zelle E (zählt offene Raten mit)
+        "afa_kueche_jahr_cent": s_st(j, steuerart="AfA Küche", bezahlt="ja"),
+        "afa_kueche_kumuliert_cent": s_st(alle, steuerart="AfA Küche", bezahlt="ja"),
+        "afa_kueche_kumuliert_inkl_offen_cent": s_st(alle, steuerart="AfA Küche"),
+        "finanzierung_cent": s_st(j, steuerart="Finanzierung", bezahlt="ja"),
+        "sofort_cent": s_st(j, steuerart="Sofort", bezahlt="ja"),   # 0.14.2: nur Beglichen (kein n/a mehr)
+        "zinsen_cent": s_st(j, kategorie_schluessel="zinsen", bezahlt="ja"),
         "tilgung_cent": s(j, kategorie_schluessel="tilgung", bezahlt="ja"),
         "ruecklage_cent": abs(s(j, richtung="Ausgabe", kategorie_schluessel="erhaltungsruecklage", bezahlt="ja")),   # Zuführung, immer positiv
         "kredit_355_jahr_cent": s(j, richtung="Ausgabe", quelle=Q355),
@@ -111,20 +128,19 @@ def jahreswerte(conn, jahr: int) -> dict:
     w.update(weg_topf_werte(conn, jahr))
     # 0.13.0 „Steuer“: Einnahmen nach Zuflussjahr — einnahmen_cent nur steuerrelevante Kategorien,
     # einnahmen_je_kategorie genauso; einnahmen_alle_je_kategorie zählt alle Einnahmen (Kachel-Aufschlüsselung).
-    zufluss = "COALESCE(steuerjahr, CAST(substr(datum_zahlung,1,4) AS INTEGER))=?"
-    st_ids = wertelisten.steuerrelevant_ids(conn)
-    platz = ",".join("?" * len(st_ids)) or "NULL"
-    w["einnahmen_cent"] = conn.execute(
-        f"SELECT COALESCE(SUM(-betrag_cent),0) FROM zahlung WHERE status='aktiv' AND richtung='Einnahme' "
-        f"AND kategorie_id IN ({platz}) AND {zufluss}", (*st_ids, jahr)).fetchone()[0] or 0
-    w["einnahmen_je_kategorie"] = [
-        {"kategorie": r["kategorie"], "anzahl_zeilen": r["n"], "betrag_cent": -(r["s"] or 0)}
-        for r in conn.execute(
-            "SELECT wk.text AS kategorie, COUNT(*) AS n, SUM(z.betrag_cent) AS s FROM zahlung z "
-            "JOIN werteliste wk ON wk.id=z.kategorie_id "
-            f"WHERE z.status='aktiv' AND z.richtung='Einnahme' AND wk.id IN ({platz}) "
-            f"AND COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER))=? "
-            "GROUP BY wk.text ORDER BY wk.text COLLATE NOCASE", (*st_ids, jahr))]
+    # 0.15.0 (A-215): auf Python umgestellt — SQL SUM(-betrag_cent) kann nicht je Zeile kaufmännisch runden;
+    # der Anteil (steueranteil_prozent) fließt je Buchung über steuer_cent ein.
+    ein_steuer = [r for r in alle
+                  if r["richtung"] == "Einnahme" and r["kategorie_steuerrelevant"]
+                  and (r["steuerjahr"] if r["steuerjahr"] is not None
+                       else (int(r["datum_zahlung"][:4]) if r["datum_zahlung"] else None)) == jahr]
+    w["einnahmen_cent"] = -sum(steuer_cent(r["betrag_cent"], r["steueranteil_prozent"]) for r in ein_steuer)
+    gruppen = {}
+    for r in ein_steuer:
+        g = gruppen.setdefault(r["kategorie"], {"kategorie": r["kategorie"], "anzahl_zeilen": 0, "betrag_cent": 0})
+        g["anzahl_zeilen"] += 1
+        g["betrag_cent"] += -steuer_cent(r["betrag_cent"], r["steueranteil_prozent"])
+    w["einnahmen_je_kategorie"] = sorted(gruppen.values(), key=lambda g: g["kategorie"].lower())
     w["einnahmen_alle_je_kategorie"] = [
         {"kategorie": r["kategorie"], "anzahl_zeilen": r["n"], "betrag_cent": -(r["s"] or 0)}
         for r in conn.execute(

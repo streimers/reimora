@@ -51,6 +51,10 @@ def _sheet_jahr(wb, conn, jahr):
     for i, h in enumerate(KOPF, 1):
         c = ws.cell(2, i, h)
         c.font = Font(bold=True)
+    # 0.15.0 (A-215): Kopf O/P separat setzen — nicht in KOPF aufnehmen (sonst verschiebt sich der Reimport)
+    for spalte, titel in ((15, "Steueranteil %"), (16, "steuerrelevant €")):
+        c = ws.cell(2, spalte, titel)
+        c.font = Font(bold=True)
     rows = conn.execute("SELECT * FROM zahlung WHERE jahr=? AND status='aktiv' AND richtung='Ausgabe' "
                         "ORDER BY COALESCE(nr,999999), id", (jahr,)).fetchall()
     nr_max = max([r["nr"] or 0 for r in rows] + [0])
@@ -69,6 +73,10 @@ def _sheet_jahr(wb, conn, jahr):
                 c.number_format = EURO
             elif i in (8, 10, 12):
                 c.number_format = DATUM
+        if z["steueranteil_prozent"] != 100:     # 0.15.0 (A-215): O/P nur bei Anteil ≠ 100
+            ws.cell(r_i, 15, z["steueranteil_prozent"])
+            c16 = ws.cell(r_i, 16, _eur(auswertung.steuer_cent(z["betrag_cent"], z["steueranteil_prozent"])))
+            c16.number_format = EURO
     w = auswertung.jahreswerte(conn, jahr)
     a = r_i + 2                      # eine Leerzeile; reimport stoppt an „Gesamt bezahlt:“ in Spalte C
     put = lambda r, c, v, fmt=EURO: (ws.cell(r, c, v), setattr(ws.cell(r, c), "number_format", fmt) if isinstance(v, Decimal) else None)
@@ -102,15 +110,16 @@ def _sheet_jahr(wb, conn, jahr):
         for i, (label, v) in enumerate(steuer, 1):
             ws.cell(r + i, 3, label)
             put(r + i, 4, _eur(v))
-    ws.auto_filter.ref = f"A2:N{max(r_i, 3)}"
-    for col, wd in zip("ABCDEFGHIJKLMN", (6, 38, 26, 14, 10, 12, 8, 14, 22, 12, 9, 14, 18, 40)):
+    ws.auto_filter.ref = f"A2:P{max(r_i, 3)}"
+    for col, wd in zip("ABCDEFGHIJKLMNOP", (6, 38, 26, 14, 10, 12, 8, 14, 22, 12, 9, 14, 18, 40, 14, 14)):
         ws.column_dimensions[col].width = wd
     return ws
 
 
 def _sheet_einnahmen(wb, conn, von=None, bis=None):
     ws = wb.create_sheet("Einnahmen")
-    kopf = ["Datum Zahlung", "Mieter", "Kategorie", "Betrag", "Verwendung", "Soll-Zeilen", "Quelle", "Kommentar"]
+    kopf = ["Datum Zahlung", "Mieter", "Kategorie", "Betrag", "Verwendung", "Soll-Zeilen", "Quelle", "Kommentar",
+            "Steueranteil %", "steuerrelevant €"]      # 0.15.0 (A-215): Spalten I/J
     for i, h in enumerate(kopf, 1):
         ws.cell(1, i, h).font = Font(bold=True)
     rows = conn.execute("""SELECT z.*, wk.text AS kategorie, k.name AS mieter,
@@ -122,21 +131,26 @@ def _sheet_einnahmen(wb, conn, von=None, bis=None):
           AND (? IS NULL OR COALESCE(z.steuerjahr, CAST(substr(z.datum_zahlung,1,4) AS INTEGER)) <= CAST(substr(?,1,4) AS INTEGER))
         ORDER BY z.datum_zahlung, z.id""", (von, von, bis, bis)).fetchall()
     summe = 0
+    summe_steuer = 0
     r_i = 1
     for z in rows:
         r_i += 1
-        summe += -z["betrag_cent"]
+        summe += -z["betrag_cent"]                      # 0.15.0 (A-215): „Summe Einnahmen“ bleibt voll
+        summe_steuer += auswertung.steuer_cent(-z["betrag_cent"], z["steueranteil_prozent"])
         vals = [_d(z["datum_zahlung"]), z["mieter"], z["kategorie"], _eur(-z["betrag_cent"]), z["verwendung"],
-                z["soll"], z["quelle"], z["notiz"]]
+                z["soll"], z["quelle"], z["notiz"], z["steueranteil_prozent"],
+                _eur(auswertung.steuer_cent(-z["betrag_cent"], z["steueranteil_prozent"]))]
         for i, v in enumerate(vals, 1):
             c = ws.cell(r_i, i, v)
-            if i == 4:
+            if i in (4, 10):
                 c.number_format = EURO
             elif i == 1:
                 c.number_format = DATUM
     ws.cell(r_i + 2, 3, "Summe Einnahmen:").font = Font(bold=True)
     c = ws.cell(r_i + 2, 4, _eur(summe)); c.number_format = EURO
-    for col, wd in zip("ABCDEFGH", (14, 24, 16, 14, 36, 28, 18, 30)):
+    ws.cell(r_i + 4, 3, "Summe steuerrelevant:").font = Font(bold=True)
+    c = ws.cell(r_i + 4, 4, _eur(summe_steuer)); c.number_format = EURO
+    for col, wd in zip("ABCDEFGHIJ", (14, 24, 16, 14, 36, 28, 18, 30, 14, 14)):
         ws.column_dimensions[col].width = wd
     return len(rows)
 
@@ -297,12 +311,14 @@ def vollexport_wb(conn, von=None, bis=None):
         ("Datum Rechnung", "datum"), ("Rechnungsnr.", "text"), ("Fälligkeit", "datum"), ("bezahlt", "text"),
         ("Datum Zahlung", "datum"), ("Quelle", "text"), ("Notiz", "text"), ("Mieter", "text"),
         ("Status", "text"), ("Storno zu ID", "int"), ("storniert durch ID", "int"), ("Herkunft", "text"),
-        ("Vorgang-ID", "int"), ("Beleg-Anhang-ID", "int"), ("mindert WEG-Topf", "text"), ("angelegt", "zeit")],
+        ("Vorgang-ID", "int"), ("Beleg-Anhang-ID", "int"), ("mindert WEG-Topf", "text"), ("Steueranteil %", "int"),
+        ("angelegt", "zeit")],
         ([z["id"], z["jahr"], z["steuerjahr"], z["nr"], z["richtung"], z["kategorie"], z["steuerart"], z["verwendung"],
           z["empfaenger"], _eur_c(z["betrag_cent"]), "ja" if z["betrag_fehlt"] else None, _dz(z, "datum_rechnung"),
           z["rechnungsnr"], _dz(z, "faellig"), z["bezahlt"], _dz(z, "datum_zahlung"), z["quelle"], z["notiz"],
           z["mieter"], z["status"], z["storno_von_id"], z["storniert_durch_id"],
-          z["herkunft"], z["vorgang_id"], z["beleg_dokument_id"], "ja" if z["weg_topf"] else None, _zeit(z["erstellt"])] for z in zrows))
+          z["herkunft"], z["vorgang_id"], z["beleg_dokument_id"], "ja" if z["weg_topf"] else None,
+          z["steueranteil_prozent"], _zeit(z["erstellt"])] for z in zrows))
     zids = {z["id"] for z in zrows}
 
     anzahl["Mietverhältnisse"] = _blatt(wb, "Mietverhältnisse", [
