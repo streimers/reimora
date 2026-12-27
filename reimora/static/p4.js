@@ -431,7 +431,7 @@ async function viewMietverhaeltnis(id) {
               if ((p.aenderung.notiz || "") !== (o.notiz || "")) felder.notiz = p.aenderung.notiz;
             }
           } else {
-            const nameNeu = p.aenderung.name ?? p.name;
+            const nameNeu = p.aenderung.name ?? p.name ?? "";
             if (nameNeu !== (o.name || "")) felder.name = nameNeu;             // nur echte Änderungen senden (ein Name legt Kontakte an)
             if ((p.aenderung.verhaeltnis || "") !== (o.verhaeltnis || "")) felder.verhaeltnis = p.aenderung.verhaeltnis;
             if (p.rolle === "Mitbewohner") {
