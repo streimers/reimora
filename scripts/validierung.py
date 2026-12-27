@@ -449,21 +449,22 @@ def flows(br: Browser, pw: str, out: Path, r: Bericht) -> None:
     br.wait_bis('!!document.querySelector("input[type=password]")')
     br.eval(f'(() => {{ const p = document.querySelector("input[type=password]"); p.value = {json.dumps(pw)}; p.dispatchEvent(new Event("input", {{bubbles:true}})); }})()')
     br.eval('(() => { const b = [...document.querySelectorAll("button")].find(x => /anmelden/i.test(x.innerText)); b && b.click(); })()')
-    angemeldet = br.wait_bis('location.hash.includes("dashboard") && document.querySelector("main")?.innerText.toLowerCase().includes("beglichen")')
+    angemeldet = br.wait_bis('location.hash.includes("dashboard") && document.querySelector("main")?.innerText.toLowerCase().includes("saldo")')
     r.check(angemeldet, "Login: richtiges Passwort führt zum Dashboard")
 
     # 2) Dashboard-Zahlen gegen API
-    br.wait_bis('document.querySelector("main")?.innerText.toLowerCase().includes("beglichen")')
-    # 0.13.1 (Q-1): Kachel „Beglichen“ summiert über alle Jahre — Vergleich gegen uebersicht.alle
-    bezahlt_api = br.eval(r"""(async () => JSON.stringify((await (await fetch("/api/uebersicht")).json()).alle))()""")
-    bezahlt_ui = br.eval(r"""(() => { const m = document.querySelector("main").innerText; const x = m.match(/^Beglichen\n([^\n]+)/mi); return x ? x[1].trim() : null; })()""")
-    if isinstance(bezahlt_api, dict) and bezahlt_api.get("bezahlt_cent") is not None and bezahlt_ui:
-        cent = bezahlt_api["bezahlt_cent"]
-        soll = f"{cent / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")   # 266.379,02
-        r.check(bezahlt_ui.startswith(soll), "Dashboard: Beglichen == API /uebersicht (alle Jahre)",
-                f"UI {bezahlt_ui} / API {soll} €")
+    br.wait_bis('document.querySelector("main")?.innerText.toLowerCase().includes("saldo")')
+    # 0.14.9 (A-206): Die Kachel „Beglichen über alle Jahre" heißt jetzt „Saldo" (laufendes Jahr),
+    # Wert = einnahmen_alle_cent − gesamt_cent aus /api/uebersicht.werte (wie saldoJahr in app.js)
+    ueb_api = br.eval(r"""(async () => JSON.stringify((await (await fetch("/api/uebersicht")).json()).werte))()""")
+    saldo_ui = br.eval(r"""(() => { const m = document.querySelector("main").innerText; const x = m.match(/^Saldo\n([^\n]+)/mi); return x ? x[1].trim() : null; })()""")
+    if isinstance(ueb_api, dict) and ueb_api.get("einnahmen_alle_cent") is not None and ueb_api.get("gesamt_cent") is not None and saldo_ui:
+        cent = ueb_api["einnahmen_alle_cent"] - ueb_api["gesamt_cent"]
+        soll = f"{cent / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        r.check(saldo_ui.strip() == f"{soll} €", "Dashboard: Saldo == API /uebersicht (laufendes Jahr)",
+                f"UI {saldo_ui} / API {soll} €")
     else:
-        r.warn("Dashboard: Beglichen == API", f"nicht vergleichbar (UI={bezahlt_ui!r})")
+        r.warn("Dashboard: Saldo == API", f"nicht vergleichbar (UI={saldo_ui!r})")
 
     # 3) Buchung erfassen
     br.open(URL + "/#/buchungen?neu=1")
