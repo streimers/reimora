@@ -457,7 +457,7 @@ async function viewDashboard() {
         : kuenftig.length ? [h("p", { class: "muted" }, "Keine."), h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
           h("div", { class: "t" }, m.mieter || "–"), h("div", { class: "s" }, `${m.objekt} · ab ${fmtD(m.beginn)}`),
           h("div", { class: "b" }, h("span", { class: "tag" }, "künftig")))))]
-        : h("p", { class: "muted" }, "Keine."),
+        : h("div", {}, h("p", { class: "muted" }, "Keine."), h("p", { class: "muted" }, "Noch kein Mietverhältnis angelegt — unter Daten → Mietverhältnisse anlegen.")),
       h("h2", {}, `Tickets (${u.vorgaenge.offen_gesamt} offen)`), ticketBlock(u.vorgaenge),
       // 0.13.1 (Q-2): untere Karte — nur aktuelles Jahr, Einnahmen · Ausgaben · Saldo, keine Grafik
       h("section", { class: "year-values-section" },

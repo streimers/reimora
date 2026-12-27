@@ -12,7 +12,9 @@ ALTE_TEXTE = [
     "Keine Zähler. Die", "Keine Verträge. Die", "Keine Darlehen. Je", "Noch keine Einheiten.",
     "Noch keine Ereignisse.", "Keine offenen Monate.", "Keine offenen Tickets.",
     "Keine Frist überfällig", "Keine Buchungen.", "Nichts gefunden.",
-    "Zurzeit läuft kein Mietverhältnis.", "Noch kein Mietverhältnis angelegt.",
+    "Zurzeit läuft kein Mietverhältnis.",
+    # „Noch kein Mietverhältnis angelegt — unter Daten → Mietverhältnisse anlegen." bleibt als
+    # eigener Bedienhilfe-Absatz unter dem Leertext „Keine." (Luna-Befund WP10).
     "Noch keine Exporte.", "Noch keine DB-Abzüge.", "Keine Historie.", "Keine Tickets.",
 ]
 
@@ -45,6 +47,7 @@ def test_leere_historie_sichtbar_keine():
     p6 = (STATIC / "p6.js").read_text(encoding="utf-8")
     block = p6.split("async function verlaufBlock(")[1].split("\n}")[0]
     assert 'if (!eintraege.length) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Keine."));' in block
+    assert 'if (fehler) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Historie konnte nicht geladen werden."));' in block
     assert "return null" not in block
 
 

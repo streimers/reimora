@@ -429,9 +429,10 @@ async function viewKreditrate(did, periode) {
 // ---------------------------------------------------------------- Verlauf (B6): Änderungshistorie je Datensatz
 // 0.13.1 (L-09): Änderungshistorie heißt überall „Historie“ und ist einheitlich klappbar
 async function verlaufBlock(tabelle, id, titel = "Historie") {
-  let eintraege = [];
-  try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { /* ohne Verlauf darstellen */ }
-  // 1.0.0 (Sören 27.12.2026): leere Historie sichtbar „Keine." (konsequent zu allen Leerlisten)
+  let eintraege = [], fehler = false;
+  try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { fehler = true; }
+  // 1.0.0: Fehler nicht als leeren Verlauf ausgeben; leere Historie sichtbar „Keine." (Sören 27.12.2026)
+  if (fehler) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Historie konnte nicht geladen werden."));
   if (!eintraege.length) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Keine."));
   return h("details", { class: "historie" }, h("summary", {}, `${titel} (${eintraege.length})`),
     h("div", { class: "liste" }, eintraege.map((v) => h("div", { class: "item" },
