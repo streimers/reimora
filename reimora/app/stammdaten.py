@@ -416,6 +416,8 @@ def _objekt_pruefen(conn, w: dict, alt: sqlite3.Row | None = None) -> dict:
         raise Fehler("afa_methode: linear|degressiv")
     if methode and not beginn:
         raise Fehler("afa_beginn fehlt (JJJJ-MM) — AfA braucht einen Beginn")
+    if methode == "degressiv" and not wechsel:      # 1.0.0 (WP5): Pflichtfeld
+        raise Fehler("afa_wechsel_jahr: Pflicht bei degressiver AfA")
     if wechsel is not None:
         if methode != "degressiv":
             raise Fehler("afa_wechsel_jahr: nur bei afa_methode=degressiv")

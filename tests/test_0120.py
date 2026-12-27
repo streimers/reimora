@@ -84,7 +84,7 @@ def test_frische_und_migrierte_db_gleicher_seed(data_dir, tmp_path):
 # ---------------------------------------------------------------- S1: Objektfelder
 def test_objekt_steuerfelder_anlegen_aendern_loeschen(conn):
     o = stammdaten.objekt_anlegen(conn, {"bezeichnung": "G24", "bodenwert": "15.710,31",
-                                         "afa_beginn": "2027-01", "afa_methode": "degressiv"})
+                                         "afa_beginn": "2027-01", "afa_methode": "degressiv", "afa_wechsel_jahr": 2041})
     assert (o["bodenwert_cent"], o["afa_beginn"], o["afa_methode"]) == (1571031, "2027-01", "degressiv")
     d = stammdaten.objekt_detail(conn, o["id"])["steuer"]
     assert d is not None and d["gebaeude_basis_cent"] == 0
@@ -110,7 +110,8 @@ def test_afa_nur_an_einem_objekt(conn):
         stammdaten.objekt_anlegen(conn, {"bezeichnung": "B", "afa_beginn": "2028-01", "afa_methode": "linear"})
     b = stammdaten.objekt_anlegen(conn, {"bezeichnung": "B"})
     with pytest.raises(Fehler, match="nur an einem Objekt"):
-        stammdaten.objekt_aendern(conn, b["id"], {"afa_methode": "degressiv", "afa_beginn": "2028-01"}, wer="t")
+        stammdaten.objekt_aendern(conn, b["id"], {"afa_methode": "degressiv", "afa_beginn": "2028-01",
+                                                 "afa_wechsel_jahr": 2041}, wer="t")   # Wechseljahr sonst vor der Objekt-Prüfung
 
 
 # ---------------------------------------------------------------- S2: AfA-Golden
@@ -119,7 +120,7 @@ def _goldendb(conn, basis=True):
     basis=True — nach dem Fixture-Import stehen die AfA-Buchungen schon da); Küchen-Buchung wird
     auf bezahlt 2027-01 gestellt (Start der Küchen-AfA)."""
     stammdaten.objekt_anlegen(conn, {"bezeichnung": "G24", "bodenwert_cent": 1571031,
-                                     "afa_beginn": "2027-01", "afa_methode": "degressiv"})
+                                     "afa_beginn": "2027-01", "afa_methode": "degressiv", "afa_wechsel_jahr": 2041})
     if basis:
         core.zahlung_anlegen(conn, {"verwendung": "AfA Basis", "betrag_cent": 51887980, "richtung": "Ausgabe",
                                     "kategorie": "Kaufpreis", "steuerart": "AfA Wohnung", "bezahlt": "nein",
@@ -148,7 +149,7 @@ def test_afa_golden_tabelle(conn):
     assert r[2029]["afa_wohnung_cent"] == 2270552                 # 22.705,52 €
     assert r[2027]["afa_kueche_cent"] == 90000                    # 900,00 € (12/120 Monate)
     d = stammdaten.objekt_detail(conn, 1)["steuer"]
-    assert d["empfohlenes_wechsel_jahr"] == 2041
+    assert d["afa_wechsel_jahr"] == 2041 and d["empfohlenes_wechsel_jahr"] is None   # gesetzt → kein Vorschlag mehr
     # Wechseljahr 2041: Restwert ÷ 19 Restjahre = 12.914,90 €
     stammdaten.objekt_aendern(conn, 1, {"afa_wechsel_jahr": 2041}, wer="t")
     r = {x["jahr"]: x for x in afa.jahresreihe(conn)}
@@ -158,7 +159,7 @@ def test_afa_golden_tabelle(conn):
 
 def test_afa_linear_golden_und_summe(conn):
     _goldendb(conn)
-    stammdaten.objekt_aendern(conn, 1, {"afa_methode": "linear"}, wer="t")
+    stammdaten.objekt_aendern(conn, 1, {"afa_methode": "linear", "afa_wechsel_jahr": ""}, wer="t")   # linear: Wechseljahr leeren
     reihe = afa.jahresreihe(conn)
     assert reihe[0]["jahr"] == 2027 and reihe[0]["afa_wohnung_cent"] == 1509508    # 15.095,08 €
     assert reihe[-1]["restwert_cent"] == 0                    # bis zur vollen Absetzung
@@ -175,7 +176,8 @@ def test_afa_degressiv_mit_wechsel_summe_gleich_basis(conn):
 
 
 def test_afa_startmonat_maerz_zehn_zwoelftel(conn):
-    stammdaten.objekt_anlegen(conn, {"bezeichnung": "X", "afa_beginn": "2027-03", "afa_methode": "degressiv"})
+    stammdaten.objekt_anlegen(conn, {"bezeichnung": "X", "afa_beginn": "2027-03", "afa_methode": "degressiv",
+                                     "afa_wechsel_jahr": 2041})
     core.zahlung_anlegen(conn, {"verwendung": "Basis", "betrag_cent": 1200000, "richtung": "Ausgabe",
                                 "kategorie": "Kaufpreis", "steuerart": "AfA Wohnung", "bezahlt": "nein",
                                 "datum_rechnung": "2026-01-05"})
@@ -220,7 +222,7 @@ def test_afa_ohne_methode_leer(conn):
 
 def test_bodenwert_groesser_basis_fehler(conn):
     stammdaten.objekt_anlegen(conn, {"bezeichnung": "Klein", "bodenwert_cent": 1000000,
-                                     "afa_beginn": "2027-01", "afa_methode": "degressiv"})
+                                     "afa_beginn": "2027-01", "afa_methode": "degressiv", "afa_wechsel_jahr": 2041})
     core.zahlung_anlegen(conn, {"verwendung": "Basis", "betrag_cent": 500000, "richtung": "Ausgabe",
                                 "kategorie": "Kaufpreis", "steuerart": "AfA Wohnung", "bezahlt": "nein",
                                 "datum_rechnung": "2026-01-05"})

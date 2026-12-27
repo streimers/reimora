@@ -85,12 +85,22 @@ function objektFelder(o) {
   const bw = h("input", { inputmode: "decimal", placeholder: "z. B. 15.710,31", value: o.bodenwert_cent ? cents(o.bodenwert_cent) : "" });
   const ab = h("input", { type: "month", value: o.afa_beginn || "" });
   const am = h("select", {}, opts([["", "keine AfA"], ["linear", "linear (3 %)"], ["degressiv", "degressiv (5 % Restwert)"]], o.afa_methode || ""));
-  const wj = h("input", { type: "number", min: 1980, max: 2100, placeholder: "lohnt erst unter 20 Restjahren", value: o.afa_wechsel_jahr || "" });
+  // 1.0.0 (WP5): Wechseljahr nur bei degressiver AfA sichtbar, dort Pflicht; Vorschlag aus o.steuer
+  const wj = h("input", { type: "number", min: 1980, max: 2100, placeholder: "z. B. 2041", value: o.afa_wechsel_jahr || "" });
+  const wjFeld = fld("Wechseljahr linear (Pflicht bei degressiv)", wj);
+  const syncWj = () => {
+    const deg = am.value === "degressiv";
+    wjFeld.hidden = !deg; wj.required = deg;
+    if (deg && !wj.value) wj.value = o.steuer?.empfohlenes_wechsel_jahr || 2041;   // Vorschlag
+    if (!deg) wj.value = "";
+  };
+  am.addEventListener("change", syncWj);
+  syncWj();
   const werte = () => ({ typ: typ.value, bezeichnung: b.value, einheit: leer(ei.value), adresse: leer(ad.value), stellplatz: leer(sp.value), keller: leer(ke.value), notiz: leer(no.value),
     bodenwert: leer(bw.value), afa_beginn: leer(ab.value), afa_methode: leer(am.value), afa_wechsel_jahr: leer(String(wj.value)) });
   return { werte, felder: [fld("Bezeichnung", b), fld("Art", typ), fld("Einheit", ei), fld("Adresse", ad, "voll"), fld("Stellplatz", sp), fld("Keller", ke), fld("Notiz", no, "voll"),
     h("div", { class: "voll" }, h("strong", {}, "Steuer (optional)")),
-    fld("Bodenwert €", bw), fld("AfA-Beginn", ab), fld("AfA-Methode", am), fld("Wechseljahr linear (nur degressiv)", wj)] };
+    fld("Bodenwert €", bw), fld("AfA-Beginn", ab), fld("AfA-Methode", am), wjFeld] };
 }
 
 async function datenObjekte(box, neu) {
@@ -114,7 +124,7 @@ async function viewObjekt(id) {
     const [o, kontakte, vopt] = await Promise.all([api("/objekte/" + id), api("/kontakte"), api("/vorgaenge/optionen")]); const msg = h("div");
     const titelEl = document.querySelector(".page-title"), unterEl = document.querySelector(".page-date");
     if (titelEl) titelEl.textContent = o.bezeichnung;
-    if (unterEl) unterEl.textContent = o.adresse || "";   // 0.13.0: Titel = Objektname, Untertitel = Adresse
+    if (unterEl) unterEl.textContent = o.typ || "";   // 1.0.0 (WP5): Untertitel = Art statt Adresse
     aktionen.replaceChildren(h("button", { class: "sek gefahr", type: "button", onclick: () => loesche("objekt", id, `Objekt „${o.bezeichnung}“`, () => { location.hash = "#/daten/objekte"; }, msg) }, "Objekt löschen"));
     const neu = () => viewObjekt(id);
     const f = objektFelder(o);
@@ -124,32 +134,31 @@ async function viewObjekt(id) {
       try { await api("/objekte/" + id, { method: "PUT", json: { ...f.werte(), grund: grund.value } }); objektLabelPromise = null; viewObjekt(id); } catch (err) { meldung(msg, err.message); }
     } }, ...f.felder, fld("Begründung", grund, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
       abbrechenPlatz(() => form, () => form.closest("details")?.removeAttribute("open"))), msg);   // W3 (0.12.0: TDZ-Fix)
-    const s = o.steuer;
+    const s = o.steuer || null;
+    // 1.0.0 (WP5): Steuerblock nur Tabelle + Hinweise — die Angaben stehen oben in den Eckdaten
     const steuerBlock = !s ? null : h("section", {},
-      h("h2", {}, "Steuer"),
-      kv([["Bodenwert", s.bodenwert_cent != null ? euro(s.bodenwert_cent) : null],
-        ["Gebäude-AfA-Basis", euro(s.gebaeude_basis_cent)], ["Küchen-Basis", euro(s.kuechen_basis_cent)],
-        ["AfA-Methode", s.afa_methode === "linear" ? "linear (3 %)" : s.afa_methode === "degressiv" ? "degressiv (5 % Restwert)" : null],
-        ["AfA-Beginn", s.afa_beginn], ["Wechseljahr linear", s.afa_wechsel_jahr ? String(s.afa_wechsel_jahr) : null],
-        ["Restwert (letzte Zeile)", s.restwert_cent != null ? euro(s.restwert_cent) : null]]),
-      s.afa_wechsel_jahr == null && s.empfohlenes_wechsel_jahr ? h("p", { class: "muted" }, `Wechsel auf linear lohnt ab ${s.empfohlenes_wechsel_jahr}.`) : null,
-      s.kuechen_basis_cent > 0 && s.reihe.some((r) => r.afa_kueche_cent > 0)
-        ? h("p", { class: "muted" }, "Küche: AfA beginnt mit der Zahlung (vereinbarte Regel) — Nutzungsbeginn ggf. mit dem Steuerberater abgleichen.") : null,
-      s.kuechen_basis_cent > 0 && !s.reihe.some((r) => r.afa_kueche_cent > 0)
-        ? h("p", { class: "muted" }, "Küche: AfA beginnt mit der Zahlung.") : null,
+      h("h2", {}, "Steuer (AfA)"),
       // 0.13.1 (L-66/Q-8): AfA-Reihe als Tabelle mit Spalten Jahr · AfA Wohnung · AfA Küche · Restwert · Hinweis
-      // (ersetzt die Liste ohne Kopf und die separate Hinweis-Liste)
       s.reihe.length ? h("table", { class: "afa-tabelle", tabindex: "0", "aria-label": "AfA-Tabelle, seitlich scrollbar" },
         h("thead", {}, h("tr", {}, h("th", {}, "Jahr"), h("th", {}, "AfA Wohnung"), h("th", {}, "AfA Küche"), h("th", {}, "Restwert"), h("th", {}, "Hinweis"))),
         h("tbody", {}, s.reihe.map((r) => h("tr", {},
           h("td", {}, String(r.jahr)), h("td", {}, euro(r.afa_wohnung_cent)), h("td", {}, euro(r.afa_kueche_cent)),
-          h("td", {}, euro(r.restwert_cent)), h("td", {}, r.hinweis || ""))))) : null);
-    // 0.13.1 (L-11/L-69): Info-Karte mit den Stammdaten vor dem Bearbeiten
+          h("td", {}, euro(r.restwert_cent)), h("td", {}, r.hinweis || ""))))) : null,
+      s.afa_wechsel_jahr == null && s.empfohlenes_wechsel_jahr ? h("p", { class: "muted" }, `Wechsel auf linear lohnt ab ${s.empfohlenes_wechsel_jahr}.`) : null,
+      s.kuechen_basis_cent > 0 && s.reihe.some((r) => r.afa_kueche_cent > 0)
+        ? h("p", { class: "muted" }, "Küche: AfA beginnt mit der Zahlung (vereinbarte Regel) — Nutzungsbeginn ggf. mit dem Steuerberater abgleichen.") : null,
+      s.kuechen_basis_cent > 0 && !s.reihe.some((r) => r.afa_kueche_cent > 0)
+        ? h("p", { class: "muted" }, "Küche: AfA beginnt mit der Zahlung.") : null);
+    // 0.13.1 (L-11/L-69): Info-Karte mit den Stammdaten vor dem Bearbeiten;
+    // 1.0.0 (WP5): ohne „Bezeichnung“ (Titel), Steuerangaben ans Ende — Reihenfolge wie im Entwurf
     box.replaceChildren(h("a", { href: "#/daten/objekte" }, "← Objekte"),
-      kv([["Art", o.typ], ["Bezeichnung", o.bezeichnung], ["Einheit", o.einheit], ["Adresse", o.adresse],
-        ["Stellplatz", o.stellplatz], ["Keller", o.keller], ["Notiz", o.notiz]]),
+      kv([["Art", o.typ], ["Einheit", o.einheit], ["Adresse", o.adresse],
+        ["Stellplatz", o.stellplatz], ["Keller", o.keller], ["Notiz", o.notiz],
+        ["Bodenwert", s?.bodenwert_cent != null ? euro(s.bodenwert_cent) : null],
+        ["AfA-Beginn", s?.afa_beginn || null],
+        ["AfA-Methode", s?.afa_methode === "linear" ? "linear (3 %)" : s?.afa_methode === "degressiv" ? "degressiv (5 % Restwert)" : null],
+        ["Wechseljahr linear", s?.afa_wechsel_jahr ? String(s.afa_wechsel_jahr) : null]]),
       bearbeitenKlapp("Bearbeiten", form),
-      steuerBlock,
       h("h2", {}, "Mietverhältnisse"), o.mietverhaeltnisse.length ? h("div", { class: "liste" }, o.mietverhaeltnisse.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
         h("div", { class: "t" }, m.mieter || "(ohne Mieter)"), h("div", { class: "s" }, `ab ${fmtD(m.beginn)}${m.ende ? " bis " + fmtD(m.ende) : ""}`), h("div", { class: "b" }, mvTag(m)))))
         : leerText(),
@@ -157,6 +166,7 @@ async function viewObjekt(id) {
       ticketBereich(o.tickets, ticketForm(vopt, kontakte)),
       zaehlerBlock(o, neu),
       darlehenBlock(o, kontakte, neu), vertragBlock(o, kontakte, neu),
+      steuerBlock,
       await verlaufBlock("objekt", id));   // 0.13.1 (L-10): Löschen steht oben rechts
     springeZuEintrag();
   });
