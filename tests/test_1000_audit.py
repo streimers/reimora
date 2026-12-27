@@ -14,10 +14,9 @@ def test_handwerker_ueberall_entfernt():
     # Der Hinweis-Kommentar zum Redirect ist erlaubt; aktiver Code nicht
     assert "seite === \"handwerker\"" not in JS["p4.js"]
     assert "Handwerker" not in JS["app.js"]
-    # p4.js darf „handwerker" nur im Redirect-Kommentar nennen
+    # „handwerker" darf in p4.js nur im Kommentar vorkommen, nie im Code
     for zeile in JS["p4.js"].split("\n"):
-        if "handwerker" in zeile.lower():
-            assert zeile.strip().startswith("//") or "//" in zeile.split("handwerker")[0] or "location.replace" in zeile, zeile
+        assert "handwerker" not in zeile.split("//")[0].lower(), zeile
 
 
 def test_daten_uebersicht_vier_kacheln():
@@ -31,8 +30,8 @@ def test_daten_uebersicht_vier_kacheln():
 
 def test_ticket_detail_kontaktlink_ohne_von():
     p2 = JS["p2.js"]
-    assert '"#/kontakt/" + v.kontakt_id' in p2
-    assert "#/kontakt/" in p2 and "handwerker" not in p2
+    assert 'h("a", { href: "#/kontakt/" + v.kontakt_id }, v.kontakt)' in p2
+    assert "?von=" not in p2 and "handwerker" not in p2
 
 
 def test_tickets_klappzeile_statt_textlink():
@@ -58,4 +57,5 @@ def test_suche_platzhalter_und_leertext():
 def test_keine_inline_styles_in_neuen_laufenden_seiten():
     """CSP: style-src 'self' — style-Attribute sind in den Skripten verboten (Muster aus 0.9.3)."""
     for name, text in JS.items():
-        assert not re.search(r'style:\s*"', text), name
+        assert not re.search(r"""style\s*:\s*["']""", text), name     # style: "…" / style: '…'
+        assert not re.search(r"""style\s*=\s*["']""", text), name     # style="…" (HTML-String)

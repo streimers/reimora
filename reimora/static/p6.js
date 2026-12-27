@@ -430,7 +430,8 @@ async function viewKreditrate(did, periode) {
 // 0.13.1 (L-09): Änderungshistorie heißt überall „Historie“ und ist einheitlich klappbar
 async function verlaufBlock(tabelle, id, titel = "Historie") {
   let eintraege = [], fehler = false;
-  try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); } catch (_) { fehler = true; }
+  try { eintraege = await api(`/verlauf?tabelle=${tabelle}&id=${id}`); }
+  catch (e) { if (e.message === "Anmeldung erforderlich") throw e; fehler = true; }   // Anmeldung nicht als Ladefehler verschlucken
   // 1.0.0: Fehler nicht als leeren Verlauf ausgeben; leere Historie sichtbar „Keine." (Sören 27.12.2026)
   if (fehler) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Historie konnte nicht geladen werden."));
   if (!eintraege.length) return h("section", {}, h("h2", {}, titel), h("p", { class: "muted" }, "Keine."));
