@@ -173,8 +173,13 @@ def person_aendern(conn, mid, pid, felder: dict, wer="App") -> dict:
     if not alt:
         raise Fehler("Person nicht gefunden")
     with tx(conn):
-        # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht)
-        q = _person_pruefen(conn, {**dict(alt), **felder}, alt["rolle"])
+        # WP4a: _person_pruefen legt Kontakte an → in derselben Transaktion (tx verschachtelt nicht).
+        # Ausdrücklich neuer Name ohne kontakt_id (Mieter): Kontakt über den Namen auflösen/anlegen,
+        # statt die geerbte kontakt_id zu behalten (sonst bliebe der neue Name wirkungslos).
+        basis = dict(alt)
+        if felder.get("name") and not felder.get("kontakt_id") and alt["rolle"] == "Mieter":
+            basis["kontakt_id"] = None
+        q = _person_pruefen(conn, {**basis, **felder}, alt["rolle"])
         conn.execute("UPDATE mietverhaeltnis_person SET kontakt_id=?, name=?, verhaeltnis=?, einzug=?, auszug=?, notiz=? WHERE id=?",
                      (q["kontakt_id"], q["name"], q["verhaeltnis"], q["einzug"], q["auszug"], q["notiz"], pid))
         log_aenderung(conn, "mietverhaeltnis", mid, wer, "Person geändert", alt["name"], dict(alt))
@@ -293,7 +298,8 @@ def _rolle_id(conn, rolle) -> int:
     """Rolle (Text, Groß/Klein egal) → id; unbekannt/leer → „Sonstiges“, fehlt sie → erster Eintrag alphabetisch."""
     text = str(rolle).strip() if rolle not in (None, "") else "Sonstiges"
     for kandidat in (text, "Sonstiges"):
-        r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text=?", (kandidat,)).fetchone()
+        r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text=? COLLATE NOCASE",
+                         (kandidat,)).fetchone()
         if r:
             return r["id"]
     r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()

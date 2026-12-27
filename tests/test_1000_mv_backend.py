@@ -94,6 +94,27 @@ def test_person_aendern_mieter_ohne_kontakt_legt_kontakt_an(conn):
     assert kontakt_rolle(conn, "Neu Name") == "Mieter"
 
 
+def test_person_aendern_mieter_neuer_name_wechselt_kontakt(conn):
+    """Luna-Befund WP4a: name ohne kontakt_id auch bei einem Mieter mit vorhandener kontakt_id."""
+    oid = objekt(conn, "Wohnung WP4a")
+    mv = stammdaten.mv_neu(conn, {"objekt_id": oid, "beginn": config.heute().isoformat(),
+                                  "mieter": [{"name": "Max Mustermann"}]}, wer="t")
+    pid = mv["personen"][0]["id"]
+    d = stammdaten.person_aendern(conn, mv["id"], pid, {"name": "Moritz Muster"}, wer="t")
+    p = [p for p in d["personen"] if p["id"] == pid][0]
+    kid = conn.execute("SELECT id FROM kontakt WHERE name='Moritz Muster'").fetchone()[0]
+    assert p["kontakt_id"] == kid and p["name"] == "Moritz Muster"
+    assert kontakt_rolle(conn, "Moritz Muster") == "Mieter"
+
+
+def test_rolle_id_kleinschreibung_und_fallback(conn):
+    mieter = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text='Mieter'").fetchone()[0]
+    sonst = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text='Sonstiges'").fetchone()[0]
+    assert stammdaten._rolle_id(conn, "mieter") == mieter
+    assert stammdaten._rolle_id(conn, "Unbekannte Rolle") == sonst
+    assert stammdaten._rolle_id(conn, None) == sonst
+
+
 def test_soll_guard_vergangener_und_laufender_monat(conn):
     jetzt = config.heute().strftime("%Y-%m")
     vergangen = core._month_add(jetzt, -2)
