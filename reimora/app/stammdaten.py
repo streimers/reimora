@@ -177,7 +177,8 @@ def person_aendern(conn, mid, pid, felder: dict, wer="App") -> dict:
         # Ausdrücklich neuer Name ohne kontakt_id (Mieter): Kontakt über den Namen auflösen/anlegen,
         # statt die geerbte kontakt_id zu behalten (sonst bliebe der neue Name wirkungslos).
         basis = dict(alt)
-        if felder.get("name") and not felder.get("kontakt_id") and alt["rolle"] == "Mieter":
+        if (felder.get("name") and str(felder["name"]).strip() != (alt["name"] or "").strip()
+                and not felder.get("kontakt_id") and alt["rolle"] == "Mieter"):
             basis["kontakt_id"] = None
         q = _person_pruefen(conn, {**basis, **felder}, alt["rolle"])
         conn.execute("UPDATE mietverhaeltnis_person SET kontakt_id=?, name=?, verhaeltnis=?, einzug=?, auszug=?, notiz=? WHERE id=?",
@@ -297,15 +298,15 @@ def _holen(conn, tabelle, rid):
 def _rolle_id(conn, rolle) -> int:
     """Rolle (Text, Groß/Klein egal) → id; unbekannt/leer → „Sonstiges“, fehlt sie → erster Eintrag alphabetisch."""
     text = str(rolle).strip() if rolle not in (None, "") else "Sonstiges"
+    # casefold in Python statt COLLATE NOCASE: NOCASE faltet nur ASCII (Ä/ä bliebe ungleich)
+    zeilen = conn.execute("SELECT id, text FROM werteliste WHERE liste='kontakt_rolle' ORDER BY id").fetchall()
     for kandidat in (text, "Sonstiges"):
-        r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' AND text=? COLLATE NOCASE",
-                         (kandidat,)).fetchone()
-        if r:
-            return r["id"]
-    r = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()
-    if not r:
+        treffer = [r["id"] for r in zeilen if (r["text"] or "").casefold() == kandidat.casefold()]
+        if treffer:
+            return treffer[0]                     # bei mehreren Treffern der älteste (ORDER BY id)
+    if not zeilen:
         raise Fehler("Werteliste Kontakt-Rolle ist leer")
-    return r["id"]
+    return conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()["id"]
 
 
 def _kontakt_sicherstellen(conn, name, rolle_text) -> int:

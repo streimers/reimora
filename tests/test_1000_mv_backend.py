@@ -113,6 +113,10 @@ def test_rolle_id_kleinschreibung_und_fallback(conn):
     assert stammdaten._rolle_id(conn, "mieter") == mieter
     assert stammdaten._rolle_id(conn, "Unbekannte Rolle") == sonst
     assert stammdaten._rolle_id(conn, None) == sonst
+    # ohne „Sonstiges" greift der erste Eintrag alphabetisch (Luna-Befund zum Fallback)
+    conn.execute("DELETE FROM werteliste WHERE liste='kontakt_rolle' AND text='Sonstiges'")
+    erster = conn.execute("SELECT id FROM werteliste WHERE liste='kontakt_rolle' ORDER BY text LIMIT 1").fetchone()[0]
+    assert stammdaten._rolle_id(conn, "Unbekannte Rolle") == erster
 
 
 def test_soll_guard_vergangener_und_laufender_monat(conn):
