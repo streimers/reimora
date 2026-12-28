@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3 — Tickets: Filterbreite/Zähler wie die Daten-Listen, Seitenabgleich in den Validierungen (28.12.2026)
+
+- **Version 1.0.3**, SW-Cache v53. Keine Backend-/Geld-/DB-Änderung.
+- **Tickets-Seite:** `.ticket-search` ist keine Zwei-Spalten-Grid mehr (das leere `auto`-Feld
+  erzeugte eine 8-px-Lücke → Suchfeld 8 px schmaler als Kopf/Liste). Suchfeld, Dropdown-Leiste,
+  „Suche“-Kopf mit Zähler und Ticketliste teilen jetzt mobil wie Desktop exakt dieselben Kanten;
+  Zähler trägt `class="muted"` wie in `filterListe`.
+- **Validierung:** neuer `seitenabgleich()` in `scripts/validierung.py` (mobil + Desktop): misst
+  auf Tickets, Buchungen, Mietverhältnisse, Objekte, Kontakte Feld-/Filterzeilen-/Dropdown-/
+  Kopf-/Listenkanten, Zähler rechts + Basis, h2-/Zähler-Größe, Farbe, Kopf→Feld-Abstand und
+  Feldhöhe gegen die Referenzseite (Toleranz 1 px). `scripts/mobil_check.py` prüft je Seite
+  zusätzlich Suchfeld-/Kopf-/Zählerkanten gegen die Liste (FAIL).
+- Tests `test_1003.py`.
+
 ## 1.0.2 — Kleinigkeiten: „Keine.“-Regel, Dashboard-Tickets, Filterbreite (28.12.2026)
 
 - **Version 1.0.2**, SW-Cache v52. Keine Änderung an Geld-/Summenlogik, keine DB-Migration.

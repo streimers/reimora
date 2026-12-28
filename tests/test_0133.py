@@ -33,7 +33,7 @@ def test_ticketliste_ohne_statusfilter_laedt_alle():
 
 
 def test_dashboard_tickets_aufklapper_statt_statuslink():
-    # 1.0.2 (Sören 28.12.2026): Dashboard listet alle offenen Tickets, > 3 über „alle anzeigen (N)“
+    # 1.0.3 (Sören 28.12.2026): Dashboard listet alle offenen Tickets, > 3 über „alle anzeigen (N)“
     app = lies("app.js")
     block = app.split("function ticketBlock(f)")[1].split("// ---------------------------------------------------------------- Dashboard")[0]
     assert "alle offenen Tickets" not in block
@@ -51,7 +51,7 @@ def test_weg_filter_beschriftung():
 
 
 def test_sw_cache_v35():
-    assert 'const SHELL = "reimora-shell-v52";' in lies("sw.js")   # 0.14.12: v46 → v47
+    assert 'const SHELL = "reimora-shell-v53";' in lies("sw.js")   # 0.14.12: v46 → v47
 
 
 def test_kategorie_filter_ueber_werteliste(conn):

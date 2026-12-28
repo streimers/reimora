@@ -94,8 +94,17 @@ MOBIL_EVAL = r"""
                w: Math.round(r.width), h: Math.round(r.height) };
     })
     .filter((x) => x.w < 40 || x.h < 40);
+  const lr = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)]; };
+  const lListe = [...document.querySelectorAll("main .liste")].find(sichtbar);
+  const lInp = [...document.querySelectorAll("main input.breit, main input[type=search]")].find(sichtbar);
+  const lH2 = [...document.querySelectorAll("main h2")].find((e) => sichtbar(e) && (e.innerText || "").trim() === "Suche");
+  const lHead = lH2 ? lH2.closest(".listHead") : null;
+  const lZ = lHead ? [...lHead.querySelectorAll("span")].find((e) => sichtbar(e) && /\d/.test(e.innerText || "")) : null;
+  const layout = { liste: lr(lListe), inp: lr(lInp), head: lr(lHead), z: lr(lZ),
+                   inpCls: lInp ? String(lInp.parentElement.className || lInp.parentElement.tagName) : null };
   return JSON.stringify({
     hash: location.hash,
+    layout,
     h1: h1 ? h1.innerText.trim() : null,
     overflow, ueber, scrollX, labels, klein, bad,
     mai: (document.querySelector("main")?.innerText || "").trim().length,
@@ -225,6 +234,16 @@ def main() -> int:
                 fail(name, f"horiz. Überlauf {info['overflow']} px" + (f" ({'; '.join(info.get('ueber') or [])})" if info.get("ueber") else ""))
             if info.get("scrollX"):
                 warn(name, f"horizontaler Scroll-Container: {', '.join(info['scrollX'])}")
+            # Layout-Abgleich (1.0.3): Suchfeld, Kopfzeile und Zähler teilen die Kanten der Liste
+            lay = info.get("layout") or {}
+            L, I = lay.get("liste"), lay.get("inp")
+            if L and I and (abs(I[0] - L[0]) > 1 or abs(I[1] - L[1]) > 1):
+                fail(name, f"Suchfeld {I[0]}–{I[1]} ≠ Liste {L[0]}–{L[1]} (Filterbreite)")
+            Hd, Z = lay.get("head"), lay.get("z")
+            if L and Hd and (abs(Hd[0] - L[0]) > 1 or abs(Hd[1] - L[1]) > 1):
+                fail(name, f"Kopfzeile {Hd[0]}–{Hd[1]} ≠ Liste {L[0]}–{L[1]}")
+            if L and Z and abs(Z[1] - L[1]) > 1:
+                fail(name, f"Zähler rechts {Z[1]} vs. Liste {L[1]} (Position)")
             for lab in info.get("labels") or []:
                 fail(name, f"Kachel-Label bricht um: „{lab['text']}“ ({lab['zeilen']} Zeilen)")
             klein = info.get("klein") or []

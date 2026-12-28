@@ -42,7 +42,7 @@ def test_keine_replace_kruecken_mehr():
 def test_buchungsliste_farb_klassen_und_ohne_pfeile():
     app = lies("app.js")
     assert '"booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe")' in app
-    assert "alle offenen Tickets (" not in app    # 1.0.2: Link ersetzt durch Aufklapper „alle anzeigen (N)“
+    assert "alle offenen Tickets (" not in app    # 1.0.3: Link ersetzt durch Aufklapper „alle anzeigen (N)“
     assert "alle anzeigen (${offen.length})" in app
     css = lies("style.css")
     assert "--einnahme:#1e6b3a; --ausgabe:#a3261a;" in css           # :root (hell)

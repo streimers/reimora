@@ -132,7 +132,7 @@ async function viewTickets() {
       && (!kontakt || (kontakt === "ohne" ? !v.kontakt_id : !!v.kontakt_id));
     // 0.13.1 (L-55): Platzhalter wie in der Buchungsliste
     const qf = h("input", { type: "search", class: "breit", placeholder: "Filtern …", value: suchtext, autocomplete: "off", "aria-label": "Tickets filtern" });
-    const zaehler = h("span", {}, zaehlText(liste.length, "Eintrag", "Einträge"));
+    const zaehler = h("span", { class: "muted" }, zaehlText(liste.length, "Eintrag", "Einträge"));   // 1.0.3: wie filterListe (Zähler rechtsbündig in der listHead)
     const listeBox = h("div", { class: "liste" });
     const zeige = (l) => { const f = l.filter(istGefiltert);
       listeBox.replaceChildren(f.length ? f.map(ticketZeile) : h("p", { class: "muted pad" }, "Keine.")); zaehler.textContent = zaehlText(f.length, "Eintrag", "Einträge"); };

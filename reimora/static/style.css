@@ -340,7 +340,7 @@ button.again { background:transparent; color:var(--accent-ink); border:0; border
 .daten-kachel svg { width:24px; height:24px; flex:0 0 24px; color:var(--accent-ink); }
 .daten-kachel .v { font-size:17px; font-weight:650; }
 .ticket-search.laedt,.liste[aria-busy="true"],.search-treffer[aria-busy="true"] { opacity:.6; }
-.ticket-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:12px 0; }
+.ticket-search { display:block; margin:8px 0; }   /* 1.0.3: kein leeres auto-Feld mehr (8-px-Lücke) — Suchfeld randgleich mit Kopf/Liste wie .filter-suche */
 .ticket-search input { width:100%; }
 .ticket-search button { min-width:112px; }
 .ticket-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:8px; align-items:center; margin:10px 0 18px; }

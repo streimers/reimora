@@ -389,6 +389,111 @@ def seiten_pruefen(br: Browser, routen: list[tuple[str, str, str | None]], out: 
                 br_obj.ok(f"{vp_name}:{name}", f"h1={info.get('h1')}")
 
 
+# ----------------------------------------------------------------- Seitenabgleich (1.0.3)
+# Sören 28.12.2026: „Die Validierung und der Abgleich der Seiten muss besser werden.“
+# Prüft auf allen Listen-Seiten vermessbar, dass Kopfzeile (h2 „Suche“ + Zähler), Filter-/Suchfeld
+# und Liste dieselben Kanten teilen und Zählerposition/Abstände/Feldhöhen seitenübergreifend gleich sind.
+
+SEITENABGLEICH_SEITEN = [
+    ("tickets", "#/tickets"),
+    ("buchungen", "#/buchungen"),
+    ("daten-mietverhaeltnisse", "#/daten/mietverhaeltnisse"),
+    ("daten-objekte", "#/daten/objekte"),
+    ("daten-kontakte", "#/daten/kontakte"),
+]
+
+LAYOUT_EVAL = r"""
+(() => {
+  const vis = (el) => !!(el && el.getClientRects().length > 0);
+  const R = (el) => { if (!el) return null; const b = el.getBoundingClientRect();
+    return { l: Math.round(b.left * 10) / 10, r: Math.round(b.right * 10) / 10,
+             t: Math.round(b.top * 10) / 10, b: Math.round(b.bottom * 10) / 10 }; };
+  const main = document.querySelector("main");
+  const liste = [...document.querySelectorAll("main .liste")].find(vis);
+  const inp = [...document.querySelectorAll("main input.breit, main input[type=search]")].find(vis);
+  const h2 = [...document.querySelectorAll("main h2")].find((e) => vis(e) && (e.innerText || "").trim() === "Suche");
+  const head = h2 ? h2.closest(".listHead") : null;
+  const z = head ? [...head.querySelectorAll("span")].find((e) => vis(e) && /\d/.test(e.innerText || "")) : null;
+  const row = inp ? (inp.closest(".filter-suche") || inp.closest(".ticket-filters")
+    || inp.closest(".ticket-search") || inp.closest(".row") || inp.parentElement) : null;
+  const filt = [...document.querySelectorAll("main .ticket-filters, main .filter-zeile")].find(vis) || row;
+  const cs = (el) => el ? getComputedStyle(el) : null;
+  return JSON.stringify({
+    main: R(main), liste: R(liste), inp: R(inp), row: R(row), filt: R(filt),
+    head: R(head), h2: R(h2), z: R(z),
+    st: {
+      h2fs: h2 ? parseFloat(cs(h2).fontSize) : null,
+      zfs: z ? parseFloat(cs(z).fontSize) : null,
+      zcolor: z ? cs(z).color : null,
+      inp_h: inp ? Math.round(inp.getBoundingClientRect().height) : null,
+      rowClass: row ? row.className : null,
+    },
+  });
+})()
+"""
+
+
+def seitenabgleich(br: Browser, r: Bericht) -> None:
+    """Kanten- und Positionsabgleich der Listen-Seiten (mobil + Desktop), Toleranz 1 px."""
+    print("\n== Seitenabgleich Listen-Seiten ==")
+    for vp_name, (w, h) in (("mobil", VP_MOBIL), ("desktop", VP_DESKTOP)):
+        br.viewport(w, h)
+        daten: dict[str, dict] = {}
+        for name, route in SEITENABGLEICH_SEITEN:
+            br.open(URL + "/" + route)
+            br.wait_bis('(() => { const h = document.querySelector("h1"); return !!h && (document.querySelector("main")?.innerText || "").trim().length > 40; })()')
+            time.sleep(0.3)
+            info = br.eval(LAYOUT_EVAL)
+            if isinstance(info, dict):
+                daten[name] = info
+        if not daten:
+            r.fail(f"Abgleich {vp_name}", "keine Seite auswertbar")
+            continue
+        referenz = daten.get("daten-mietverhaeltnisse") or next(iter(daten.values()))
+        ref = referenz
+        ref_gap = (ref["inp"]["t"] - ref["head"]["b"]) if ref.get("inp") and ref.get("head") else None
+        ref_zoff = (ref["z"]["b"] - ref["h2"]["b"]) if ref.get("z") and ref.get("h2") else None
+        ref_zright = (ref["liste"]["r"] - ref["z"]["r"]) if ref.get("z") and ref.get("liste") else None
+        for name, d in daten.items():
+            if not (d.get("liste") and d.get("inp")):
+                r.warn(f"Abgleich {vp_name}:{name}", "kein Suchfeld/Liste gefunden")
+                continue
+            fehler = []
+            L, I, H, Z, F = d["liste"], d["inp"], d.get("head"), d.get("z"), d.get("filt")
+            if abs(I["l"] - L["l"]) > 1 or abs(I["r"] - L["r"]) > 1:
+                fehler.append(f"Suchfeld {I['l']}–{I['r']} ≠ Liste {L['l']}–{L['r']}")
+            if d.get("row") and (abs(d["row"]["l"] - L["l"]) > 1 or abs(d["row"]["r"] - L["r"]) > 1):
+                fehler.append(f"Filterzeile {d['row']['l']}–{d['row']['r']} ≠ Liste {L['l']}–{L['r']}")
+            if F and name == "tickets" and (abs(F["l"] - L["l"]) > 1 or abs(F["r"] - L["r"]) > 1):
+                fehler.append(f"Dropdown-Leiste {F['l']}–{F['r']} ≠ Liste {L['l']}–{L['r']}")
+            if H and (abs(H["l"] - L["l"]) > 1 or abs(H["r"] - L["r"]) > 1):
+                fehler.append(f"listHead {H['l']}–{H['r']} ≠ Liste {L['l']}–{L['r']}")
+            if H and Z:
+                zr = L["r"] - Z["r"]
+                if abs(zr - (ref_zright if ref_zright is not None else 0)) > 1:
+                    fehler.append(f"Zähler rechts {zr:.1f} px vs. Referenz {ref_zright:.1f} px")
+                zo = Z["b"] - (d["h2"]["b"] if d.get("h2") else H["b"])
+                if ref_zoff is not None and abs(zo - ref_zoff) > 1:
+                    fehler.append(f"Zähler-Basis {zo:.1f} px vs. Referenz {ref_zoff:.1f} px")
+                if d["st"].get("h2fs") != ref["st"].get("h2fs"):
+                    fehler.append(f"h2 {d['st'].get('h2fs')} px vs. {ref['st'].get('h2fs')} px")
+                if d["st"].get("zfs") != ref["st"].get("zfs"):
+                    fehler.append(f"Zähler {d['st'].get('zfs')} px vs. {ref['st'].get('zfs')} px")
+                if d["st"].get("zcolor") != ref["st"].get("zcolor"):
+                    fehler.append("Zähler-Farbe abweichend")
+            if ref_gap is not None:
+                gap = I["t"] - (H["b"] if H else I["t"])
+                if abs(gap - ref_gap) > 1:
+                    fehler.append(f"Abstand Kopf→Feld {gap:.1f} px vs. Referenz {ref_gap:.1f} px")
+            if d["st"].get("inp_h") != ref["st"].get("inp_h"):
+                fehler.append(f"Feldhöhe {d['st'].get('inp_h')} px vs. {ref['st'].get('inp_h')} px")
+            if fehler:
+                r.fail(f"Abgleich {vp_name}:{name}", "; ".join(fehler))
+            else:
+                r.ok(f"Abgleich {vp_name}:{name}",
+                     f"Feld {I['l']}–{I['r']} = Kopf {H['l'] if H else '-'}–{H['r'] if H else '-'} = Liste {L['l']}–{L['r']}")
+
+
 # ----------------------------------------------------------------- Flüsse
 
 
@@ -901,6 +1006,7 @@ def main() -> int:
 
         if not args.nur_flows:
             seiten_pruefen(br, routen, out, r, args.baseline)
+            seitenabgleich(br, r)
         if not args.nur_seiten:
             flows(br, pw, out, r)
             darlehen_checks(br, r, out, data_dir / "Datenbank" / "reimora.sqlite")
