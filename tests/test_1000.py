@@ -1,4 +1,4 @@
-"""1.0.0 — Version, Changelog-Kopf, SW-Cache v50 (1.0.2: auf 1.0.2 / v51 fortgeschrieben)."""
+"""1.0.0 — Version, Changelog-Kopf, SW-Cache v50 (1.0.2: auf 1.0.2 / v52 fortgeschrieben)."""
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent / "reimora"
