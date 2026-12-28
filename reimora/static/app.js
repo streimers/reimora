@@ -402,11 +402,24 @@ function mieterKarte(m) {
     h("div", { class: "muted" }, `Miete fällig am ${m.faellig_tag}. · ${rs}`), m.naechste_erwartete ? h("div", { class: "muted" }, `nächste: ${m.naechste_erwartete.periode} ${m.naechste_erwartete.art}`) : null);
 }
 
+// 1.0.2 (Sören 28.12.2026): Dashboard-Tickets — alle offenen Vorgänge (vier Frist-Eimer aus
+// vorgaenge.fristen, vollständig und überschneidungsfrei), max. 3 sichtbar, Rest wie „Zu erledigen“
+// über „alle anzeigen (N)“; „Keine.“ nur, wenn wirklich kein offenes Ticket da ist.
 function ticketBlock(f) {
-  if (!f || !f.offen_gesamt) return h("p", { class: "muted" }, "Keine.");
-  const zeilen = [...f.ueberfaellig, ...f.bald];
-  return h("div", {}, zeilen.length ? h("div", { class: "liste" }, zeilen.map(ticketZeile)) : h("p", { class: "muted" }, "Keine."),
-    h("p", {}, h("a", { href: "#/tickets?status=" + encodeURIComponent("neu,in Arbeit,wartet auf Antwort") }, `alle offenen Tickets (${f.offen_gesamt})`)));
+  const offen = f ? [...f.ueberfaellig, ...f.bald, ...f.spaeter, ...(f.ohne_frist || [])] : [];
+  if (!offen.length) return h("p", { class: "muted" }, "Keine.");
+  const liste = h("div", { class: "liste" }, offen.map(ticketZeile));
+  const SICHTBAR = 3;
+  if (offen.length <= SICHTBAR) return liste;
+  let auf = false;
+  [...liste.children].forEach((el, i) => { if (i >= SICHTBAR) el.hidden = true; });
+  const knopf = h("button", { type: "button", class: "sek todos-mehr", "aria-expanded": "false", onclick: () => {
+    auf = !auf;
+    [...liste.children].forEach((el, i) => { if (i >= SICHTBAR) el.hidden = !auf; });
+    knopf.setAttribute("aria-expanded", auf ? "true" : "false");
+    knopf.textContent = auf ? "weniger anzeigen" : `alle anzeigen (${offen.length})`;
+  } }, `alle anzeigen (${offen.length})`);
+  return h("div", {}, liste, knopf);
 }
 
 // ---------------------------------------------------------------- Dashboard
@@ -454,11 +467,11 @@ async function viewDashboard() {
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
       aktiv.length ? aktiv.map(mieterKarte)
-        : kuenftig.length ? [h("p", { class: "muted" }, "Keine."), h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
+        : kuenftig.length ? h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },
           h("div", { class: "t" }, m.mieter || "–"), h("div", { class: "s" }, `${m.objekt} · ab ${fmtD(m.beginn)}`),
-          h("div", { class: "b" }, h("span", { class: "tag" }, "künftig")))))]
+          h("div", { class: "b" }, h("span", { class: "tag" }, "künftig")))))
         : h("div", {}, h("p", { class: "muted" }, "Keine."), h("p", { class: "muted" }, "Noch kein Mietverhältnis angelegt — unter Daten → Mietverhältnisse anlegen.")),
-      h("h2", {}, `Tickets (${u.vorgaenge.offen_gesamt} offen)`), ticketBlock(u.vorgaenge),
+      h("h2", {}, "Tickets"), ticketBlock(u.vorgaenge),     // 1.0.2: Überschrift ohne Zählwert, Liste aller offenen Tickets
       // 0.13.1 (Q-2): untere Karte — nur aktuelles Jahr, Einnahmen · Ausgaben · Saldo, keine Grafik
       h("section", { class: "year-values-section" },
         h("div", { class: "listHead" }, h("h2", {}, `Im Jahr ${u.jahr}`)),
@@ -551,7 +564,7 @@ function filterListe(daten, zeile, suchtext, leer = null, vorbelegt, titel = nul
     zaehler.textContent = t ? `${r.length} von ${zaehlText(daten.length, "Eintrag", "Einträge")}` : zaehlText(daten.length, "Eintrag", "Einträge");
   };
   q.addEventListener("input", zeige); zeige();
-  return h("div", {}, h("div", { class: "listHead" }, titel ? h("h2", {}, titel) : null, zaehler), h("div", { class: "row" }, q), liste);
+  return h("div", {}, h("div", { class: "listHead" }, titel ? h("h2", {}, titel) : null, zaehler), h("div", { class: "row filter-suche" }, q), liste);   // 1.0.2: Filter so breit wie die Liste
 }
 
 // A-106 (0.11.0): Buchungskategorien kommen aus der Werteliste (state.wertelisten, alphabetisch)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.2 — Kleinigkeiten: „Keine.“-Regel, Dashboard-Tickets, Filterbreite (28.12.2026)
+
+- **Version 1.0.2**, SW-Cache v52. Keine Änderung an Geld-/Summenlogik, keine DB-Migration.
+- **Dashboard „Tickets“:** Überschrift ohne Zahl („Tickets“); alle offenen Tickets werden
+  gelistet (vorher fehlten die Einträge in `spaeter`/`ohne_frist`, daher stand dort fälschlich
+  „Keine.“). Max. 3 sichtbar, Rest über „alle anzeigen (N)“ wie bei „Zu erledigen“.
+- **„Keine.“** nur, wenn ein Bereich/Dashboard-Abschnitt keinen passenden Eintrag hat —
+  nicht zusätzlich über einer Liste (Dashboard „Aktuelle Mieter“ mit nur künftigen Mietern).
+  Regel im Design-Guide präzisiert.
+- **Filterbreite:** Suchfeld der Daten-Listen (`filterListe`) und Rollenfilter bei Kontakte
+  sind mobil so breit wie die Liste darunter (volle Breite, kein 8-px-Einzug mehr bei ≤ 420 px).
+- Tests `test_1002.py`.
+
 ## 1.0.1 — Fix: Monatsvorgang-Zeilen mobil wie Buchungszeilen (28.12.2026)
 
 - **Version 1.0.1**, SW-Cache v51. Keine Änderung an Geld-/Summenlogik, keine DB-Migration.

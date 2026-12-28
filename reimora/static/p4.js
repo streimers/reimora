@@ -199,7 +199,7 @@ async function datenKontakte(box, neu) {
     const platz = h("div");
     const baue = () => platz.replaceChildren(filterListe(rolleSet.size ? daten.filter((k) => rolleSet.has(k.rolle)) : daten, zeile,
       (k) => [k.name, k.rolle, k.email, k.telefon, k.adresse, k.notiz].filter(Boolean).join(" "), undefined, undefined, "Suche"));
-    liste = h("div", {}, h("div", { class: "row" }, mehrfachFeld("alle Rollen", rollenTexte().map((r) => [r, r]), rolleSet, baue)), platz);
+    liste = h("div", {}, h("div", { class: "row filter-suche" }, mehrfachFeld("alle Rollen", rollenTexte().map((r) => [r, r]), rolleSet, baue)), platz);   // 1.0.2: Filter so breit wie die Liste
     baue();
   }
   box.replaceChildren(neuPanel("kontakte", "Neuer Kontakt", form, { neu, leer: !daten.length }), liste);
