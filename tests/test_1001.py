@@ -40,6 +40,8 @@ def test_hauptzeile_hat_drei_spalten_wie_buchung():
     haupt = _aufruf(_monatsvorgang(), 'h("a", { class: "booking-row-main"')
     for cls in ('class: "ic"', 'class: "booking-copy"', 'class: "booking-amount"'):
         assert cls in haupt, cls
+    # Reihenfolge wie in buchungZeile: Betrag ist die dritte Rasterspalte (nicht vor Copy)
+    assert haupt.index('class: "ic"') < haupt.index('class: "booking-copy"') < haupt.index('class: "booking-amount"')
     # die Zeile hat nur diese eine Hauptzeile und danach die Aktionsspalte
     assert "booking-row-main" in haupt and "again" not in haupt
 
