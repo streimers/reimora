@@ -13,8 +13,10 @@ SKRIPTE = REPO / "scripts"
 
 def test_ticket_search_randgleich_wie_filter_suche():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
+    import re
     assert ".ticket-search { display:block; margin:8px 0; }" in css
-    assert "grid-template-columns:minmax(0,1fr) auto" not in css.split(".ticket-search")[1].split("}")[0] + "}"
+    regeln = re.findall(r"(?:^|\n)\s*\.ticket-search\s*\{([^}]*)\}", css)   # nur die eigene Regel, nicht .ticket-search.laedt
+    assert regeln and all("grid-template-columns" not in r and "display:grid" not in r for r in regeln)
     # Zähler wie in filterListe (span.muted in der listHead)
     p2 = (STATIC / "p2.js").read_text(encoding="utf-8")
     assert 'const zaehler = h("span", { class: "muted" }, zaehlText(liste.length, "Eintrag", "Einträge"));' in p2

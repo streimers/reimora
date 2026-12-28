@@ -409,14 +409,17 @@ LAYOUT_EVAL = r"""
     return { l: Math.round(b.left * 10) / 10, r: Math.round(b.right * 10) / 10,
              t: Math.round(b.top * 10) / 10, b: Math.round(b.bottom * 10) / 10 }; };
   const main = document.querySelector("main");
-  const liste = [...document.querySelectorAll("main .liste")].find(vis);
-  const inp = [...document.querySelectorAll("main input.breit, main input[type=search]")].find(vis);
+  // 1.0.3 (Luna 1): immer den Bereich der Kopfzeile „Suche“ messen, nicht irgendeine erste Liste/Feld
   const h2 = [...document.querySelectorAll("main h2")].find((e) => vis(e) && (e.innerText || "").trim() === "Suche");
   const head = h2 ? h2.closest(".listHead") : null;
+  const bereich = head && head.parentElement ? head.parentElement : main;
+  const liste = [...bereich.querySelectorAll(".liste")].find(vis) || [...main.querySelectorAll(".liste")].find(vis);
+  const inp = [...bereich.querySelectorAll("input.breit, input[type=search]")].find(vis)
+    || [...main.querySelectorAll("input.breit, input[type=search]")].find(vis);
   const z = head ? [...head.querySelectorAll("span")].find((e) => vis(e) && /\d/.test(e.innerText || "")) : null;
   const row = inp ? (inp.closest(".filter-suche") || inp.closest(".ticket-filters")
-    || inp.closest(".ticket-search") || inp.closest(".row") || inp.parentElement) : null;
-  const filt = [...document.querySelectorAll("main .ticket-filters, main .filter-zeile")].find(vis) || row;
+    || inp.closest(".ticket-search") || inp.closest(".row")) : null;
+  const filt = [...bereich.querySelectorAll(".ticket-filters, .filter-zeile")].find(vis) || row;
   const cs = (el) => el ? getComputedStyle(el) : null;
   return JSON.stringify({
     main: R(main), liste: R(liste), inp: R(inp), row: R(row), filt: R(filt),
@@ -449,16 +452,25 @@ def seitenabgleich(br: Browser, r: Bericht) -> None:
         if not daten:
             r.fail(f"Abgleich {vp_name}", "keine Seite auswertbar")
             continue
-        referenz = daten.get("daten-mietverhaeltnisse") or next(iter(daten.values()))
-        ref = referenz
-        ref_gap = (ref["inp"]["t"] - ref["head"]["b"]) if ref.get("inp") and ref.get("head") else None
-        ref_zoff = (ref["z"]["b"] - ref["h2"]["b"]) if ref.get("z") and ref.get("h2") else None
-        ref_zright = (ref["liste"]["r"] - ref["z"]["r"]) if ref.get("z") and ref.get("liste") else None
+        # 1.0.3 (Luna 2): Referenz nur, wenn sie wirklich alle Messpunkte hat
+        komplett = lambda d: bool(d.get("liste") and d.get("inp") and d.get("head") and d.get("z") and d.get("h2"))
+        referenz = daten.get("daten-mietverhaeltnisse")
+        if not (referenz and komplett(referenz)):
+            referenz = next((d for d in daten.values() if komplett(d)), None)
+        ref = referenz or {}
+        ref_gap = (ref["inp"]["t"] - ref["head"]["b"]) if komplett(ref) else None
+        ref_zoff = (ref["z"]["b"] - ref["h2"]["b"]) if komplett(ref) else None
+        ref_zright = (ref["liste"]["r"] - ref["z"]["r"]) if komplett(ref) else None
+        ref_h = ref.get("st", {}).get("inp_h") if ref else None
         for name, d in daten.items():
-            if not (d.get("liste") and d.get("inp")):
-                r.warn(f"Abgleich {vp_name}:{name}", "kein Suchfeld/Liste gefunden")
-                continue
             fehler = []
+            # 1.0.3 (Luna 3): fehlende Messpunkte sind ein Fehler, kein stilles Überspringen
+            fehlend = [k for k, ok in (("Liste", d.get("liste")), ("Suchfeld", d.get("inp")),
+                                       ("Kopfzeile", d.get("head")), ("Zähler", d.get("z")),
+                                       ("h2 Suche", d.get("h2"))) if not ok]
+            if fehlend:
+                r.fail(f"Abgleich {vp_name}:{name}", "nicht messbar, fehlt: " + ", ".join(fehlend))
+                continue
             L, I, H, Z, F = d["liste"], d["inp"], d.get("head"), d.get("z"), d.get("filt")
             if abs(I["l"] - L["l"]) > 1 or abs(I["r"] - L["r"]) > 1:
                 fehler.append(f"Suchfeld {I['l']}–{I['r']} ≠ Liste {L['l']}–{L['r']}")
@@ -470,23 +482,24 @@ def seitenabgleich(br: Browser, r: Bericht) -> None:
                 fehler.append(f"listHead {H['l']}–{H['r']} ≠ Liste {L['l']}–{L['r']}")
             if H and Z:
                 zr = L["r"] - Z["r"]
-                if abs(zr - (ref_zright if ref_zright is not None else 0)) > 1:
+                if ref_zright is not None and abs(zr - ref_zright) > 1:
                     fehler.append(f"Zähler rechts {zr:.1f} px vs. Referenz {ref_zright:.1f} px")
                 zo = Z["b"] - (d["h2"]["b"] if d.get("h2") else H["b"])
                 if ref_zoff is not None and abs(zo - ref_zoff) > 1:
                     fehler.append(f"Zähler-Basis {zo:.1f} px vs. Referenz {ref_zoff:.1f} px")
-                if d["st"].get("h2fs") != ref["st"].get("h2fs"):
+                if ref and d["st"].get("h2fs") != ref["st"].get("h2fs"):
                     fehler.append(f"h2 {d['st'].get('h2fs')} px vs. {ref['st'].get('h2fs')} px")
-                if d["st"].get("zfs") != ref["st"].get("zfs"):
+                if ref and d["st"].get("zfs") != ref["st"].get("zfs"):
                     fehler.append(f"Zähler {d['st'].get('zfs')} px vs. {ref['st'].get('zfs')} px")
-                if d["st"].get("zcolor") != ref["st"].get("zcolor"):
+                if ref and d["st"].get("zcolor") != ref["st"].get("zcolor"):
                     fehler.append("Zähler-Farbe abweichend")
             if ref_gap is not None:
                 gap = I["t"] - (H["b"] if H else I["t"])
                 if abs(gap - ref_gap) > 1:
                     fehler.append(f"Abstand Kopf→Feld {gap:.1f} px vs. Referenz {ref_gap:.1f} px")
-            if d["st"].get("inp_h") != ref["st"].get("inp_h"):
-                fehler.append(f"Feldhöhe {d['st'].get('inp_h')} px vs. {ref['st'].get('inp_h')} px")
+            # 1.0.3 (Luna 4): Feldhöhe mit derselben 1-px-Toleranz wie die Kanten
+            if ref_h is not None and abs((d["st"].get("inp_h") or 0) - ref_h) > 1:
+                fehler.append(f"Feldhöhe {d['st'].get('inp_h')} px vs. {ref_h} px")
             if fehler:
                 r.fail(f"Abgleich {vp_name}:{name}", "; ".join(fehler))
             else:

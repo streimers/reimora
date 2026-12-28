@@ -95,13 +95,15 @@ MOBIL_EVAL = r"""
     })
     .filter((x) => x.w < 40 || x.h < 40);
   const lr = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)]; };
-  const lListe = [...document.querySelectorAll("main .liste")].find(sichtbar);
-  const lInp = [...document.querySelectorAll("main input.breit, main input[type=search]")].find(sichtbar);
   const lH2 = [...document.querySelectorAll("main h2")].find((e) => sichtbar(e) && (e.innerText || "").trim() === "Suche");
   const lHead = lH2 ? lH2.closest(".listHead") : null;
+  const lBereich = lHead && lHead.parentElement ? lHead.parentElement : document.querySelector("main");
+  const lListe = [...lBereich.querySelectorAll(".liste")].find(sichtbar);
+  const lInp = [...lBereich.querySelectorAll("input.breit, input[type=search]")].find(sichtbar);
   const lZ = lHead ? [...lHead.querySelectorAll("span")].find((e) => sichtbar(e) && /\d/.test(e.innerText || "")) : null;
-  const layout = { liste: lr(lListe), inp: lr(lInp), head: lr(lHead), z: lr(lZ),
-                   inpCls: lInp ? String(lInp.parentElement.className || lInp.parentElement.tagName) : null };
+  const lRow = lInp ? (lInp.closest(".filter-suche") || lInp.closest(".ticket-filters") || lInp.closest(".ticket-search") || lInp.closest(".row")) : null;
+  const layout = { liste: lr(lListe), inp: lr(lInp), head: lr(lHead), z: lr(lZ), row: lr(lRow),
+                   inpCls: lRow ? String(lRow.className) : null };
   return JSON.stringify({
     hash: location.hash,
     layout,
