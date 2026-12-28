@@ -79,9 +79,12 @@ async function adminBetrieb(box, msg, neu) {
     } catch (e) { meldung(exMsg, e.message); }
   } }, text);
   // WP9: von/bis im Filter-Stil (label.filter-von/-bis), Knopfzeile mit weißen Sek-Knöpfen
+  // 1.0.1 (Sören 28.12.): Zeitraum nutzt die Filter-Zeile des Buchungsfilters (mobil zwei gleich
+  // breite Felder, Label klein davor) und die Knopfzeilen .admin-row (kein Extra-Einzug)
   const exportBlock = h("div", {},
-    h("div", { class: "row" }, fld("von", von, "filter-von"), fld("bis", bis, "filter-bis")),
-    h("div", { class: "row" }, exportKnopf("/exporte/finanz", "Finanz-Export"), exportKnopf("/exporte/vollexport", "Vollexport")),
+    h("div", { class: "booking-filters admin-zeitraum" }, h("div", { class: "filter-zeile" },
+      fld("von", von, "filter-von"), fld("bis", bis, "filter-bis"))),
+    h("div", { class: "row admin-row" }, exportKnopf("/exporte/finanz", "Finanz-Export"), exportKnopf("/exporte/vollexport", "Vollexport")),
     h("p", { class: "muted" }, "Finanz-Export = die Bücher für die Steuer (Jahresblätter + Einnahmen). Vollexport = alle Tabellen lesbar inkl. Verweisliste der Anhänge."),
     h("p", { class: "muted" }, "Ohne Datum: alles."),
     exMsg,
@@ -94,7 +97,7 @@ async function adminBetrieb(box, msg, neu) {
   const datei = h("input", { type: "file", accept: ".sqlite,.db,application/vnd.sqlite3" });
   const dumpMsg = h("div");
   const dumpBlock = h("div", {},
-    h("div", { class: "row" }, h("button", { class: "sek", onclick: async () => {
+    h("div", { class: "row admin-row" }, h("button", { class: "sek", onclick: async () => {
       try { const r = await api("/admin/dump", { method: "POST" }); meldung(dumpMsg, `DB-Abzug ${r.datei} (${fmtGroesse(r.groesse)}) geschrieben.`, "ok"); setTimeout(neu, 1200); }
       catch (e) { meldung(dumpMsg, e.message); } } }, "DB-Abzug jetzt")),
     dumpMsg,
@@ -106,7 +109,7 @@ async function adminBetrieb(box, msg, neu) {
     h("h3", {}, "DB-Abzug einspielen"),
     h("p", { class: "warnbox" }, "Ersetzt die gesamte Datenbank durch den gewählten DB-Abzug. Vorher wird der Ist-Stand als „vor-restore-…“ im Backup-Ordner gesichert; Anhang-Dateien bleiben unverändert."),
     dateiFeld("DB-Abzug-Datei (.sqlite)", datei, "", { knopf: "DB-Abzug wählen", leer: "keine Datei gewählt" }),
-    h("div", { class: "row" }, h("button", { class: "gefahr", onclick: async () => {
+    h("div", { class: "row admin-row" }, h("button", { class: "gefahr", onclick: async () => {
       if (!datei.files[0]) return meldung(dumpMsg, "Bitte zuerst eine DB-Abzug-Datei wählen");
       if (!await bestaetigen(`Datenbank durch „${datei.files[0].name}“ ersetzen?`, { text: "Vorher wird der Ist-Stand gesichert.", ok: "Ersetzen", gefahr: true })) return;
       const fd = new FormData(); fd.append("datei", datei.files[0]);

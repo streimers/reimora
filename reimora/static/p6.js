@@ -33,8 +33,8 @@ function monatsvorgangZeile(x) {
     h("a", { class: "booking-row-main", href: x.href },
       h("span", { class: "ic" }, icon("check")),
       h("span", { class: "booking-copy" }, h("strong", {}, x.titel), h("small", {}, x.unter),
-        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "gelb") }, "Zu bestätigen"))),   // Monatsvorgang = „Zu bestätigen“
-    h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "offen")),   // x.betrag kommt mit „ €“
+        h("span", { class: "tag " + (x.ueberfaellig ? "rot" : "gelb") }, "Zu bestätigen")),   // Monatsvorgang = „Zu bestätigen“
+      h("span", { class: "booking-amount" }, h("strong", {}, x.betrag), h("small", {}, "offen"))),   // x.betrag kommt mit „ €“ — 1.0.1: in der Betragsspalte der Hauptzeile (wie buchungZeile), sonst klebt der Betrag am Trenner und steht oben statt mittig
     h("a", { class: "again", href: x.href, "aria-label": `${x.titel} bestätigen` }, icon("check"), h("span", {}, "Bestätigen")));
 }
 

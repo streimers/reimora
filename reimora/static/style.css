@@ -188,6 +188,13 @@ input.breit,textarea { width:100%; }
    (Spezifität) bleibt für den Buchungsfilter 138 px. */
 .filter-datum { width:auto; }
 label.filter-von,label.filter-bis { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); }
+/* 1.0.1 (Sören 28.12.): Export-Zeitraum auf Admin · Betrieb = Filter-Zeile des Buchungsfilters:
+   mobil zwei gleich breite Felder mit kleinem Label davor (nicht um zwei Zeilen eingerückt),
+   Desktop links beginnend statt rechtsbündig. .admin-row: gleiche Kante wie Überschrift und
+   „DB-Abzug wählen“ (die 8-px-Einzug-Regel für .row gilt hier nicht). */
+.admin-zeitraum { margin:8px 0; }
+.admin-zeitraum .filter-zeile > label.filter-von { margin-left:0; }
+.admin-row { padding-left:0; padding-right:0; }
 details.historie>summary.h3 { font-size:1.17em; font-weight:700; }
 .themeSwitch { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:0 10px 0 14px; border-radius:10px; color:var(--sidebar-muted); font-size:15px; font-weight:600; margin-bottom:2px; background:transparent; }
 .themeSwitch>span:not(.themePill) { display:flex; align-items:center; gap:14px; }   /* 0.14.3: Pill nicht mit 14px-Gap (überschrieb gap:2px und stauchte die Icons) */
@@ -429,7 +436,7 @@ body.panel-offen .fab, body.panel-offen .fab-nav { display:none; }   /* 0.14.8: 
 @media(max-width:420px) {
   main { padding-left:12px; padding-right:12px; }
   .mHead { margin-left:-12px; margin-right:-12px; padding-left:12px; padding-right:12px; }
-  .row:not(.ticket-search):not(.search-form):not(.booking-form-row) { gap:7px; padding-left:8px; padding-right:8px; }
+  .row:not(.ticket-search):not(.search-form):not(.booking-form-row):not(.admin-row) { gap:7px; padding-left:8px; padding-right:8px; }
   .item { gap:2px 8px; padding-left:10px; padding-right:10px; }
   .tabbar a { font-size:10px; gap:2px; }
   .tabbar a svg { width:22px; height:22px; }

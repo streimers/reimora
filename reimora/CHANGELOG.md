@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 — Fix: Monatsvorgang-Zeilen mobil wie Buchungszeilen (28.12.2026)
+
+- **Version 1.0.1**, SW-Cache v51. Keine Änderung an Geld-/Summenlogik, keine DB-Migration.
+- **„Zu erledigen“ (Dashboard):** Monatsvorgänge (Kreditrate, Mieteingang, WEG-Zahlung) haben
+  mobil und am Desktop dasselbe Zeilenlayout wie offene Buchungen — Betrag und „offen“ stehen
+  in der Betragsspalte innerhalb der Hauptzeile, mittig in der Zeile und mit Abstand zum
+  Trenner (vorher außerhalb: am Trenner klebend und oben ausgerichtet).
+
 ## 1.0.0 — Design-Guide: Oberflächen-Einheit (27.12.2026)
 
 - **Version 1.0.0**, SW-Cache v50. Funktional keine Änderung an Geld-/Summenlogik (Golden-Zahlen
