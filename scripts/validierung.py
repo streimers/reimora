@@ -413,9 +413,9 @@ LAYOUT_EVAL = r"""
   const h2 = [...document.querySelectorAll("main h2")].find((e) => vis(e) && (e.innerText || "").trim() === "Suche");
   const head = h2 ? h2.closest(".listHead") : null;
   const bereich = head && head.parentElement ? head.parentElement : main;
-  const liste = [...bereich.querySelectorAll(".liste")].find(vis) || [...main.querySelectorAll(".liste")].find(vis);
-  const inp = [...bereich.querySelectorAll("input.breit, input[type=search]")].find(vis)
-    || [...main.querySelectorAll("input.breit, input[type=search]")].find(vis);
+  // 1.0.3 (Luna 2): Liste und Feld nur aus demselben Bereich — kein getrennter Rückfall auf main
+  const liste = [...bereich.querySelectorAll(".liste")].find(vis);
+  const inp = [...bereich.querySelectorAll("input.breit, input[type=search]")].find(vis);
   const z = head ? [...head.querySelectorAll("span")].find((e) => vis(e) && /\d/.test(e.innerText || "")) : null;
   const row = inp ? (inp.closest(".filter-suche") || inp.closest(".ticket-filters")
     || inp.closest(".ticket-search") || inp.closest(".row")) : null;
