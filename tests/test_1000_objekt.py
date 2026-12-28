@@ -123,3 +123,17 @@ def test_ui_blockreihenfolge():
     steuer = o.index("steuerBlock,")
     verlauf = o.index('verlaufBlock("objekt", id)')
     assert eck < bearb < mv < chronik < ticket < zaehler < darlehen < vertrag < steuer < verlauf
+
+
+def test_objekt_detail_darlehen_offene_monate_als_liste(conn):
+    """1.0.0 (Validierung): `darlehen.fuer_objekt` liefert offene Monate als Liste wie detail() —
+    die Objekt-Seite verlinkt je offenem Monat auf `#/kreditrate/{id}/{periode}` (vorher int → Absturz)."""
+    from app import darlehen
+    o = stammdaten.objekt_anlegen(conn, {"bezeichnung": "Darlehen-Objekt"}, wer="t")
+    jetzt = config.heute().strftime("%Y-%m")
+    darlehen.neu(conn, {"objekt_id": o["id"], "bezeichnung": "Testkredit", "rate": "100,00",
+                        "erste_rate": jetzt, "faellig_tag": 1}, wer="t")
+    det = stammdaten.objekt_detail(conn, o["id"])
+    dm = det["darlehen"][0]
+    assert isinstance(dm["offene_monate"], list) and dm["offene_monate"]
+    assert dm["offene_monate"][0]["periode"] == jetzt

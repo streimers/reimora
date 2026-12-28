@@ -82,14 +82,17 @@ def _werte(conn, body, pflicht=True):
 
 def fuer_objekt(conn, oid):
     """Liste der Darlehen eines Objekts (Block „Finanzierung“): Bezeichnung, Bank, Rate formatiert,
-    Info-Felder, offene Monate als Anzahl."""
+    Info-Felder, offene Monate als Liste (wie detail(): [{periode, offen_cent}]) — 1.0.0: die
+    Oberfläche verlinkt je offenem Monat auf die Kreditrate, eine Anzahl war dort ein Laufzeitfehler."""
     out = []
     for r in conn.execute("SELECT * FROM darlehen WHERE objekt_id=? ORDER BY id", (oid,)):
         d = dict(r)
         d["rate"] = fmt_cent(r["rate_cent"])
         d["darlehensbetrag"] = fmt_cent(r["darlehensbetrag_cent"])
         d["bank"] = _bankname(conn, r)
-        d["offene_monate"] = len(soll_offen(conn, r["id"]))
+        zu = r["id"]
+        soll_erzeugen(conn, zu)          # Roll-forward wie in liste(): laufender Monat ist sonst noch nicht angelegt
+        d["offene_monate"] = soll_offen(conn, zu)
         out.append(d)
     return out
 

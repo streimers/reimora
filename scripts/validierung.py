@@ -650,7 +650,7 @@ def filter_matrix(br: Browser, r: Bericht, out: Path) -> None:
         r.check(isinstance(st, dict) and st.get("n") == len(alle), "Filter Tickets: leer = alle (== API)",
                 f"{st.get('n') if isinstance(st, dict) else '?'} / {len(alle)}")
         if isinstance(st, dict):
-            r.check(st.get("kopf") == "Alle Tickets", "Filter Tickets: Kopf „Alle Tickets“", str(st.get("kopf")))
+            r.check(st.get("kopf") == "Suche", "Filter Tickets: Kopf „Suche“ (1.0.0)", str(st.get("kopf")))
             r.check(st.get("status") == "alle Status", "Filter Tickets: Feld „alle Status“", str(st.get("status")))
         zu = [x for x in alle if x.get("status") in ("erledigt", "geschlossen")]
         if zu and isinstance(st, dict):
