@@ -317,7 +317,7 @@ async function viewMietverhaeltnis(id) {
     const giltAnp = (m.anpassungen || []).filter((x) => x.ab_monat <= lokalHeute().slice(0, 7)).pop();
     const zusatz = giltAnp ? " (ab " + fmtP(giltAnp.ab_monat) + ")" : "";
     const miete = (c) => c ? euro(c) + zusatz : null;
-    const mitSep = (arr) => arr.flatMap((el, i) => i ? [", ", el] : []);
+    const mitSep = (arr) => arr.flatMap((el, i) => (i ? [", ", el] : [el]));   // 1.0.0: erstes Element mit ausgeben
     const eckdaten = kv([
       ["Objekt", h("a", { href: "#/objekt/" + m.objekt_id }, m.objekt)],
       ["Beginn", fmtD(m.beginn)], ["Ende", fmtD(m.ende) || "offen"],
