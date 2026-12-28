@@ -15,10 +15,11 @@ def test_ticket_search_randgleich_wie_filter_suche():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     import re
     assert ".ticket-search { display:block; margin:8px 0; }" in css
-    # 1.0.3 (Luna 3): alle Regeln, in deren Selektorliste `.ticket-search` als eigener Selektor steht (auch gruppiert)
-    treffer = [body for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css)
-               if any(x.strip() == ".ticket-search" for x in sel.split(","))]
+    # 1.0.3 (Luna 4): jede Regel mit `.ticket-search` als eigenem Selektor — auch gruppiert und in @media
+    treffer = re.findall(r"(?<![\w-])\.ticket-search(?![\w.-])[^{}]*\{([^}]*)\}", css)
     assert treffer and all("grid-template-columns" not in b and "display:grid" not in b for b in treffer)
+    # Gegenprobe der Regex: eine Regel in @media wird erkannt
+    assert re.findall(r"(?<![\w-])\.ticket-search(?![\w.-])[^{}]*\{([^}]*)\}", "@media(x){.ticket-search{display:grid}}") == ["display:grid"]
     # Zähler wie in filterListe (span.muted in der listHead)
     p2 = (STATIC / "p2.js").read_text(encoding="utf-8")
     assert 'const zaehler = h("span", { class: "muted" }, zaehlText(liste.length, "Eintrag", "Einträge"));' in p2
