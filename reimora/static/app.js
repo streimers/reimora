@@ -843,11 +843,12 @@ async function viewBuchung(id) {
     // W4 (A-109): Buchungsjahr nur im Bearbeiten von Hand setzbar (leer = automatisch); 0.13.0: Grund optional
     const eJahr = h("input", { type: "number", min: 1980, max: 2100, placeholder: "leer = folgt dem Zahlungsdatum" });
     const eGrund = h("input", { placeholder: "optional: Begründung" });
-    // 1.0.5 (A-220/A-222): kurzer Hinweis nur, wenn Felder gesperrt sind (Turnus-/Storno-Buchung)
-    const gesperrtHinweis = z.vorgangsbuchung
-      ? "Einige Felder gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen."
-      : (z.storno_von_id || z.storniert_durch_id)
-      ? "Betrag gesperrt — Storno-Buchungen bleiben unverändert." : null;
+    // 1.0.5 (A-220/A-222): kurzer Hinweis nur, wenn Felder gesperrt sind; Storno zuerst (auch eine
+    // stornierte Turnusbuchung trägt vorgangsbuchung=1 und ist über Storno schon erledigt)
+    const gesperrtHinweis = (z.storno_von_id || z.storniert_durch_id)
+      ? "Betrag gesperrt — Storno-Buchungen bleiben unverändert."
+      : z.vorgangsbuchung
+      ? "Einige Felder gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen." : null;
     const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
