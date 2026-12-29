@@ -69,10 +69,10 @@ def test_weg_topf_hinweistexte():
 
 def test_version_sw_mcp():
     from app import config
-    assert config.VERSION == "1.0.8"
-    assert 'reimora-shell-v58' in lies(STATIC / "sw.js")
+    assert config.VERSION == "1.0.9"
+    assert 'reimora-shell-v59' in lies(STATIC / "sw.js")
     changelog = lies(APP / "CHANGELOG.md")
-    assert changelog.startswith("# Changelog\n\n## 1.0.8") and "## 0.15.0" in changelog
+    assert changelog.startswith("# Changelog\n\n## 1.0.9") and "## 0.15.0" in changelog
     from app import mcp
     namen = {t["name"] for t in mcp.TOOLS}
     assert not any(n.startswith("ruecklage_bewegung") for n in namen)

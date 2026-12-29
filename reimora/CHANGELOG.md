@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.9 — Tag-Reihen umbrechend, Ticket-Kontakt eigene Zeile (29.12.2026)
+
+- **Version 1.0.9**, SW-Cache v59. Keine Geld-/DB-/Schema-Änderung.
+- **Buchungen: Tags in einer Reihe (A-229):** Status, „Turnus", „WEG-Topf", „nicht steuerrelevant"
+  stehen nebeneinander, solange Platz ist, und brechen erst dann um — statt jedes Tag in eigener
+  Zeile (`.booking-copy` ist eine Flex-Spalte). Eigener Wrapper `.tag-reihe` (`flex-wrap`).
+- **Tickets: Kontakt eigene Zeile (A-230):** Der Kontakt steht über der Tag-Reihe in einer
+  eigenen Zeile; ohne Kontakt entfällt die Zeile ganz (kein „ohne Kontakt" in der Liste).
+
 ## 1.0.8 — Dashboard: nur kritische Tickets, konkrete Leertexte (29.12.2026)
 
 - **Version 1.0.8**, SW-Cache v58. Keine Geld-/DB-/Schema-Änderung.

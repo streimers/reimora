@@ -70,10 +70,10 @@ function ticketZeile(v) {
     h("span", { class: "ticket-icon" + (erledigt ? " done" : "") }, icon(erledigt ? "check" : "tickets")),
     h("span", { class: "ticket-main" },
       h("strong", {}, h("span", { class: "ticket-number" }, v.nummer), v.titel),
+      v.kontakt ? h("span", { class: "muted ticket-kontakt" }, v.kontakt) : null,   // 1.0.9 (A-230): Kontakt eigene Zeile über den Tags; ohne Kontakt keine Zeile
       h("span", { class: "ticket-meta" },
         h("span", { class: "tag" + (erledigt ? " closed" : " active") }, v.status), fristTag(v),
-        v.kategorie ? h("span", { class: "tag" }, v.kategorie) : null, v.tags.map((t) => h("span", { class: "tag" }, "#" + t)),
-        v.kontakt ? h("span", { class: "muted" }, v.kontakt) : h("span", { class: "muted" }, "ohne Kontakt"))));
+        v.kategorie ? h("span", { class: "tag" }, v.kategorie) : null, v.tags.map((t) => h("span", { class: "tag" }, "#" + t)))));
 }
 
 // Neues Ticket — Anhang/Foto direkt im selben Schritt (A-094)

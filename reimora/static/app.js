@@ -767,9 +767,11 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
   return h("article", { class: "booking-row" },
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
-      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
-        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,   // 1.0.7 (A-224): „Turnus“ statt „Monatsvorgang“
-        z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
+      h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata),
+        // 1.0.9 (A-229): Tags in einer eigenen Reihe — nebeneinander, solange Platz ist, dann Umbruch
+        h("span", { class: "tag-reihe" }, h("span", { class: "tag " + statusClass }, status),
+          z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,   // 1.0.7 (A-224): „Turnus“ statt „Monatsvorgang“
+          z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null)),
       h("span", { class: "booking-amount " + (stornoZeile(z) ? "storno" : z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, betragAnzeige(z) + " €"), z.steueranteil_prozent !== 100 ? h("small", { class: "anteil" }, z.steueranteil_prozent + " %") : null, h("small", {}, z.storno_von_id ? "Rückbuchung" : (z.richtung || "Buchung")))),   // 1.0.7 (A-224): Storno-Zeile neutral, Gegenbuchung mit Minus und „Rückbuchung“
     aktion === "bezahlen"
       ? h("button", { class: "again", type: "button", "aria-label": `Buchung „${z.verwendung}“ als bezahlt markieren`, onclick: () => alsBezahltMarkieren(z, msg, danach) }, icon("check"), h("span", {}, "Als bezahlt"))

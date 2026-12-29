@@ -309,6 +309,7 @@ a.number-cell:focus-visible { outline-offset:-3px; }
 .booking-copy>strong { max-width:100%; overflow:hidden; color:var(--ink); font-size:14px; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; text-overflow:clip; }   /* 1.0.7 (A-225): max. 2 Zeilen statt Ellipse */
 .booking-copy>small { max-width:100%; overflow:hidden; color:var(--mut); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .booking-copy .tag { margin:0; }
+.booking-copy .tag-reihe { display:flex; flex-wrap:wrap; align-items:center; gap:4px; max-width:100%; min-width:0; }   /* 1.0.9 (A-229): Tags nebeneinander, Umbruch nur bei Platzmangel */
 .booking-amount { display:flex; flex-direction:column; align-items:flex-end; gap:3px; text-align:right; white-space:nowrap; }
 .booking-amount strong { color:var(--ink); font-size:15px; }
 /* 0.14.5: Einnahmen dunkelgrün, Ausgaben dunkelrot (Kontrast ≥ 6:1 hell wie dunkel) — nur die Liste, nicht Detail/Auswertung */
