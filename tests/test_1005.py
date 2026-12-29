@@ -25,7 +25,7 @@ def test_darlehen_kein_zu_bestaetigen_link():
 def test_gesperrte_felder_css_regel():
     """A-222: disabled-Felder sind sichtbar gesperrt (blasser), Knöpfe wie bisher."""
     css = _lies("style.css")
-    assert "input:disabled,select:disabled,textarea:disabled { opacity:.55; cursor:not-allowed; }" in css
+    assert "input:disabled,select:disabled,textarea:disabled { opacity:.55; cursor:not-allowed;" in css   # 1.0.6: + border-style:dashed
     assert "button:disabled { opacity:.5; cursor:not-allowed; }" in css
     # keine Strich-Variante
     assert "disabled" not in css.split("textarea:disabled")[1].split("\n")[0]
@@ -52,6 +52,6 @@ def test_buchung_hinweistexte_kurz():
 def test_design_guide_gesperrte_felder():
     guide = (Path(__file__).resolve().parent.parent.parent / "DESIGN-GUIDE-1.0.0.md").read_text(encoding="utf-8")
     assert "## 8. Formularfelder — gesperrte Felder (1.0.5" in guide
-    assert "opacity:.55; cursor:not-allowed" in guide
-    assert "kein gestrichelter Rand" in guide
+    assert "opacity:.55" in guide and "border-style:dashed" in guide
+    assert "gestrichelter Rand" in guide
     assert "reine Info, nie ein Link" in guide

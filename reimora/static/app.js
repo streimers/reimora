@@ -842,6 +842,7 @@ async function viewBuchung(id) {
     const eNotiz = h("textarea", { rows: 3 }, z.notiz || "");
     // W4 (A-109): Buchungsjahr nur im Bearbeiten von Hand setzbar (leer = automatisch); 0.13.0: Grund optional
     const eJahr = h("input", { type: "number", min: 1980, max: 2100, placeholder: "leer = folgt dem Zahlungsdatum" });
+    if (z.vorgangsbuchung) eJahr.disabled = true;   // 1.0.6 (A-223): Jahr folgt bei Monatsvorgängen dem Vorgang
     const eGrund = h("input", { placeholder: "optional: Begründung" });
     // 1.0.5 (A-220/A-222): kurzer Hinweis nur, wenn Felder gesperrt sind; Storno zuerst (auch eine
     // stornierte Turnusbuchung trägt vorgangsbuchung=1 und ist über Storno schon erledigt)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.6 — Nachbesserung: gesperrte Felder mit leichtem gestrichelten Rand, Buchungsjahr bei Turnusbuchungen gesperrt (29.12.2026)
+
+- **Version 1.0.6**, SW-Cache v56. Keine Geld-/DB-Änderung (Schema unverändert).
+- **Gesperrte Felder** (`input/select/textarea:disabled`): zusätzlich `border-style:dashed` — live
+  war die Blässe allein kaum zu erkennen, besonders bei blassem Platzhaltertext (A-222 Nachtrag).
+- **Buchungsjahr** ist bei Turnusbuchungen gesperrt: Feld im Bearbeiten gesperrt (blass + Rand),
+  Backend lehnt `jahr` bei Vorgangsbuchungen ab (A-223). Normale Buchungen bleiben frei.
+- Tests: `test_1005.py` angepasst, `test_1006.py` neu; Versions-/Cache-Asserts auf 1.0.6 / v56.
+
 ## 1.0.5 — „Zu bestätigen“ am Kredit entfernt, gesperrte Felder sichtbar (29.12.2026)
 
 - **Version 1.0.5**, SW-Cache v55. Keine Backend-/Geld-/DB-Änderung.

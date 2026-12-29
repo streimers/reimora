@@ -538,7 +538,7 @@ def zuordnen(conn, zid, allokationen, wer="App", grund=None, _intern=False):
 AENDERBAR = ("verwendung", "empfaenger", "kategorie", "steuerart", "datum_rechnung", "rechnungsnr", "faellig",
              "datum_zahlung", "quelle", "notiz", "bezahlt", "vorgang_id", "beleg_dokument_id", "steuerjahr", "weg_topf",
              "jahr", "steueranteil_prozent")
-_GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie")   # B5/A7: Vorgangsbuchungen nur über den Monatsvorgang
+_GESPERRT_BEI_VORGANG = ("bezahlt", "datum_zahlung", "kategorie", "jahr")   # B5/A7: Vorgangsbuchungen nur über den Monatsvorgang; 1.0.6 (A-223): auch jahr
 
 
 def ist_vorgangsbuchung(conn, z) -> bool:
