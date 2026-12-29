@@ -16,10 +16,11 @@ def lies(name: str) -> str:
 
 def test_monatsvorgang_kleinzeile_ohne_betrag():
     p6 = lies("p6.js")
-    for titel in ("Mieteingang", "WEG-Zahlung", "Kreditrate"):
+    for titel, ausdruck in (("Mieteingang", "unter: monatsName(m.periode),"), ("WEG-Zahlung", "unter: monatsName(w.periode),"),
+                            ("Kreditrate", "unter: monatsName(d.periode),")):
         zeile = next(z for z in p6.splitlines() if f"titel: `{titel}" in z)
+        assert ausdruck in zeile, zeile        # Kleinzeile = nur der Monat, kein Betrag/„offen“
         assert "offen" not in zeile and "euro(" not in zeile, zeile
-        assert "unter: monatsName(" in zeile
     # Betragsspalte zeigt den Betrag weiterhin (und „offen“ als Status)
     assert 'x.betrag), h("small", {}, "offen")' in p6
 
