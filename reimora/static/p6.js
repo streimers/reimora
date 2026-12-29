@@ -12,16 +12,16 @@ async function offeneMonatsvorgaenge() {
   const zeilen = [];
   for (const m of miete)
     zeilen.push({ art: "mieteingang", href: `#/mieteingang/${m.mietverhaeltnis_id}/${m.periode}`,
-      titel: `Mieteingang ${m.mieter || ""}`.trim(), unter: `${monatsName(m.periode)} · offen ${euro(m.offen_cent)}`,
+      titel: `Mieteingang ${m.mieter || ""}`.trim(), unter: monatsName(m.periode),   // 1.0.4 (A-219): Betrag nur in der Betragsspalte, nicht zusätzlich in der Kleinzeile
       betrag: euro(m.offen_cent), ueberfaellig: m.ueberfaellig, periode: m.periode });
   for (const w of weg)
     zeilen.push({ art: "weg", href: `#/wegzahlung/${w.weg_id}/${w.periode}`,
-      titel: `WEG-Zahlung ${w.bezeichnung}`, unter: `${monatsName(w.periode)} · offen ${euro(w.offen_cent)}`,
+      titel: `WEG-Zahlung ${w.bezeichnung}`, unter: monatsName(w.periode),   // 1.0.4 (A-219): Betrag nur in der Betragsspalte
       betrag: euro(w.offen_cent), ueberfaellig: w.periode < lokalHeute().slice(0, 7), periode: w.periode });
   // 0.14.0 (dritter Turnus): Kreditraten; ueberfaellig kommt vom Server (faellig < heute), nicht aus einem Periodenvergleich
   for (const d of darlehen)
     zeilen.push({ art: "darlehen", href: `#/kreditrate/${d.darlehen_id}/${d.periode}`,
-      titel: `Kreditrate ${d.bezeichnung}`, unter: `${monatsName(d.periode)} · offen ${euro(d.offen_cent)}`,
+      titel: `Kreditrate ${d.bezeichnung}`, unter: monatsName(d.periode),   // 1.0.4 (A-219): Betrag nur in der Betragsspalte
       betrag: euro(d.offen_cent), ueberfaellig: d.ueberfaellig, periode: d.periode });
   return zeilen;
 }
@@ -243,18 +243,21 @@ async function viewWeg(id) {
       try { await api(`/wege/${id}/einheiten`, { json: { bezeichnung: ebez.value, nummer: enr.value, anteil_tsd: etsd.value, hausgeld: ehg.value, ruecklage: erl.value, grund: egr.value } }); neu(); }
       catch (err) { meldung(msg, err.message); } } }, fld("Bezeichnung", ebez), fld("Nummer", enr), fld("Anteil (Tausendstel)", etsd),
       fld("Hausgeld €", ehg), fld("davon Rücklage €", erl), fld("Grund", egr, "voll"), h("div", { class: "voll" }, h("button", { type: "submit" }, "Einheit hinzufügen")));
+    // 1.0.4 (A-219): einheitlicher Eintrag (Titel, Label darunter, Details, Aktionen untereinander)
     const einheitZeile = (e) => {
-      const el = h("div", { class: "item" }, h("div", { class: "t" }, `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`),
-        h("div", { class: "s" }, `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`),
-        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(einheitBearbeiten(e, neu)) }, "ändern"), " ",
-          h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")));
+      let el;
+      el = eintragZeile({ titel: `${e.bezeichnung}${e.nummer ? " · Nr. " + e.nummer : ""}${e.anteil_tsd ? ` · ${e.anteil_tsd}‰` : ""}`,
+        details: `Hausgeld ${e.hausgeld} € · davon Rücklage ${e.ruecklage} €`,
+        aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(einheitBearbeiten(e, neu)) }, "ändern"),
+          h("button", { class: "sek", type: "button", onclick: () => loesche("weg_einheit", e.id, `Einheit ${e.bezeichnung}`, neu, msg) }, "löschen")] });
       return el;
     };
     const ereignisZeile = (e) => {
-      const el = h("div", { class: "item", id: "ereignis-" + e.id },
-        h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.titel || ""]), h("div", { class: "s" }, [fmtD(e.datum), e.notiz].filter(Boolean).join(" · ")),
-        h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisBearbeiten(e, neu, msg, kontakte)) }, "ändern"), " ",
-          h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen")));
+      let el;
+      el = eintragZeile({ id: "ereignis-" + e.id, titel: e.titel || "", label: e.art,
+        details: [fmtD(e.datum), e.notiz].filter(Boolean).join(" · "),
+        aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisBearbeiten(e, neu, msg, kontakte)) }, "ändern"),
+          h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neu, msg) }, "löschen")] });
       return el;
     };
     // 1.0.0 (WP7): Reihenfolge ← WEG → Eckdaten → Bearbeiten → Einheiten → Ereignisse → Historie

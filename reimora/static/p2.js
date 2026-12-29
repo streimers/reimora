@@ -301,11 +301,14 @@ async function viewTicket(id) {
       h("h2", {}, "Neuer Eintrag"), erledigtKnopf, eform,
       h("h2", {}, "Verlauf"),
       v.eintraege.length ? h("div", { class: "liste" }, v.eintraege.map((e) => {
-        const el = h("div", { class: "item eintrag" },
-          h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.richtung ? h("span", { class: "tag" }, e.richtung === "ein" ? "← ein" : "→ aus") : null, e.text]),
-          h("div", { class: "s" }, `${fmtD(e.datum)} ${e.zeit || ""}`), e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map((a) => anhangEl(a))) : null,
-          h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(eintragBearbeiten(e, o, neuLaden)) }, "ändern"), " ",
-            h("button", { class: "sek", type: "button", onclick: () => loesche("eintrag", e.id, "Eintrag", neuLaden, msg) }, "Eintrag löschen")));
+        // 1.0.4 (A-219): einheitlicher Eintrag — Text zuerst, Tags darunter, Details, Aktionen untereinander
+        let el;
+        el = eintragZeile({ klasse: "eintrag", titel: e.text,
+          label: [h("span", { class: "tag" }, e.art), e.richtung ? h("span", { class: "tag" }, e.richtung === "ein" ? "← ein" : "→ aus") : null],
+          details: `${fmtD(e.datum)} ${e.zeit || ""}`,
+          aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(eintragBearbeiten(e, o, neuLaden)) }, "ändern"),
+            h("button", { class: "sek", type: "button", onclick: () => loesche("eintrag", e.id, "Eintrag", neuLaden, msg) }, "Eintrag löschen")],
+          extra: e.anhaenge.length ? h("div", { class: "anhaenge" }, e.anhaenge.map((a) => anhangEl(a))) : null });
         return el;
       }))
         : h("p", { class: "muted" }, "Keine."),

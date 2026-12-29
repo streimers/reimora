@@ -48,6 +48,20 @@ function meldung(el, text, art = "err") { el.replaceChildren(h("div", { class: a
 // 0.13.1 (L-03): Zähler mit Singular/Plural („1 Eintrag“, „2 Einträge“)
 const zaehlText = (n, singular, plural) => n === 1 ? `1 ${singular}` : `${n} ${plural}`;
 
+// 1.0.4 (A-219): einheitlicher Eintrag in Detail-Listen (Objekt, Mietverhältnis, WEG, Ticket-Verlauf):
+// Titel zuerst, Label/Tag direkt darunter, dann die Details, rechts die Aktionen
+// („ändern“/„löschen“ untereinander und gleich breit, auch mobil — Sören 29.12.2026).
+// `label` = Text (wird Tag) oder Knoten/Liste von Knoten; `status` = Tags über den Aktionen (z. B. „Zu bestätigen“);
+// `extra` = weitere Zeilen unter der Zeile (z. B. Anhänge); `klasse` = Zusatzklasse am `.item`.
+function eintragZeile({ titel, label, details, aktionen, status, extra, id, klasse }) {
+  const lab = label == null ? null : (label.nodeType || Array.isArray(label)) ? h("span", {}, label) : h("span", { class: "tag" }, label);
+  return h("div", { class: "item" + (klasse ? " " + klasse : ""), id },
+    h("div", { class: "t" }, titel, lab ? h("div", { class: "t-label" }, lab) : null),
+    h("div", { class: "s" }, details),
+    aktionen ? h("div", { class: "b" }, status || null, h("div", { class: "item-aktionen" }, aktionen)) : null,
+    extra);
+}
+
 // Inline-Bestätigung (0.9.1) statt der nativen Browser-Abfragen: klappt im Panel-Stil (section.neu-panel) direkt unter dem Auslöser auf.
 // bestaetigen(titel, { text, grund, eingabe: { label, placeholder }, ok, gefahr, anker, ziel }) → Promise<{ grund, wert } | null>
 // (null = Abbrechen/Escape). `grund`: optionales Begründungsfeld (0.13.1, Q-4 — überall optional, labelt „Begründung“);

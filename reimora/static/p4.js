@@ -339,13 +339,13 @@ async function viewMietverhaeltnis(id) {
       const b = await bestaetigen(`${p.name} entfernen?`, { grund: true, ok: "Entfernen", gefahr: true }); if (!b) return;
       try { await api(`/mietverhaeltnisse/${id}/personen/${p.id}?grund=${encodeURIComponent(b.grund)}`, { method: "DELETE" }); viewMietverhaeltnis(id); } catch (e) { meldung(msg, e.message); }
     } }, "entfernen");
-    const personZeile = (p) => h("div", { class: "item" },
-      h("div", { class: "t" }, [h("span", { class: "tag" }, p.rolle), " ", p.kontakt_id ? h("a", { href: "#/kontakt/" + p.kontakt_id }, p.name) : p.name]),
-      h("div", { class: "s" }, [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · ")),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: async (e) => { const f = await personFormular(p); if (f) e.target.closest(".item").replaceWith(f); } }, "ändern"), " ", entfernKnopf(p)));
-    const neuZeile = (np, i) => h("div", { class: "item" },
-      h("div", { class: "t" }, [h("span", { class: "tag" }, np.rolle), " ", np.anzeige, " ", h("span", { class: "muted" }, "(wird mit Speichern angelegt)")]),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => { neuPersonen.splice(i, 1); zeichnePersonen(); } }, "entfernen")));
+    // 1.0.4 (A-219): einheitlicher Eintrag — Titel (Name), Label (Rolle) darunter, Details, Aktionen untereinander
+    const personZeile = (p) => eintragZeile({ titel: p.kontakt_id ? h("a", { href: "#/kontakt/" + p.kontakt_id }, p.name) : p.name, label: p.rolle,
+      details: [p.verhaeltnis, p.email, p.telefon].filter(Boolean).join(" · "),
+      aktionen: [h("button", { class: "sek", type: "button", onclick: async (e) => { const f = await personFormular(p); if (f) e.target.closest(".item").replaceWith(f); } }, "ändern"), entfernKnopf(p)] });
+    const neuZeile = (np, i) => eintragZeile({ titel: np.anzeige, label: np.rolle,
+      details: h("span", { class: "muted" }, "wird mit Speichern angelegt"),
+      aktionen: [h("button", { class: "sek", type: "button", onclick: () => { neuPersonen.splice(i, 1); zeichnePersonen(); } }, "entfernen")] });
     const zeichnePersonen = () => platz.replaceChildren(...personen.map(personZeile), ...neuPersonen.map(neuZeile));
     // Inline-„ändern“ (Muster standBearbeiten): Felder füllen, Speichern schreibt zurück in die Arbeitskopie.
     // Kontaktfelder gelten für Mieter UND Mitbewohner mit verknüpftem Kontakt (der Name kommt aus dem Kontakt).
@@ -524,7 +524,7 @@ async function viewMietverhaeltnis(id) {
     })();
     box.replaceChildren(h("a", { href: "#/daten/mietverhaeltnisse" }, "← Mietverhältnisse"),
       eckdaten, msg,
-      (bearb = bearbeitenKlapp("Bearbeiten", aform), bearb.setAttribute("open", ""), bearb),
+      (bearb = bearbeitenKlapp("Bearbeiten", aform), bearb),
       chronikBlock(m.ereignisse, { mv: m }, neu),
       ticketBereich(m.tickets, ticketForm(vopt, kontakte, ersterMieter)),
       h("h2", {}, "Mietanpassungen"),
@@ -576,16 +576,17 @@ function darlehenBlock(o, kontakte, neuladen) {
   const anlegen = h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Darlehen erfassen")), form);
   if (hashQuery().get("neu") === "1") anlegen.setAttribute("open", "");   // ?neu=1 öffnet das Panel (wie die Listen-Seiten)
   const zeile = (d) => {
-    const el = h("div", { class: "item", id: "darlehen-" + d.id }, h("div", { class: "t" }, [d.bezeichnung, d.bank && h("span", { class: "tag" }, d.bank)].filter(Boolean)),
-      h("div", { class: "s" }, [[`Rate ${d.rate} €`, d.sollzins && `Sollzins ${d.sollzins}`, d.tilgungssatz && `Tilgungssatz ${d.tilgungssatz}`,
+    let el;
+    // 1.0.4 (A-219): Titel zuerst, Bank als Label darunter (statt inline im Titel), Aktionen untereinander
+    el = eintragZeile({ id: "darlehen-" + d.id, titel: d.bezeichnung, label: d.bank || null,
+      details: [[`Rate ${d.rate} €`, d.sollzins && `Sollzins ${d.sollzins}`, d.tilgungssatz && `Tilgungssatz ${d.tilgungssatz}`,
         d.zinsbindung && `Zinsbindung ${d.zinsbindung}`, d.laufzeit && `Laufzeit ${d.laufzeit}`,
         d.sondertilgung && `Sondertilgung ${d.sondertilgung}`, d.beginn && `Beginn ${fmtD(d.beginn)}`,
         d.erste_rate && `erste Rate ${fmtP(d.erste_rate)}`].filter(Boolean).join(" · "),
-        d.notiz ? h("div", {}, d.notiz) : null]),
-      h("div", { class: "b" }, (d.offene_monate || []).map((m) =>
-          h("a", { class: "tag gelb", href: `#/kreditrate/${d.id}/${m.periode}` }, "Zu bestätigen")), " ",
-        h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(darlehenBearbeiten(d, kontakte, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("darlehen", d.id, "Darlehen", neuladen, msg) }, "löschen")));
+        d.notiz ? h("div", {}, d.notiz) : null],
+      status: (d.offene_monate || []).map((m) => h("a", { class: "tag gelb", href: `#/kreditrate/${d.id}/${m.periode}` }, "Zu bestätigen")),
+      aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(darlehenBearbeiten(d, kontakte, neuladen)) }, "ändern"),
+        h("button", { class: "sek", type: "button", onclick: () => loesche("darlehen", d.id, "Darlehen", neuladen, msg) }, "löschen")] });
     return el;
   };
   return h("div", {}, h("h2", {}, "Finanzierung"), anlegen, msg,

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.4 — Optik: Monatsvorgang-Betrag einmal, Bearbeiten zu, Einträge in Objekt-Bereichen einheitlich (29.12.2026)
+
+- **Version 1.0.4**, SW-Cache v54. Keine Backend-/Geld-/DB-Änderung.
+- **Monatsvorgang-Zeilen (Buchungen, Dashboard):** Betrag steht nur noch in der Betragsspalte,
+  die Kleinzeile zeigt nur den Monat („Dezember 2026“). Vorher stand „· offen 1.363,79 €“ auch
+  in der Kleinzeile und das „€“ brach mobil allein in die nächste Zeile um.
+- **Mietverhältnis-Detail:** „Bearbeiten“ ist standardmäßig zugeklappt wie bei Objekt und Kontakt
+  (der Link „Fällig am“ öffnet es weiterhin gezielt).
+- **Objekt-Bereiche harmonisiert** (Finanzierung/Darlehen, Verträge, Zähler, Zählerstände,
+  Chronik-Ereignisse, Personen im Mietverhältnis, WEG-Einheiten/-Ereignisse, Ticket-Verlauf,
+  Admin-Wertelisten): neue gemeinsame Hilfe `eintragZeile()` in `app.js` — Titel zuerst, Label
+  (Tag, z. B. Bank/Art/Rolle) direkt darunter, dann Details. „ändern“/„löschen“ stehen jetzt
+  untereinander und gleich breit (auch Desktop), mobil 44 px hoch.
+- Tests: `test_1000_mv_ui.py` an das zugeklappte Bearbeiten angepasst; Versions-/Cache-Tests auf
+  1.0.4 / v54 fortgeschrieben.
+
 ## 1.0.3 — Tickets: Filterbreite/Zähler wie die Daten-Listen, Seitenabgleich in den Validierungen (28.12.2026)
 
 - **Version 1.0.3**, SW-Cache v53. Keine Backend-/Geld-/DB-Änderung.

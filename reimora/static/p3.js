@@ -192,17 +192,18 @@ function wertelistenBlock(wl, msg, neu) {
       } }, h("summary", {}, "Historie"), inhalt);
     };
     const zeile = (e) => {
-      const el = h("div", { class: "item" }, h("div", { class: "t" }, e.text),
-        h("div", { class: "s" }, `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}` +
-          (key === "zahlung_kategorie" ? (e.steuerrelevant ? " · steuerrelevant" : " · nicht steuerrelevant") : "")),   // 0.13.1 (L-73): positiv sichtbar
-        h("div", { class: "b" },
-          h("button", { class: "sek", onclick: () => el.replaceWith(bearbeite(e)) }, "umbenennen"), " ",
+      let el;   // 1.0.4 (A-219): einheitlicher Eintrag, Aktionen untereinander
+      el = eintragZeile({ titel: e.text,
+        details: `${e.verwendet} verwendet${e.schluessel ? " · Systemwert" : ""}` +
+          (key === "zahlung_kategorie" ? (e.steuerrelevant ? " · steuerrelevant" : " · nicht steuerrelevant") : ""),   // 0.13.1 (L-73): positiv sichtbar
+        aktionen: [h("button", { class: "sek", onclick: () => el.replaceWith(bearbeite(e)) }, "umbenennen"),
           e.verwendet ? h("span", { class: "muted" }, "in Benutzung") :
             h("button", { class: "sek", onclick: async () => {
               const b = await bestaetigen(`„${e.text}“ löschen?`, { text: "Nicht wiederherstellbar.", grund: true, ok: "Löschen", gefahr: true });   // 0.13.1 (L-12/Q-4): Begründung optional
               if (!b) return;
               try { await api("/wertelisten/" + e.id, { method: "DELETE", json: { grund: b.grund } }); neu(); }
-              catch (err) { meldung(msg, err.message); } } }, "löschen")), historie(e));
+              catch (err) { meldung(msg, err.message); } } }, "löschen")],
+        extra: historie(e) });
       return el;
     };
     const bearbeite = (e) => {

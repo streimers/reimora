@@ -56,10 +56,13 @@ def test_blockreihenfolge():
     assert "zaehlerstandBlock(m, objekt.zaehler, neu),\n      await verlaufBlock(\"mietverhaeltnis\", id));" in mv
 
 
-def test_bearbeiten_offen_und_personen():
+def test_bearbeiten_zu_und_personen():
     mv = mv_detail()
     assert 'bearb = bearbeitenKlapp("Bearbeiten", aform)' in mv
-    assert 'bearb.setAttribute("open", "")' in mv
+    # 1.0.4 (A-219): Bearbeiten startet zugeklappt wie bei Objekt/Kontakt (kein automatisches open beim Aufbau;
+    # der Link „Fällig am“ setzt `open` weiterhin erst beim Klick)
+    assert '(bearb = bearbeitenKlapp("Bearbeiten", aform), bearb)' in mv
+    assert 'bearb = bearbeitenKlapp("Bearbeiten", aform), bearb.setAttribute("open"' not in mv
     assert "Mieten (aktuell gültig)" in mv
     assert '"Mieter hinzufügen"' in mv and '"Mitbewohner hinzufügen"' in mv
     assert '" Neuer Kontakt …"' in mv

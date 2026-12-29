@@ -233,6 +233,13 @@ html[data-theme="light"] .themePill i:first-child,html[data-theme="dark"] .theme
 .klein-muted { font-size:13px; color:var(--mut); }
 .zaehler-gruppe { display:block; margin:14px 0 6px; }
 .item .b button { margin-top:2px; }
+/* 1.0.4 (A-219): Einträge mit Aktionen — Label (Tag) unter dem Titel, „ändern“/„löschen“ untereinander und gleich breit (auch mobil) */
+.item .t-label { margin-top:4px; }
+.item .t-label .tag { margin-right:0; }
+.item .b>.tag { margin-bottom:4px; }
+.item-aktionen { display:flex; flex-direction:column; align-items:stretch; gap:6px; margin-top:6px; }
+.item .item-aktionen button { margin-top:0; min-height:40px; padding-left:12px; padding-right:12px; white-space:nowrap; }
+.item .item-aktionen>.muted { text-align:right; }
 .title-group { min-width:0; }
 .page-date { margin:7px 0 0; color:var(--mut); font-size:13px; }
 .title-action { margin-left:auto; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 18px; min-width:230px; background:var(--dark); color:var(--sidebar-text); border-radius:10px; font-size:15px; font-weight:700; line-height:1; white-space:nowrap; }

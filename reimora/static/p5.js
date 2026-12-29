@@ -64,12 +64,12 @@ function ereignisZeile(e, neuladen, msg, ctx) {
   if (e.mietanpassung_id) zeile2.push(" ", h("span", { class: "tag blau" }, "Miete angepasst"));
   if (e.zahlung_id) zeile2.push(" ", h("a", { href: "#/buchung/" + e.zahlung_id }, "Buchung"));
   if (e.verweis) zeile2.push(" · ", verweisLink(e.verweis));
-  const el = h("div", { class: "item", id: "ereignis-" + e.id },
-    h("div", { class: "t" }, [h("span", { class: "tag" }, e.art), e.titel || ""]),
-    h("div", { class: "s" }, zeile2, e.notiz ? h("div", {}, e.notiz) : null),
-    h("div", { class: "b" },
-      h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisFormular(ctx, e, neuladen)) }, "ändern"), " ",
-      h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neuladen, msg) }, "löschen")));
+  // 1.0.4 (A-219): einheitlicher Eintrag — Titel zuerst, Label (Art) darunter, Details, Aktionen untereinander
+  let el;
+  el = eintragZeile({ id: "ereignis-" + e.id, titel: e.titel || "", label: e.art,
+    details: [zeile2, e.notiz ? h("div", {}, e.notiz) : null],
+    aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(ereignisFormular(ctx, e, neuladen)) }, "ändern"),
+      h("button", { class: "sek", type: "button", onclick: () => loesche("ereignis", e.id, "Ereignis", neuladen, msg) }, "löschen")] });
   return el;
 }
 
@@ -189,10 +189,11 @@ function zaehlerstandBlock(m, zaehlerListe, neuladen) {
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Zählerstand speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (s) => {
-    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${s.zaehler}${s.nummer ? " · " + s.nummer : ""}: ${zahl(s.wert)} ${s.einheit}`),
-      h("div", { class: "s" }, [fmtD(s.datum), s.verbrauch !== null && s.verbrauch !== undefined ? ` · Verbrauch ${zahl(s.verbrauch)} ${s.einheit}` : "", s.notiz ? " · " + s.notiz : ""]),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(standBearbeiten(s, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehlerstand", s.id, "Zählerstand", neuladen, msg) }, "löschen")));
+    let el;   // 1.0.4 (A-219): einheitlicher Eintrag, Aktionen untereinander
+    el = eintragZeile({ titel: `${s.zaehler}${s.nummer ? " · " + s.nummer : ""}: ${zahl(s.wert)} ${s.einheit}`,
+      details: [fmtD(s.datum), s.verbrauch !== null && s.verbrauch !== undefined ? ` · Verbrauch ${zahl(s.verbrauch)} ${s.einheit}` : "", s.notiz ? " · " + s.notiz : ""],
+      aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(standBearbeiten(s, neuladen)) }, "ändern"),
+        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehlerstand", s.id, "Zählerstand", neuladen, msg) }, "löschen")] });
     return el;
   };
   // 1.0.0 (WP4b): Stände je Zähler gruppiert — Klappzeile zum Erfassen, darunter je Zähler
@@ -248,9 +249,11 @@ function zaehlerBlock(o, neuladen) {
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Zähler anlegen"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (z) => {
-    const el = h("div", { class: "item" }, h("div", { class: "t" }, `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`), h("div", { class: "s" }, [z.staende ? zaehlText(z.staende, "Zählerstand", "Zählerstände") : "keine Stände", z.notiz ? " · " + z.notiz : ""]),   // 0.13.1 (L-03)
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(zaehlerBearbeiten(z, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehler", z.id, "Zähler", neuladen, msg) }, "löschen")));
+    let el;   // 1.0.4 (A-219): einheitlicher Eintrag, Aktionen untereinander
+    el = eintragZeile({ titel: `${z.bezeichnung}${z.nummer ? " · " + z.nummer : ""} (${z.einheit})`,
+      details: [z.staende ? zaehlText(z.staende, "Zählerstand", "Zählerstände") : "keine Stände", z.notiz ? " · " + z.notiz : ""],   // 0.13.1 (L-03)
+      aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(zaehlerBearbeiten(z, neuladen)) }, "ändern"),
+        h("button", { class: "sek", type: "button", onclick: () => loesche("zaehler", z.id, "Zähler", neuladen, msg) }, "löschen")] });
     return el;
   };
   return h("div", {}, h("h2", {}, "Zähler"), h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Zähler anlegen")), form), msg,
@@ -288,11 +291,12 @@ function vertragBlock(o, kontakte, neuladen) {
   form.append(h("div", { class: "voll" }, h("button", { type: "submit" }, "Vertrag speichern"), " ",
     abbrechenKnopf(form, formSchnappschuss(form), () => form.closest("details")?.removeAttribute("open"))));   // W3
   const zeile = (v) => {
-    const el = h("div", { class: "item", id: "vertrag-" + v.id }, h("div", { class: "t" }, [h("span", { class: "tag" }, v.art), v.bezeichnung]),
-      h("div", { class: "s" }, [[v.partner, v.beginn || v.ende ? `${fmtD(v.beginn) || "?"} – ${fmtD(v.ende) || "offen"}` : null, v.kuendigungsfrist && "Kündigung: " + v.kuendigungsfrist].filter(Boolean).join(" · "),
-        v.verweis ? [" · ", verweisLink(v.verweis)] : null, v.notiz ? h("div", {}, v.notiz) : null]),
-      h("div", { class: "b" }, h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(vertragBearbeiten(v, kontakte, neuladen)) }, "ändern"), " ",
-        h("button", { class: "sek", type: "button", onclick: () => loesche("vertrag", v.id, "Vertrag", neuladen, msg) }, "löschen")));
+    let el;   // 1.0.4 (A-219): Titel zuerst, Art als Label darunter (statt davor), Aktionen untereinander
+    el = eintragZeile({ id: "vertrag-" + v.id, titel: v.bezeichnung, label: v.art,
+      details: [[v.partner, v.beginn || v.ende ? `${fmtD(v.beginn) || "?"} – ${fmtD(v.ende) || "offen"}` : null, v.kuendigungsfrist && "Kündigung: " + v.kuendigungsfrist].filter(Boolean).join(" · "),
+        v.verweis ? [" · ", verweisLink(v.verweis)] : null, v.notiz ? h("div", {}, v.notiz) : null],
+      aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(vertragBearbeiten(v, kontakte, neuladen)) }, "ändern"),
+        h("button", { class: "sek", type: "button", onclick: () => loesche("vertrag", v.id, "Vertrag", neuladen, msg) }, "löschen")] });
     return el;
   };
   return h("div", {}, h("h2", {}, "Verträge"), h("details", { class: "aktion" }, h("summary", {}, h("span", {}, "Vertrag erfassen")), form), msg,
