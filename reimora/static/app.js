@@ -855,7 +855,7 @@ async function viewBuchung(id) {
       const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
         bezahlt: eBez.value, datum_zahlung: eDz.value, kategorie: eKat.value, steuerart: eSt.value, steueranteil_prozent: +eAnteil.value || 100, notiz: eNotiz.value, grund: eGrund.value };
       if (eBetrag && eBetrag.value.trim()) body.betrag = eBetrag.value;      // 0.13.1 (Q-11): Betrag senden
-      if (eJahr.value) body.jahr = +eJahr.value;
+      if (eJahr.value && !z.vorgangsbuchung) body.jahr = +eJahr.value;   // 1.0.6 (A-223): bei Turnusbuchungen nie mitsenden
       body.weg_topf = eWeg.checked ? 1 : 0;
       try { await api("/zahlungen/" + id, { method: "PUT", json: body }); viewBuchung(id); } catch (err) { meldung(msg, err.message); }
     } }, fld("Verwendung", eVw, "voll"), eBetrag ? fld("Betrag (€)", eBetrag) : null, fld("Empfänger", eEmp), fld("Rechnungsnr.", eRnr), fld("Datum Rechnung", eDr), fld("Fälligkeit", eFa),

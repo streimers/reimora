@@ -35,6 +35,8 @@ def test_design_guide_rand():
 def test_ui_jahr_bei_vorgangsbuchung_gesperrt():
     js = _lies("app.js")
     assert "if (z.vorgangsbuchung) eJahr.disabled = true;" in js
+    # doppelte Sicherung: bei Turnusbuchungen wird jahr nie mitgesendet (auch nicht aus Restwert)
+    assert "if (eJahr.value && !z.vorgangsbuchung) body.jahr = +eJahr.value;" in js
     # die übrigen Sperren unverändert
     assert "if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }" in js
 
