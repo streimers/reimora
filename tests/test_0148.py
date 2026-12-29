@@ -22,8 +22,8 @@ def test_summary_touch_hoehe():
 
 def test_bestaetigen_kachel_bei_null_ohne_doppelte_null():
     app = lies("app.js")
-    # 0.14.9 (A-207): Detailzeile der Kachel ist fest „Monatsvorgänge“ (kein Zähler, auch bei 0)
-    stelle = 'zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, '
+    # 0.14.9 (A-207): Detailzeile der Kachel ist fest „Turnus“ (1.0.7/A-224; kein Zähler, auch bei 0)
+    stelle = 'zahlenZelle("Bestätigen", String(monate.length), "Turnus", "warn", monate.length > 0, '
     assert app.count(stelle) == 2                     # Dashboard und Buchungen
     assert 'zaehlText(monate.length' not in app
     # Beglichen/Unbezahlt unverändert (eigener Zähltext, keine doppelte Null)

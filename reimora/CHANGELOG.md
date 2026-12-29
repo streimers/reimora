@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.7 — Kleinkram: Stornobuchung, Titelumbruch, Abstand unter Anlege-Knöpfen (29.12.2026)
+
+- **Version 1.0.7**, SW-Cache v57. Keine Geld-/DB-/Schema-Änderung.
+- **Stornobuchung (A-224, Variante C):** Gegenbuchung heißt „Stornobuchung" (Original „Storniert"),
+  Betrag mit Minus (`-1.006,40 €`), Kleinzeile „Rückbuchung", Betrag beider Storno-Zeilen neutral
+  (`--ink`). `_zahlung_dict.betrag` bleibt positiv (0.14.5); Minus setzt die Oberfläche
+  (`betragAnzeige`). Buchungsdetail zeigt denselben Betrag.
+- **„Turnus" statt „Monatsvorgang" (A-224):** Listen-Tag, Kachel-Untertitel (Dashboard + Buchungen),
+  Fehlermeldung `core.py`. A-207 (26.12.) abgelöst; Code-Bezeichner/MCP-Texte unverändert.
+- **Titelzeile (A-225, Variante B):** `.booking-copy>strong` bricht max. 2 Zeilen um
+  (`-webkit-line-clamp:2`) statt „…"; Betragsspalte bleibt vertikal mittig (Grid `align-items:center`).
+- **Abstand (A-226):** `details.aktion { margin-bottom:10px }` — Knopf und Liste darunter berührten
+  sich (0 px).
+- **DESIGN-GUIDE §9** neu (Storno-Zeilen, Titelzeile, Abstand); Tests: `test_0145/0148/0149`
+  angepasst, `test_1007.py` neu; Versions-/Cache-Asserts auf 1.0.7 / v57.
+
 ## 1.0.6 — Nachbesserung: gesperrte Felder mit leichtem gestrichelten Rand, Buchungsjahr bei Turnusbuchungen gesperrt (29.12.2026)
 
 - **Version 1.0.6**, SW-Cache v56. Keine Geld-/DB-Änderung (Schema unverändert).

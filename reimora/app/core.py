@@ -571,7 +571,7 @@ def zahlung_aendern(conn, zid, felder: dict, grund: str, wer="App"):
             raise Fehler("Betrag von Storno-/stornierten Buchungen ist gesperrt — Storno-Paar bleibt unverändert")
         if vorgang:
             raise Fehler("Betrag einer Vorgangsbuchung (Mieteingang/WEG-Zahlung/Kreditrate) ist gesperrt — "
-                         "über den Monatsvorgang oder Storno korrigieren")
+                         "über den Turnus oder Storno korrigieren")   # 1.0.7 (A-224): Oberflächen-Wort „Turnus“
         try:
             hand_betrag = parse_cent(felder["betrag"])
         except ValueError as e:

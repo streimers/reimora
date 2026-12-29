@@ -41,7 +41,7 @@ def test_keine_replace_kruecken_mehr():
 # ------------------------------------------------------------------ 3+6: Farben und Pfeile
 def test_buchungsliste_farb_klassen_und_ohne_pfeile():
     app = lies("app.js")
-    assert '"booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe")' in app
+    assert '"booking-amount " + (stornoZeile(z) ? "storno" : z.richtung === "Einnahme" ? "einnahme" : "ausgabe")' in app
     assert "alle offenen Tickets (" not in app    # 1.0.3: Link ersetzt durch Aufklapper „alle anzeigen (N)“
     assert "alle anzeigen (${offen.length})" in app
     css = lies("style.css")
@@ -49,6 +49,7 @@ def test_buchungsliste_farb_klassen_und_ohne_pfeile():
     assert "--einnahme:#7fc59a; --ausgabe:#f0a08a;" in css           # dark
     assert ".booking-amount.einnahme strong { color:var(--einnahme); }" in css
     assert ".booking-amount.ausgabe strong { color:var(--ausgabe); }" in css
+    assert ".booking-amount.storno strong { color:var(--ink); }" in css   # 1.0.7 (A-224): Storno-Zeilen neutral
 
 
 # ------------------------------------------------------------------ 4+5: Dashboard-Quelle

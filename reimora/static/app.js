@@ -383,7 +383,9 @@ const STATUS_FILTER = {
   storno: (x) => !!(x.storno_von_id || x.storniert_durch_id),
 };
 const STATUS_OPTIONEN = [["offen", "Unbezahlt"], ["bezahlt", "Beglichen"], ["zu_bestaetigen", "Zu bestätigen"], ["storno", "Storno / storniert"]];
-const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Storno" : z.bezahlt === "ja" ? "Beglichen" : z.bezahlt === "nein" ? "Unbezahlt" : z.bezahlt;   // 0.14.2: nur bezahlt/unbezahlt
+const buchungStatus = (z) => z.storniert_durch_id ? "Storniert" : z.storno_von_id ? "Stornobuchung" : z.bezahlt === "ja" ? "Beglichen" : z.bezahlt === "nein" ? "Unbezahlt" : z.bezahlt;   // 0.14.2: nur bezahlt/unbezahlt; 1.0.7 (A-224): Gegenbuchung heißt „Stornobuchung“
+const stornoZeile = (z) => !!(z.storno_von_id || z.storniert_durch_id);   // 1.0.7 (A-224): Original und Gegenbuchung — neutraler Betrag
+const betragAnzeige = (z) => (z.storno_von_id ? "-" : "") + z.betrag;    // 1.0.7 (A-224): Gegenbuchung mit Minus (betrag bleibt positiv, 0.14.5)
 
 // 0.13.1 (L-08/L-09): Änderungshistorie einheitlich klappbar, Name „Historie“, h2-Optik (CSS .historie)
 function historieBlock(eintraege) {
@@ -476,7 +478,7 @@ async function viewDashboard() {
       zahlenReihe(
         zahlenZelle("Saldo", euro(saldoJahr), "in diesem Jahr", saldoJahr < 0 ? "open" : "bezahlt", saldoJahr < 0, "#/auswertungen?jahr=" + u.jahr),   // 0.14.9 (A-206): ersetzt „Beglichen über alle Jahre“
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
-        zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.9 (A-207): feste Detailzeile ohne Zähler (ersetzt A-203 d)
+        zahlenZelle("Bestätigen", String(monate.length), "Turnus", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.9 (A-207): feste Detailzeile ohne Zähler; 1.0.7 (A-224): „Turnus“ statt „Monatsvorgänge“
       todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
         todosMsg, todosListe, todosAufklapp) : null,
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
@@ -713,7 +715,7 @@ async function viewBuchungen(oeffnen = false) {
     const zahlen = zahlenReihe(
       zahlenZelle("Beglichen", euro(sum(kBezahlt)), zaehlText(kBezahlt.length, "Buchung", "Buchungen") + " beglichen", "bezahlt", false, kachelLink("bezahlt")),
       zahlenZelle("Unbezahlt", euro(sum(kOffen)), zaehlText(kOffen.length, "offener Posten", "offene Posten"), "open", sum(kOffen) > 0, kachelLink("offen")),
-      zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, kachelLink("zu_bestaetigen")));   // 0.14.9 (A-207): feste Detailzeile ohne Zähler
+      zahlenZelle("Bestätigen", String(monate.length), "Turnus", "warn", monate.length > 0, kachelLink("zu_bestaetigen")));   // 0.14.9 (A-207): feste Detailzeile ohne Zähler; 1.0.7 (A-224): „Turnus“
     // Anlegen klappt im Panel-Stil auf wie „Ticket erfassen“ (0.9.2): ?neu=1, section.neu-panel, „Abbrechen“
     const panel = panelOffen ? h("section", { class: "neu-panel" }) : null;
     const rueckweg = filterUrl(new URLSearchParams());
@@ -762,9 +764,9 @@ function buchungZeile(z, aktion = "neu", msg = null, danach = null) {
     h("a", { class: "booking-row-main", href: "#/buchung/" + z.id },
       h("span", { class: "ic" }, icon(ico)),
       h("span", { class: "booking-copy" }, h("strong", {}, z.verwendung), h("small", {}, metadata), h("span", { class: "tag " + statusClass }, status),
-        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Monatsvorgang") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,
+        z.vorgangsbuchung ? h("span", { class: "tag blau" }, "Turnus") : null, z.weg_topf ? h("span", { class: "tag weg" }, "WEG-Topf") : null,   // 1.0.7 (A-224): „Turnus“ statt „Monatsvorgang“
         z.richtung === "Einnahme" && z.kategorie_steuerrelevant === 0 ? h("span", { class: "tag gelb" }, "nicht steuerrelevant") : null),
-      h("span", { class: "booking-amount " + (z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, z.betrag + " €"), z.steueranteil_prozent !== 100 ? h("small", { class: "anteil" }, z.steueranteil_prozent + " %") : null, h("small", {}, z.richtung || "Buchung"))),
+      h("span", { class: "booking-amount " + (stornoZeile(z) ? "storno" : z.richtung === "Einnahme" ? "einnahme" : "ausgabe") }, h("strong", {}, betragAnzeige(z) + " €"), z.steueranteil_prozent !== 100 ? h("small", { class: "anteil" }, z.steueranteil_prozent + " %") : null, h("small", {}, z.storno_von_id ? "Rückbuchung" : (z.richtung || "Buchung")))),   // 1.0.7 (A-224): Storno-Zeile neutral, Gegenbuchung mit Minus und „Rückbuchung“
     aktion === "bezahlen"
       ? h("button", { class: "again", type: "button", "aria-label": `Buchung „${z.verwendung}“ als bezahlt markieren`, onclick: () => alsBezahltMarkieren(z, msg, danach) }, icon("check"), h("span", {}, "Als bezahlt"))
       : h("a", { class: "again" + (inaktiv ? " is-muted" : ""), href: inaktiv ? null : "#/buchungen?neu=1&wiederholen=" + z.id, "aria-label": `Neu aus Buchung „${z.verwendung}“`, "aria-disabled": inaktiv ? "true" : null, tabindex: inaktiv ? "-1" : "0" }, icon("again"), h("span", {}, "neu aus Buchung")));
@@ -796,11 +798,11 @@ async function viewBuchung(id) {
     // B3/U-34: Mieteingangs-Buchung zeigt die vier Positionen aus den Zuordnungen und „Datum Zahlung“ —
     // ohne Steuerart, Rechnungsnummer, Fälligkeit und WEG-Topf-Zeile. Alle anderen Buchungen bleiben wie bisher.
     const mieteBuchung = z.richtung === "Einnahme" && z.kategorie_schluessel === "miete";   // A-124: Schlüssel statt Text
-    const mieteRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung],
+    const mieteRows = [["Betrag", betragAnzeige(z) + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung],   // 1.0.7 (A-224): Storno-Gegenbuchung mit Minus
       ["Kategorie", z.kategorie], ["Jahr", z.jahr], ["von", z.empfaenger], ["Datum Rechnung", fmtD(z.datum_rechnung)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle (Import)", z.quelle],
       ["Kommentar", z.notiz], ["Herkunft", z.herkunft]].concat(z.steueranteil_prozent !== 100 ? [["Steueranteil", z.steueranteil_prozent + " %"]] : []);
-    const andereRows = [["Betrag", z.betrag + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart],
+    const andereRows = [["Betrag", betragAnzeige(z) + " €"], ["Steuerjahr", z.steuerjahr], ["Richtung", z.richtung], ["Kategorie", z.kategorie], ["Steuerart", z.steuerart],   // 1.0.7 (A-224): Storno-Gegenbuchung mit Minus
       ...(z.steueranteil_prozent !== 100 ? [["Steueranteil", z.steueranteil_prozent + " %"]] : []), ["Jahr", z.jahr],
       ["von", z.empfaenger], ["Rechnungsnr.", z.rechnungsnr], ["Datum Rechnung", fmtD(z.datum_rechnung)], ["Fälligkeit", fmtD(z.faellig)],
       ["Bezahlt", janein(z.bezahlt)], ["Datum Zahlung", fmtD(z.datum_zahlung)], ["Quelle (Import)", z.quelle], ["Kommentar", z.notiz],

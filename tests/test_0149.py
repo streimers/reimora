@@ -1,5 +1,5 @@
 """0.14.9 (Sören 26.12.2026): Mini-Paket — Beleg-Puffer (A-137), Export-Vorbelegung (A-126),
-Dashboard-Kachel „Saldo“ (A-206), „Monatsvorgang“ statt „Turnus“ (A-207).
+Dashboard-Kachel „Saldo“ (A-206); „Monatsvorgang“ statt „Turnus“ (A-207) — 1.0.7 (A-224) wieder auf „Turnus“ umgestellt, der Test prüft jetzt die Turnus-Seite.
 
 Statisch geprüft (Frontend, wie die übrigen UI-Tests)."""
 from pathlib import Path
@@ -42,16 +42,16 @@ def test_dashboard_saldo_kachel():
     assert '`Im Jahr ${u.jahr}`' in dash
     # Kacheln 2+3 bleiben
     assert 'zahlenZelle("Unbezahlt", euro(alle.offen_cent)' in dash
-    assert 'zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge"' in dash
+    assert 'zahlenZelle("Bestätigen", String(monate.length), "Turnus"' in dash
 
 
 def test_monatsvorgang_statt_turnus():
     app = lies("app.js")
     assert app.count('zaehlText(monate.length') == 0
     # Kacheln Dashboard + Buchungen: feste Detailzeile ohne Zähler
-    assert app.count('zahlenZelle("Bestätigen", String(monate.length), "Monatsvorgänge", "warn", monate.length > 0, ') == 2
-    # Listen-Tag
-    assert 'h("span", { class: "tag blau" }, "Monatsvorgang")' in app
-    assert '"Turnus")' not in app
+    assert app.count('zahlenZelle("Bestätigen", String(monate.length), "Turnus", "warn", monate.length > 0, ') == 2
+    # Listen-Tag: 1.0.7 (A-224) zurück auf „Turnus“, „Monatsvorgang“ ist raus
+    assert 'h("span", { class: "tag blau" }, "Turnus")' in app
+    assert '"Monatsvorgang"' not in app
     # Hinweistext im Buchungsdetail: 1.0.5 (A-220/A-222) kurz und allgemein
     assert "Einige Felder gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen." in app
