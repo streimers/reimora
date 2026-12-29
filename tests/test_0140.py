@@ -458,7 +458,7 @@ def test_0140_frontend_strings():
     assert "zaehlerBlock(o, neu),\n      darlehenBlock(o, kontakte, neu), vertragBlock" in p4
     assert "loesche(\"darlehen\", d.id, \"Darlehen\", neuladen, msg)" in p4
     assert 'darlehen: "/darlehen/"' in p5                        # Löschpfad
-    assert 'reimora-shell-v54' in lies("sw.js")
+    assert 'reimora-shell-v55' in lies("sw.js")
 
 
 # ---------------------------------------------------------------- 15. Export

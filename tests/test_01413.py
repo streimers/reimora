@@ -21,7 +21,7 @@ def test_favicon_png_vor_svg():
 
 def test_sw_uebernimmt_sofort():
     sw = lies("sw.js")
-    assert 'const SHELL = "reimora-shell-v54";' in sw
+    assert 'const SHELL = "reimora-shell-v55";' in sw
     assert ".then(() => self.skipWaiting())" in sw
     assert ".then(() => self.clients.claim())" in sw
     # alter Cache wird weiterhin gelöscht
@@ -66,5 +66,5 @@ def test_cache_control_fuer_statische_dateien():
 
 def test_version_und_cache():
     from reimora.app import config
-    assert config.VERSION == "1.0.4"
-    assert 'reimora-shell-v54' in lies("sw.js")
+    assert config.VERSION == "1.0.5"
+    assert 'reimora-shell-v55' in lies("sw.js")

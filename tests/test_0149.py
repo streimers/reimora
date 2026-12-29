@@ -53,5 +53,5 @@ def test_monatsvorgang_statt_turnus():
     # Listen-Tag
     assert 'h("span", { class: "tag blau" }, "Monatsvorgang")' in app
     assert '"Turnus")' not in app
-    # Hinweistext im Buchungsdetail war schon „Monatsvorgang“
-    assert "über den Monatsvorgang oder Storno korrigieren" in app
+    # Hinweistext im Buchungsdetail: 1.0.5 (A-220/A-222) kurz und allgemein
+    assert "Einige Felder gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen." in app

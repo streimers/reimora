@@ -584,7 +584,6 @@ function darlehenBlock(o, kontakte, neuladen) {
         d.sondertilgung && `Sondertilgung ${d.sondertilgung}`, d.beginn && `Beginn ${fmtD(d.beginn)}`,
         d.erste_rate && `erste Rate ${fmtP(d.erste_rate)}`].filter(Boolean).join(" · "),
         d.notiz ? h("div", {}, d.notiz) : null],
-      status: (d.offene_monate || []).map((m) => h("a", { class: "tag gelb", href: `#/kreditrate/${d.id}/${m.periode}` }, "Zu bestätigen")),
       aktionen: [h("button", { class: "sek", type: "button", onclick: () => el.replaceWith(darlehenBearbeiten(d, kontakte, neuladen)) }, "ändern"),
         h("button", { class: "sek", type: "button", onclick: () => loesche("darlehen", d.id, "Darlehen", neuladen, msg) }, "löschen")] });
     return el;

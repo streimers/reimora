@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.5 — „Zu bestätigen“ am Kredit entfernt, gesperrte Felder sichtbar (29.12.2026)
+
+- **Version 1.0.5**, SW-Cache v55. Keine Backend-/Geld-/DB-Änderung.
+- **Finanzierungsbereich am Objekt:** Das Status-Label „Zu bestätigen“ (Link zum Kreditraten-Eintrag)
+  ist entfernt (A-221) — der Eintrag steht in Buchungen und Dashboard; Status-Tags sind nie Links.
+- **Gesperrte Formularfelder sichtbar** (A-222): `input:disabled/select:disabled/textarea:disabled`
+  → 55 % Deckkraft, unveränderter Rand (Design-Guide §8). Gilt im Buchungs-Bearbeiten bei
+  Turnusbuchungen (bezahlt, Datum Zahlung, Kategorie), bei Ereignis „Art“ (Ändern) und beim
+  Mietanpassung-Betrag mit „entfällt“.
+- **Hinweistext im Buchungs-Bearbeiten** kurz und allgemein (A-220): Turnusbuchung „Einige Felder
+  gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen.“; Storno-Buchung „Betrag
+  gesperrt — Storno-Buchungen bleiben unverändert.“; sonst kein Hinweis.
+- Tests: `test_1005.py` neu; Versions-/Cache-Asserts auf 1.0.5 / v55 fortgeschrieben.
+
 ## 1.0.4 — Optik: Monatsvorgang-Betrag einmal, Bearbeiten zu, Einträge in Objekt-Bereichen einheitlich (29.12.2026)
 
 - **Version 1.0.4**, SW-Cache v54. Keine Backend-/Geld-/DB-Änderung.

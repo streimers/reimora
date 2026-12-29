@@ -843,6 +843,11 @@ async function viewBuchung(id) {
     // W4 (A-109): Buchungsjahr nur im Bearbeiten von Hand setzbar (leer = automatisch); 0.13.0: Grund optional
     const eJahr = h("input", { type: "number", min: 1980, max: 2100, placeholder: "leer = folgt dem Zahlungsdatum" });
     const eGrund = h("input", { placeholder: "optional: Begründung" });
+    // 1.0.5 (A-220/A-222): kurzer Hinweis nur, wenn Felder gesperrt sind (Turnus-/Storno-Buchung)
+    const gesperrtHinweis = z.vorgangsbuchung
+      ? "Einige Felder gesperrt — für Änderungen den Eintrag stornieren und neu bestätigen."
+      : (z.storno_von_id || z.storniert_durch_id)
+      ? "Betrag gesperrt — Storno-Buchungen bleiben unverändert." : null;
     const bearbForm = h("form", { class: "grid", onsubmit: async (e) => {
       e.preventDefault();
       const body = { verwendung: eVw.value, empfaenger: eEmp.value, rechnungsnr: eRnr.value, datum_rechnung: eDr.value, faellig: eFa.value,
@@ -857,9 +862,7 @@ async function viewBuchung(id) {
       fld("Notiz", eNotiz, "voll"), fld("Begründung", eGrund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Speichern"), " ",
         abbrechenPlatz(() => bearbForm, () => { bearbForm.closest("details")?.removeAttribute("open"); }),
-        h("p", { class: "muted" }, z.vorgangsbuchung
-        ? "Vorgangsbuchung (Mieteingang/WEG-Zahlung): bezahlt, Zahlungsdatum und Kategorie werden hier gesperrt — über den Monatsvorgang oder Storno korrigieren. Betrag und Richtung gehen nur über Storno."
-        : "Richtung nur über Storno; den Betrag änderst du im Feld „Betrag (€)“ — das Vorzeichen folgt der Richtung.")), msg);
+        gesperrtHinweis ? h("p", { class: "muted" }, gesperrtHinweis) : null), msg);
     // „als bezahlt markieren“ (U-24/A7): offene Buchung, Datum mit Vorbelegung heute; 0.13.1 (Q-4): Begründung optional
     const bezahltKnopf = istOffen(z) ? h("button", { class: "sek", type: "button",
       onclick: () => alsBezahltMarkieren(z, msg, () => viewBuchung(id)) }, "als bezahlt markieren") : null;
