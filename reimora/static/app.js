@@ -418,12 +418,15 @@ function mieterKarte(m) {
     h("div", { class: "muted" }, `Miete fällig am ${m.faellig_tag}. · ${rs}`), m.naechste_erwartete ? h("div", { class: "muted" }, `nächste: ${m.naechste_erwartete.periode} ${m.naechste_erwartete.art}`) : null);
 }
 
-// 1.0.2 (Sören 28.12.2026): Dashboard-Tickets — alle offenen Vorgänge (vier Frist-Eimer aus
-// vorgaenge.fristen, vollständig und überschneidungsfrei), max. 3 sichtbar, Rest wie „Zu erledigen“
-// über „alle anzeigen (N)“; „Keine.“ nur, wenn wirklich kein offenes Ticket da ist.
+// 1.0.2 (Sören 28.12.2026): Dashboard-Tickets — offene Vorgänge aus den vier Frist-Eimern,
+// max. 3 sichtbar, Rest wie „Zu erledigen“ über „alle anzeigen (N)“.
+// 1.0.8 (Sören 29.12.2026, A-227/A-228): nur die kritischen Tickets — überfällig, bald fällig
+// oder Status „wartet auf Antwort“; Leertext konkreter („Keine kritischen Tickets.“), weil der
+// Bereich gefiltert ist.
 function ticketBlock(f) {
-  const offen = f ? [...f.ueberfaellig, ...f.bald, ...f.spaeter, ...(f.ohne_frist || [])] : [];
-  if (!offen.length) return h("p", { class: "muted" }, "Keine.");
+  const alle = f ? [...f.ueberfaellig, ...f.bald, ...f.spaeter, ...(f.ohne_frist || [])] : [];
+  const offen = alle.filter((t) => t.frist_status === "überfällig" || t.frist_status === "bald fällig" || t.status === "wartet auf Antwort");
+  if (!offen.length) return h("p", { class: "muted" }, "Keine kritischen Tickets.");
   const liste = h("div", { class: "liste" }, offen.map(ticketZeile));
   const SICHTBAR = 3;
   if (offen.length <= SICHTBAR) return liste;
@@ -479,8 +482,9 @@ async function viewDashboard() {
         zahlenZelle("Saldo", euro(saldoJahr), "in diesem Jahr", saldoJahr < 0 ? "open" : "bezahlt", saldoJahr < 0, "#/auswertungen?jahr=" + u.jahr),   // 0.14.9 (A-206): ersetzt „Beglichen über alle Jahre“
         zahlenZelle("Unbezahlt", euro(alle.offen_cent), zaehlText(offen.length, "offener Posten", "offene Posten"), "open", alle.offen_cent > 0, "#/buchungen?status=offen&jahr=alle"),
         zahlenZelle("Bestätigen", String(monate.length), "Turnus", "warn", monate.length > 0, "#/buchungen?status=zu_bestaetigen")),   // 0.14.9 (A-207): feste Detailzeile ohne Zähler; 1.0.7 (A-224): „Turnus“ statt „Monatsvorgänge“
-      todos.length ? h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
-        todosMsg, todosListe, todosAufklapp) : null,
+      // 1.0.8 (Sören 29.12.2026, A-228): Bereich erscheint auch bei 0 mit konkretem Leertext
+      h("section", {}, h("div", { class: "listHead" }, h("h2", {}, "Zu erledigen")),
+        todos.length ? [todosMsg, todosListe, todosAufklapp] : h("p", { class: "muted" }, "Nichts zu erledigen.")),
       h("h2", {}, "Aktuelle Mieter"),     // 0.13.1 (L-23)
       aktiv.length ? aktiv.map(mieterKarte)
         : kuenftig.length ? h("div", { class: "liste" }, kuenftig.map((m) => h("a", { class: "item", href: "#/mietverhaeltnis/" + m.id },

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.8 — Dashboard: nur kritische Tickets, konkrete Leertexte (29.12.2026)
+
+- **Version 1.0.8**, SW-Cache v58. Keine Geld-/DB-/Schema-Änderung.
+- **Dashboard-Tickets nur die kritischen (A-227):** überfällig, bald fällig (≤ 7 Tage) oder Status
+  „wartet auf Antwort" — nicht mehr alle offenen Tickets (Kopie der Ticketliste). Max. 3 sichtbar,
+  Rest über „alle anzeigen (N)"; bei ≤ 3 kein Aufklapp-Balken.
+- **Dashboard-Leertexte konkreter (A-228):** Tickets „Keine kritischen Tickets.", „Zu erledigen"
+  erscheint auch bei 0 mit „Nichts zu erledigen." (mit Punkt wie „Keine."). Ungefilterte Seiten
+  bleiben bei „Keine.".
+
 ## 1.0.7 — Kleinkram: Stornobuchung, Titelumbruch, Abstand unter Anlege-Knöpfen (29.12.2026)
 
 - **Version 1.0.7**, SW-Cache v57. Keine Geld-/DB-/Schema-Änderung.

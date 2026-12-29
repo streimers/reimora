@@ -30,7 +30,9 @@ def test_leertext_ist_keine():
     treffer = 0
     for f in JS:
         treffer += len(re.findall(r'class: "muted(?: pad)?" }, "Keine\."', f.read_text(encoding="utf-8")))
-    assert treffer >= 8, treffer   # 1.0.3: Dashboard-Tickets hat nur noch einen Leertext-Zweig (statt zwei)
+    # 1.0.8 (A-228): Dashboard-Leertexte sind konkret („Keine kritischen Tickets.", „Nichts zu erledigen."),
+    # das generische „Keine." bleibt auf den ungefilterten Seiten (7 Stellen)
+    assert treffer >= 7, treffer
     assert 'const leerText = () => h("p", { class: "muted" }, "Keine.");' in (STATIC / "p4.js").read_text(encoding="utf-8")
 
 

@@ -25,7 +25,7 @@ def test_dashboard_tickets_alle_eimer_und_aufklapper():
     assert "alle anzeigen (${offen.length})" in block and "weniger anzeigen" in block
     assert 'aria-expanded' in block
     assert "SICHTBAR = 3" in block and "el.hidden = true" in block
-    assert '"Keine."' in block
+    assert '"Keine kritischen Tickets."' in block   # 1.0.8 (A-228): Dashboard-Leertext konkret
     # Dashboard-Überschrift ohne Zählwert
     dash = app.split("async function viewDashboard()")[1].split("// ---------------------------------------------------------------- Auswertungen")[0]
     assert 'h("h2", {}, "Tickets")' in dash
