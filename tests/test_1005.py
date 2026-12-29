@@ -41,7 +41,7 @@ def test_buchung_hinweistexte_kurz():
     assert "gesperrtHinweis ? h(\"p\", { class: \"muted\" }, gesperrtHinweis) : null" in js
     # Storno zuerst: auch eine stornierte Turnusbuchung (vorgangsbuchung=1) bekommt den Storno-Text
     hinweis_block = js[js.index("const gesperrtHinweis"):js.index("const bearbForm")]
-    assert hinweis_block.index("storno_von_id") < hinweis_block.index("z.vorgangsbuchung")
+    assert hinweis_block.index("(z.storno_von_id || z.storniert_durch_id)") < hinweis_block.index("z.vorgangsbuchung")
     # Sperren selbst unverändert (Turnusbuchung: bezahlt, Datum Zahlung, Kategorie)
     assert "if (z.vorgangsbuchung) { eBez.disabled = true; eDz.disabled = true; eKat.disabled = true; }" in js
 
