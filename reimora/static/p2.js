@@ -338,7 +338,7 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
     const mperiode = h("input", { type: "month", value: mvs.length ? startMonatVon(mvs[0]) : heutemonat, required: true });
     const mdatum = h("input", { type: "date", value: lokalHeute(), required: true });
     const mnotiz = h("input", { placeholder: "optional" });
-    const mposBox = h("div", { class: "voll liste" });
+    const mposBox = h("div", { class: "voll turnus-liste" });
     let mpositionen = [];
     const ladeMonat = async () => {
       if (!mv.value || !mperiode.value) { mposBox.replaceChildren(); mpositionen = []; return; }
@@ -349,14 +349,13 @@ async function viewBuchungNeu(box, schliessen, wiederholen) {
           const gezahlt = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
           // Nachtrag 4 (25.12.): je Position „Differenz akzeptieren“ + Grund, wie „Mieteingang bestätigen“ (p6)
           const akzeptiert = h("input", { type: "checkbox" });
-          const pgrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+          const pgrund = h("input", { placeholder: "z. B. Mietminderung, Teilzahlung" });
           return { p, haken, gezahlt, akzeptiert, pgrund };
         });
-        mposBox.replaceChildren(...mpositionen.map((x) => h("div", { class: "item" },
-          h("div", { class: "t" }, h("label", { class: "check" }, x.haken, ` ${x.p.art} — Soll ${euro(x.p.soll_cent)}`)),
-          h("div", { class: "s" }, x.p.ist_cent ? `bereits zugeordnet: ${euro(x.p.ist_cent)} · Rest ${euro(x.p.rest_cent)}` : `fällig ${fmtD(x.p.faellig)}`),
-          h("div", { class: "b" }, fld("gezahlt € (gesamt)", x.gezahlt), " ",
-            h("label", { class: "check" }, x.akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", x.pgrund)))));
+        mposBox.replaceChildren(...mpositionen.map((x) => turnusPosition({   // 1.0.10 (A-231): Positionsblock wie „Mieteingang bestätigen"
+          haken: x.haken, titel: `${x.p.art} — Soll ${euro(x.p.soll_cent)}${x.p.manuell ? " (geändert)" : ""}`,
+          info: x.p.ist_cent ? `bereits zugeordnet: ${euro(x.p.ist_cent)} · Rest ${euro(x.p.rest_cent)}` : `fällig ${fmtD(x.p.faellig)}`,
+          felder: fld("Gezahlt € (gesamt)", x.gezahlt), akzeptiert: x.akzeptiert, pgrund: x.pgrund })));
       } catch (err) {
         mpositionen = [];
         mposBox.replaceChildren();      // Fix-Runde 3: alte Positionszeilen raus (auch bei anderen Fehlern)

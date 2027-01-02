@@ -194,9 +194,11 @@ def test_nachtrag4_mieteingang_positionen_akzeptiert_und_grund():
     """Nachtrag 4 (Sören 25.12.): die Maske in „Buchung erfassen“ bucht über denselben Weg wie
     „Mieteingang bestätigen“ — je Position „Differenz akzeptieren (Soll = gezahlt)“ und Grund,
     und beides geht an /mieteingang/bestaetigen (akzeptiert, grund)."""
-    p2 = lies("p2.js")
+    p2, p6 = lies("p2.js"), lies("p6.js")
     maske = p2.split("// --- Mieteingang")[1].split("// --- Ausgabe")[0]
+    assert "turnusPosition({" in maske
     assert 'const akzeptiert = h("input", { type: "checkbox" });' in maske
-    assert '" Differenz akzeptieren (Soll = gezahlt)"' in maske
-    assert 'placeholder: "Grund (Pflicht bei Abweichung)"' in maske
     assert "akzeptiert: x.akzeptiert.checked ? 1 : 0, grund: x.pgrund.value" in maske
+    # 1.0.10 (A-231): Haken-Label und Grund-Feld kommen aus dem gemeinsamen Positionsblock in p6.js
+    assert '" Differenz akzeptieren (Soll = gezahlt)"' in p6
+    assert 'placeholder: "z. B. Mietminderung, Teilzahlung"' in maske

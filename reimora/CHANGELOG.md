@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.10 — Turnusformulare: Positionsblöcke für Miete, WEG und Kredit (02.01.2027)
+
+- **Version 1.0.10**, SW-Cache v60. Keine Geld-/DB-/Schema-Änderung, Buchungslogik unverändert.
+- **Ein Block je Position (A-231):** Mieteingang bestätigen, WEG-Zahlung, Kreditrate und die
+  Mieteingang-Maske („Neue Buchung“) nutzen denselben Baustein `turnusPosition()` in `p6.js`:
+  Haken + Titel mit Soll, Infozeile, Betragsfelder (`.turnus-felder`, mobil volle Breite),
+  Haken „Differenz akzeptieren (Soll = gezahlt)“, ein Grund-Feld. Vorher lagen die Felder in
+  `.item`-Zeilen (2 Spalten `1fr auto`) und liefen mobil rechts aus dem Rand, Labels lagen
+  übereinander („gezahlt € (gesamt)“ über „Soll €“, „Soll setzen“ über dem Grund-Feld) — auch auf
+  dem Desktop.
+- **Mieteingang: „Soll setzen“ und zweites Grund-Feld entfallen (A-231):** Solländerungen laufen
+  über die Mietanpassung am Mietverhältnis (U-32 abgelöst, im Formular nicht mehr); bestätigt wird
+  mit dem Soll oder einem niedrigeren Betrag, Haken = Minderung anerkannt, sonst Rest offen.
+  „zum Mietverhältnis“ ist entfernt („Abbrechen“ führt zu den Buchungen).
+- **Kreditrate im gleichen Block (A-231):** eine Position, kein Positions-Haken; bei bereits
+  bezahltem Monat wird das Formular durch einen Hinweis ersetzt (kein Doppelbuchungsversuch).
+- **Kreditrate-Vorbelegung (A-232):** Aufteilung der letzten Zahlung bleibt die Vorbelegung; ist
+  der Monat schon teilweise gezahlt, wird nur der offene Rest vorbelegt (Zinsanteil = letzte Zinsen
+  minus bereits gebuchte Zinsen, Rest in die Tilgung).
+- **Platzhalter im Grund-Feld** nennen ein Beispiel („z. B. Mietminderung, Teilzahlung“) statt das
+  Label zu wiederholen.
+
 ## 1.0.9 — Tag-Reihen umbrechend, Ticket-Kontakt eigene Zeile (29.12.2026)
 
 - **Version 1.0.9**, SW-Cache v59. Keine Geld-/DB-/Schema-Änderung.

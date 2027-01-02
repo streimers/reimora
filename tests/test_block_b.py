@@ -490,9 +490,12 @@ def test_n1_b3_buchungsansicht_miete():
 
 
 def test_n3_soll_feld_in_der_monatsansicht():
+    # 1.0.10 (A-231): „Soll setzen" ist aus der Monatsansicht entfernt — Solländerungen laufen über die
+    # Mietanpassung am Mietverhältnis. Die Position nutzt den gemeinsamen Block turnusPosition().
     src = _lies("p6.js")
-    assert "Soll setzen" in src and "/sollstellungen/" in src
-    assert 'json: { betrag: sollFeld.value, grund: sollGrund.value }' in src
+    assert "Soll setzen" not in src and "sollGrund" not in src and "sollFeld" not in src
+    assert "turnusPosition(" in src and 'class: "turnus-pos"' in src
+    assert "/sollstellungen/" not in src
 
 
 # ---------------------------------------------------------------- 0.10.2: Prüfung 0.10.1

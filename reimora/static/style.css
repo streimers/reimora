@@ -74,6 +74,17 @@ form.grid label,.grid-kopf label { display:flex; flex-direction:column; font-siz
 form.grid input,form.grid select,form.grid textarea,.grid-kopf select { font-size:15px; }
 .grid-kopf select { width:100%; }
 form.grid .voll { grid-column:1/-1; }
+/* 1.0.10 (A-231): Turnus-Positionen (Mieteingang, WEG-Zahlung, Kreditrate) als eigene Blöcke im form.grid — die
+   früheren .item-Zeilen (1fr auto) ließen die Felder mobil rechts herauslaufen und übereinander liegen. */
+.turnus-liste { display:flex; flex-direction:column; gap:10px; }
+.turnus-pos { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border:1px solid var(--line-2); border-radius:12px; background:var(--card-2); min-width:0; }
+.turnus-pos .turnus-titel { display:flex; align-items:flex-start; gap:8px; font-size:15px; font-weight:600; color:var(--ink); line-height:1.3; }
+.turnus-pos .turnus-titel input { flex:0 0 auto; width:20px; height:20px; min-height:0; margin:1px 0 0; accent-color:var(--accent); }
+.turnus-pos .turnus-info { font-size:13px; }
+.turnus-pos label.turnus-akzeptiert { min-height:44px; }
+.turnus-felder { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; min-width:0; }
+.turnus-felder > label { min-width:0; }
+.turnus-felder > label > input { width:100%; }
 .liste { background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; box-shadow:0 8px 24px var(--shadow-soft); }
 .item { display:grid; grid-template-columns:1fr auto; gap:2px 12px; min-height:64px; padding:12px 16px; border-top:1px solid var(--line-2); color:inherit; text-decoration:none; align-items:center; }
 .item:first-child { border-top:0; }

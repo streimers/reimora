@@ -5,6 +5,21 @@ const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli
 const monatsName = (p) => MONATSNAMEN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
 const centEingabe = (cent) => (cent / 100).toFixed(2).replace(".", ",");
 
+// 1.0.10 (A-231): Turnus-Position als Block im form.grid (Mieteingang, WEG-Zahlung, Kreditrate, Mieteingang-Maske).
+// Ersetzt die .item-Zeilen: .item ist ein 2-Spalten-Raster (1fr auto) mit .b für ein Tag/Button — mehrere
+// Eingabefelder darin quetschten die linke Spalte und liefen rechts aus dem Rand (Schriften überlagerten sich).
+function turnusPosition({ haken, titel, info, felder, zusatz, akzeptiert, pgrund }) {
+  const kopf = haken
+    ? h("label", { class: "check turnus-titel" }, haken, h("span", {}, titel))
+    : h("div", { class: "turnus-titel" }, h("span", {}, titel));
+  return h("div", { class: "turnus-pos" }, kopf,
+    h("div", { class: "turnus-info muted" }, info),
+    h("div", { class: "turnus-felder" }, felder),
+    zusatz || null,
+    h("label", { class: "check turnus-akzeptiert" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"),
+    fld("Grund (Pflicht bei Abweichung)", pgrund));
+}
+
 // Offene Monatsvorgänge als Pseudo-Zeilen für den Offen-Filter der Buchungsliste und die Kachel-Zähler
 async function offeneMonatsvorgaenge() {
   const [miete, weg, darlehen] = await Promise.all([api("/mieteingang/offen"),
@@ -55,21 +70,12 @@ async function viewMieteingangMonat(mvId, periode) {
       const haken = h("input", { type: "checkbox", checked: true });
       const gezahlt = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
       const akzeptiert = h("input", { type: "checkbox" });
-      const pgrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
-      // B2-Nachzügler (U-32): Soll je Position mit Grund änderbar — stammdaten.soll_aendern(betrag=, grund=)
-      const sollFeld = h("input", { inputmode: "decimal", value: centEingabe(p.soll_cent) });
-      const sollGrund = h("input", { placeholder: "Grund (Pflicht bei Soll-Änderung)" });
-      const sollSetzen = h("button", { class: "sek", type: "button", onclick: async () => {
-        if (sollFeld.value === centEingabe(p.soll_cent)) return;
-        try { await api(`/sollstellungen/${p.id}`, { method: "PUT", json: { betrag: sollFeld.value, grund: sollGrund.value } });
-          viewMieteingangMonat(mvId, periode); }
-        catch (err) { meldung(msg, err.message); } } }, "Soll setzen");
-      const zeile = h("div", { class: "item" },
-        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${p.art} — Soll ${euro(p.soll_cent)}${p.manuell ? " (geändert)" : ""}`)),
-        h("div", { class: "s" }, p.ist_cent ? `bereits zugeordnet: ${euro(p.ist_cent)} · Rest ${euro(p.rest_cent)}` : `fällig ${fmtD(p.faellig)}`),
-        h("div", { class: "b" }, fld("gezahlt € (gesamt)", gezahlt), " ",
-          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", pgrund)),
-        h("div", { class: "b" }, fld("Soll €", sollFeld), " ", fld("", sollGrund), " ", sollSetzen));
+      const pgrund = h("input", { placeholder: "z. B. Mietminderung, Teilzahlung" });
+      // 1.0.10 (A-231): Soll-Änderung im Formular entfällt — sie läuft über die Mietanpassung am Mietverhältnis;
+      // hier wird nur die Turnuszahlung bestätigt (Soll = Vorgabe, niedrigerer Betrag + „Differenz akzeptieren").
+      const zeile = turnusPosition({ haken, titel: `${p.art} — Soll ${euro(p.soll_cent)}${p.manuell ? " (geändert)" : ""}`,
+        info: p.ist_cent ? `bereits zugeordnet: ${euro(p.ist_cent)} · Rest ${euro(p.rest_cent)}` : `fällig ${fmtD(p.faellig)}`,
+        felder: fld("Gezahlt € (gesamt)", gezahlt), akzeptiert, pgrund });
       return { p, haken, gezahlt, akzeptiert, pgrund, zeile };
     });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -86,11 +92,10 @@ async function viewMieteingangMonat(mvId, periode) {
       } catch (err) { meldung(msg, err.message); }
     } },
       fld("Zahlungseingang am", datum),
-      h("div", { class: "voll liste" }, positionen.map((x) => x.zeile)),
+      h("div", { class: "voll turnus-liste" }, positionen.map((x) => x.zeile)),
       fld("Notiz / Grund (optional)", grund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "Mieteingang buchen"),
-        " ", h("a", { class: "btn sek", href: `#/mietverhaeltnis/${m.mietverhaeltnis_id}` }, "zum Mietverhältnis"),
-        " ", h("a", { class: "btn sek", href: "#/buchungen?status=offen" }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral
+        " ", h("a", { class: "btn sek", href: "#/buchungen?status=offen" }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral; 1.0.10 (A-231): Kontext-Link zum Vertrag entfernt
     box.replaceChildren(h("a", { href: "#/buchungen?status=offen" }, "← Buchungen"),
       h("p", { class: "muted" }, `Haken weg = schuldet diese Position nicht (Soll wird mit Grund auf 0 gesetzt; nur bei unberührten Zeilen). „gezahlt“ ist der insgesamt gezahlte Betrag des Monats — gebucht wird der Rest. „Differenz akzeptieren“ setzt das Soll auf den gezahlten Betrag.`),
       form);
@@ -351,14 +356,14 @@ async function viewWegZahlung(wid, periode) {
       const hg = h("input", { inputmode: "decimal", value: centEingabe(restHg) });
       const rl = h("input", { inputmode: "decimal", value: centEingabe(restRl) });
       const akzeptiert = h("input", { type: "checkbox" });
-      const egrund = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
-      const zeile = h("div", { class: "item" },
-        h("div", { class: "t" }, h("label", { class: "check" }, haken, ` ${e.einheit} — Hausgeld ${e.hausgeld} €${e.bezahlt ? " (bezahlt)" : e.gezahlt_hausgeld_cent ? " (teilweise bezahlt)" : ""}`)),
-        h("div", { class: "s" }, e.gezahlt_hausgeld_cent
+      const egrund = h("input", { placeholder: "z. B. Abweichung Wirtschaftsplan" });
+      // 1.0.10 (A-231): Positionsblock im form.grid statt der .item-Zeile (Felder liefen mobil rechts aus dem Rand)
+      const zeile = turnusPosition({ haken,
+        titel: `${e.einheit} — Hausgeld ${e.hausgeld} €${e.bezahlt ? " (bezahlt)" : e.gezahlt_hausgeld_cent ? " (teilweise bezahlt)" : ""}`,
+        info: e.gezahlt_hausgeld_cent
           ? `gezahlt ${euro(e.gezahlt_hausgeld_cent)} von Soll ${e.hausgeld} € · davon Rücklage ${euro(e.gezahlt_ruecklage_cent)} von ${e.ruecklage} €`
-          : `davon Rücklage (Erhaltungsrücklage) ${e.ruecklage} €`),
-        h("div", { class: "b" }, fld("Hausgeld €", hg), " ", fld("davon Rücklage €", rl), " ",
-          h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)"), " ", fld("", egrund)));
+          : `davon Rücklage (Erhaltungsrücklage) ${e.ruecklage} €`,
+        felder: [fld("Hausgeld €", hg), fld("davon Rücklage €", rl)], akzeptiert, pgrund: egrund });
       return { e, haken, hg, rl, akzeptiert, egrund, zeile };
     });
     const form = h("form", { class: "grid", onsubmit: async (e) => {
@@ -374,7 +379,7 @@ async function viewWegZahlung(wid, periode) {
     } },
       // 0.13.1 (L-68): keine h2-Dopplung — der Seitentitel zeigt schon den Monat, der Untertitel den WEG-Namen
       fld("Zahlung am", datum),
-      h("div", { class: "voll liste" }, einheiten.map((x) => x.zeile)),
+      h("div", { class: "voll turnus-liste" }, einheiten.map((x) => x.zeile)),
       fld("Notiz / Grund (optional)", grund, "voll"),
       h("div", { class: "voll" }, h("button", { type: "submit" }, "WEG-Zahlung buchen"),
         " ", h("a", { class: "btn sek", href: `#/weg/${wid}` }, "Abbrechen")), msg);   // 0.13.1 (L-14): Abbrechen neutral
@@ -396,10 +401,19 @@ async function viewKreditrate(did, periode) {
     if (unterEl) unterEl.textContent = s.bezeichnung;
     const msg = h("div");
     const datum = h("input", { type: "date", required: true, value: lokalHeute() });
-    const zins = h("input", { inputmode: "decimal", value: centEingabe(s.vorbelegung.zins_cent) });
-    const tilgung = h("input", { inputmode: "decimal", value: centEingabe(s.vorbelegung.tilgung_cent) });
+    // 1.0.10 (A-232): Vorbelegung = Aufteilung der letzten Zahlung; ist der Monat schon teilweise gezahlt,
+    // nur der offene Rest (Zinsanteil = letzte Zinsen minus bereits gebuchte Zinsen, Rest in die Tilgung).
+    const schonGezahlt = s.gezahlt_zins_cent + s.gezahlt_tilgung_cent;
+    const vorZins = schonGezahlt > 0
+      ? Math.max(s.vorbelegung.zins_cent - s.gezahlt_zins_cent, 0)
+      : s.vorbelegung.zins_cent;
+    const vorTilgung = schonGezahlt > 0
+      ? Math.max(s.offen_cent - vorZins, 0)
+      : s.vorbelegung.tilgung_cent;
+    const zins = h("input", { inputmode: "decimal", value: centEingabe(vorZins) });
+    const tilgung = h("input", { inputmode: "decimal", value: centEingabe(vorTilgung) });
     const akzeptiert = h("input", { type: "checkbox" });
-    const notiz = h("input", { placeholder: "Grund (Pflicht bei Abweichung)" });
+    const notiz = h("input", { placeholder: "z. B. nur Teilbetrag gebucht" });
     const liveSumme = h("span", { class: "muted" }, "");
     const summe = () => {
       try { const z = eurCent(zins.value, "Zinsen"), t = eurCent(tilgung.value, "Tilgung");
@@ -418,14 +432,22 @@ async function viewKreditrate(did, periode) {
       } catch (err) { meldung(msg, err.message); }
     } },
       fld("Zahlung am", datum),
-      fld("Zinsen €", zins), fld("Tilgung €", tilgung), h("div", { class: "voll" }, liveSumme),
-      h("div", { class: "voll" }, h("label", { class: "check" }, akzeptiert, " Differenz akzeptieren (Soll = gezahlt)")),
-      fld("Notiz / Grund (Pflicht bei Abweichung)", notiz, "voll"),
-      h("div", { class: "voll" }, h("button", { type: "submit" }, "Kreditrate buchen"), " ",
+      // 1.0.10 (A-231): gleicher Positionsblock wie Miete und WEG (eine Position, kein Positions-Haken)
+      h("div", { class: "voll turnus-liste" }, turnusPosition({ haken: null,
+        titel: `Kreditrate — Soll ${s.rate} €`,
+        info: s.bezahlt
+          ? `bezahlt: ${euro(schonGezahlt)} · Soll ${s.rate} €`
+          : schonGezahlt > 0
+            ? `gezahlt ${euro(schonGezahlt)} · offen ${euro(s.offen_cent)} · fällig ${fmtD(s.faellig)}`
+            : `fällig ${fmtD(s.faellig)}`,
+        felder: [fld("Zinsen €", zins), fld("Tilgung €", tilgung)],
+        zusatz: h("div", { class: "turnus-info muted" }, liveSumme),
+        akzeptiert, pgrund: notiz })),
+      s.bezahlt ? null : h("div", { class: "voll" }, h("button", { type: "submit" }, "Kreditrate buchen"), " ",
         h("a", { class: "btn sek", href: `#/objekt/${s.objekt_id}` }, "Abbrechen")), msg);
     box.replaceChildren(h("a", { href: `#/objekt/${s.objekt_id}` }, "← Objekt"),
       h("p", { class: "muted" }, `Rate ${s.rate} € — Zinsen + Tilgung, Summe = Rate. „Differenz akzeptiert“ mit Grund setzt das Soll dieses Monats auf die gebuchten Beträge; ein Posten 0 wird nicht gebucht.`),
-      form);
+      s.bezahlt ? h("p", {}, "Dieser Monat ist bezahlt — ein Storno macht ihn wieder offen.") : form);
   });
 }
 
